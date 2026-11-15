@@ -114,7 +114,8 @@ class NativeExperiments:
                 suite.get("state") != "evaluating"
                 or active.get("case", {}).get("fixture_id") != plan.fixture_id
                 or active.get("case", {}).get("plan_id") != plan_id
-                or active.get("session_id") != sessions.receipt["session_id"]
+                or active.get("session_id") != (sessions.receipt or {}).get("session_id")
+                or not sessions.receipt
                 or not active.get("save_backup")
             ):
                 raise ToolFailure(

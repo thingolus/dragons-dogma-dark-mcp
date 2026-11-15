@@ -7,7 +7,7 @@ import struct
 import uuid
 from contextlib import contextmanager
 
-from .assets import MAX_ARCHIVE, relative_name
+from .assets import MAX_ARCHIVE, native_root, relative_name
 from .common import ToolFailure, contained, digest
 from .game_parameters import parse
 
@@ -51,6 +51,7 @@ class AssetAtlas:
 
     async def build(self, query=""):
         self.config.require_development()
+        root = native_root(self.config)
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / (uuid.uuid4().hex + ".sqlite3")
         connection = sqlite3.connect(path)
@@ -62,15 +63,17 @@ class AssetAtlas:
                 CREATE TABLE assets(id INTEGER PRIMARY KEY,archive INTEGER,entry INTEGER,name TEXT,normalized TEXT,type_hash INTEGER,bytes INTEGER);
                 CREATE INDEX asset_name ON assets(normalized,type_hash);
             """)
-            root = contained(self.config.game, self.config.game / "nativePC")
-            paths = sorted(p for p in root.rglob("*.arc") if query.casefold() in p.as_posix().casefold())
+            # Directory walks and header reads run off the event loop so other tools stay responsive.
+            paths = await asyncio.to_thread(
+                lambda: sorted(p for p in root.rglob("*.arc") if query.casefold() in p.as_posix().casefold())
+            )
             if len(paths) > 10000:
                 raise ToolFailure("index_limit", "Index at most 10,000 archives in one catalog.")
             for p in paths:
                 p = contained(root, p)
                 name = p.relative_to(self.config.game).as_posix()
                 try:
-                    sha, size, rows = archive_header(p)
+                    sha, size, rows = await asyncio.to_thread(archive_header, p)
                 except (OSError, ToolFailure) as exc:
                     failures.append({"archive": name, "error": str(exc)[:200]})
                     continue
@@ -85,14 +88,13 @@ class AssetAtlas:
                     raise ToolFailure("index_limit", "Asset catalog exceeded two million entries.")
                 if count % 50 == 0:
                     connection.commit()
-                    await asyncio.sleep(0)
             connection.commit()
             complete = True
         finally:
             connection.close()
             if not complete:
                 path.unlink(missing_ok=True)
-        sha = digest(path)
+        sha = await asyncio.to_thread(digest, path)
         summary = {"archives": count, "assets": entries, "failed_archives": len(failures)}
         return {
             **self.assets.artifacts.put(

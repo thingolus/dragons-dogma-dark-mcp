@@ -79,12 +79,15 @@ def from_dds(original, dds):
     if not 128 <= len(dds) <= MAX_ENTRY + 128 or dds[:4] != b"DDS ":
         raise ToolFailure("texture_invalid", "Expected a bounded DDS file.")
     words = struct.unpack_from("<31I", dds, 4)
+    # Writers differ for one 2D surface: an absent mip count is stored as 0 or 1, and depth as
+    # 0 or 1 without the volume flag. Cubemaps, volumes and DX10 headers stay refused.
     if (
         words[0] != 124
         or words[2:4] != (spec["height"], spec["width"])
-        or words[6] != spec["mips"]
+        or (words[6] or 1) != spec["mips"]
         or words[18:21] != (32, 4, int.from_bytes(spec["fourcc"].encode(), "little"))
-        or words[5] != 0
+        or words[5] > 1
+        or words[1] & 0x800000
         or words[27] != 0
     ):
         raise ToolFailure(

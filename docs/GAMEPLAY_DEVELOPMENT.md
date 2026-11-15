@@ -43,7 +43,7 @@ Scenario captures include a bounded native trace (health for attacks, stamina ot
 
 ## Isolated patch verification
 
-1. Use `create_source_patch` with exact original SHA-256 hashes and full replacement text. Up to 16 C/C++ files under `src/`, `include/`, or `tests/` are allowed, 128 KiB per file and 512 KiB total. New files use a null original hash. Build scripts and arbitrary commands are not accepted.
+1. Use `create_source_patch` with exact original SHA-256 hashes and full replacement text. `read_source` returns each file's hash as `file_sha256`; it covers the committed bytes of the whole file, not the returned page. Up to 16 C/C++ files under `src/`, `include/`, or `tests/` are allowed, 128 KiB per file and 512 KiB total. New files use a null original hash. Build scripts and arbitrary commands are not accepted.
 2. Optionally run `build_and_test(patch_id=...)` first. Patches apply only inside an immutable Git archive. The sibling working tree is never used or edited.
 3. Call `create_patch_verification(checkpoint_id, patch_id, recipe, repeats)`. Baseline and candidate use the same save and selected predicate, with 1–3 trials each.
 4. Use `advance_regression_campaign(prepare)`, navigate observed Load Game menus, then `advance_regression_campaign(evaluate)`. Repeat until completed. Each evaluation stops its game, rolls back its deployment and restores its original saves. Abort recovers an interrupted trial through the existing journals.

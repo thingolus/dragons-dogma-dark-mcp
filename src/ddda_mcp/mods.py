@@ -255,28 +255,34 @@ class Mods:
             folder = self.root / ident
             folder.mkdir(parents=True)
             rows = []
-            for i, row in enumerate(
-                [
-                    *data["files"],
-                    *[{"target": n, "asset_id": None, "sha256": None} for n in data["disable_loaders"]],
-                ]
-            ):
-                name = target_name(row["target"])
-                target = contained(self.config.game, self.config.game / name)
-                old = digest(target) if target.exists() else None
-                if old:
-                    shutil.copyfile(target, folder / f"{i}.original")
-                    # The backup must be durable before the journal admits any replacement.
-                    fsync_file(folder / f"{i}.original")
-                    if digest(folder / f"{i}.original") != old:
-                        raise ToolFailure("mod_changed", "Original changed during backup.")
-                if row["asset_id"]:
-                    blob, raw = self.assets.read(row["asset_id"])
-                    if blob["sha256"] != row["sha256"]:
-                        raise ToolFailure("mod_changed", "Profile asset changed.")
-                    (folder / f"{i}.candidate").write_bytes(raw)
-                    fsync_file(folder / f"{i}.candidate")
-                rows.append({"target": name, "old": old, "new": row["sha256"], "index": i})
+            try:
+                for i, row in enumerate(
+                    [
+                        *data["files"],
+                        *[{"target": n, "asset_id": None, "sha256": None} for n in data["disable_loaders"]],
+                    ]
+                ):
+                    name = target_name(row["target"])
+                    target = contained(self.config.game, self.config.game / name)
+                    old = digest(target) if target.exists() else None
+                    if old:
+                        shutil.copyfile(target, folder / f"{i}.original")
+                        # The backup must be durable before the journal admits any replacement.
+                        fsync_file(folder / f"{i}.original")
+                        if digest(folder / f"{i}.original") != old:
+                            raise ToolFailure("mod_changed", "Original changed during backup.")
+                    if row["asset_id"]:
+                        blob, raw = self.assets.read(row["asset_id"])
+                        if blob["sha256"] != row["sha256"]:
+                            raise ToolFailure("mod_changed", "Profile asset changed.")
+                        (folder / f"{i}.candidate").write_bytes(raw)
+                        fsync_file(folder / f"{i}.candidate")
+                    rows.append({"target": name, "old": old, "new": row["sha256"], "index": i})
+            except BaseException:
+                # No journal or marker names this folder yet and no game file has been replaced:
+                # drop the unreferenced private copies instead of leaving them behind.
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
             journal = {
                 "id": ident,
                 "profile_id": profile_id,

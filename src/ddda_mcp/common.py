@@ -59,6 +59,21 @@ def atomic_json(path: Path, value: Any) -> None:
             os.unlink(temp)
 
 
+def atomic_bytes(path: Path, value: bytes) -> None:
+    """Write a new binary file completely or not at all, flushed before it gets its final name."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".write-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(value)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
 def read_json(path: Path, max_bytes: int = 10 * 1024 * 1024) -> Any:
     if path.stat().st_size > max_bytes:
         raise ToolFailure("result_too_large", "JSON exceeds the configured read bound.")

@@ -5,6 +5,8 @@ import os
 import uuid
 from collections.abc import Awaitable, Callable
 
+import psutil
+
 from .common import ToolFailure, atomic_json, contained, identifier, read_json, utc_now
 from .config import Config
 
@@ -22,6 +24,12 @@ class Jobs:
         atomic_json(self.path(job_id), self.receipts[job_id])
 
     def submit(self, kind: str, operation: Callable[[], Awaitable[dict]]) -> dict:
+        try:
+            # Jobs are event-loop tasks. Refuse before writing a receipt, so a caller on a
+            # worker thread cannot leave a durable "queued" job that never starts.
+            asyncio.get_running_loop()
+        except RuntimeError as exc:
+            raise ToolFailure("job_unavailable", "Jobs must be submitted on the server event loop.") from exc
         if sum(not task.done() for task in self.tasks.values()) >= 4:
             raise ToolFailure("busy", "At most four background jobs may be pending per server.")
         job_id = uuid.uuid4().hex
@@ -86,11 +94,27 @@ class Jobs:
             raise ToolFailure("job_not_found", "Unknown job ID.")
         receipt = read_json(path)
         if job_id not in self.tasks and receipt["state"] in {"queued", "running"}:
-            receipt = dict(
-                receipt,
-                state="outcome_unknown",
-                recovery="Inspect originating server/session; do not replay automatically.",
-            )
+            owner = receipt.get("owner_pid")
+            if (
+                receipt["state"] == "queued"
+                and type(owner) is int
+                and owner != os.getpid()
+                and not psutil.pid_exists(owner)
+            ):
+                # "running" is saved durably before the operation is first awaited, so a queued
+                # receipt whose server is gone never ran anything. A reused PID only makes this
+                # fall back to the conservative answer below.
+                receipt = dict(
+                    receipt,
+                    state="not_started",
+                    recovery="Its server exited before the job began; nothing ran. Submit it again if still wanted.",
+                )
+            else:
+                receipt = dict(
+                    receipt,
+                    state="outcome_unknown",
+                    recovery="Inspect originating server/session; do not replay automatically.",
+                )
         return receipt
 
     def recent(self, limit: int = 20) -> dict:

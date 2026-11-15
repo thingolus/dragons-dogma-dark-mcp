@@ -3,12 +3,19 @@
 import json
 import re
 import uuid
+from collections import Counter
 
 from .common import ToolFailure, atomic_json, contained, digest, identifier, read_json, utc_now
 from .config import Config
 
 # Top-level header written by put(): {"schema_version": 1, "id": "...", "kind": "..."}.
 _HEADER_KIND = re.compile(r'^\{\s*"schema_version":\s*1,\s*"id":\s*"[0-9a-f]{32}",\s*"kind":\s*"([^"\\]+)"')
+_HEADER = re.compile(
+    r'^\{\s*"schema_version":\s*1,\s*"id":\s*"([0-9a-f]{32})",\s*"kind":\s*"([^"\\]+)",'
+    r'\s*"created_at":\s*"([^"\\]{1,64})"'
+)
+# Larger records are listed without their summary; ddda://runs/{id}/summary still reads it.
+_SUMMARY_FILE_LIMIT = 1024 * 1024
 
 
 class Artifacts:
@@ -56,6 +63,49 @@ class Artifacts:
             document = read_json(path, self.config.settings.limits.max_trace_bytes)
             if isinstance(document, dict) and document.get("kind") == kind:
                 yield document
+
+    def catalog(self, kind: str = "", offset: int = 0, limit: int = 20) -> dict:
+        """List stored artifacts newest first from their headers, so lost IDs can be recovered."""
+        if not re.fullmatch(r"[a-z_]{0,40}", kind) or not 0 <= offset <= 10000 or not 1 <= limit <= 20:
+            raise ToolFailure("invalid_parameters", "Use a lowercase kind, offset 0–10000 and limit 1–20.")
+        rows, kinds, unclassified = [], Counter(), 0
+        for path in self.config.artifacts.glob("*.json"):
+            try:
+                with path.open("rb") as stream:
+                    head = stream.read(512).decode("utf-8", errors="replace")
+                size = path.stat().st_size
+            except OSError:
+                unclassified += 1
+                continue
+            match = _HEADER.search(head)
+            if not match or match.group(1) != path.stem:
+                unclassified += 1
+                continue
+            kinds[match.group(2)] += 1
+            if not kind or match.group(2) == kind:
+                rows.append((match.group(3), match.group(1), match.group(2), size))
+        rows.sort(reverse=True)
+        page = []
+        for created_at, artifact_id, found_kind, size in rows[offset : offset + limit]:
+            row = {"artifact_id": artifact_id, "kind": found_kind, "created_at": created_at, "bytes": size}
+            if size <= _SUMMARY_FILE_LIMIT:
+                try:
+                    summary = self.get(artifact_id)["data"].get("summary", {})
+                    text = json.dumps(summary, ensure_ascii=False, allow_nan=False)
+                except (ToolFailure, OSError, ValueError, KeyError, AttributeError, TypeError):
+                    summary, text = None, ""
+                row["summary"] = summary if len(text) <= 400 else {"summary_omitted": "over 400 characters"}
+            else:
+                row["summary"] = {"summary_omitted": "record over 1 MiB"}
+            page.append(row)
+        return {
+            "artifacts": page,
+            "total": len(rows),
+            "next_offset": offset + limit if offset + limit < len(rows) else None,
+            "kinds": dict(sorted(kinds.items())),
+            "unclassified_files": unclassified,
+            "read_more": "Use read_artifact with an artifact ID for paginated evidence.",
+        }
 
     def get(self, artifact_id: str) -> dict:
         path = self.path(artifact_id)

@@ -2,7 +2,7 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. The current main branch implements 104 typed MCP tools, five resource routes and seven guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. The current main branch implements 105 typed MCP tools, five resource routes and eight guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
 Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.11.1-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
@@ -34,7 +34,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Project and knowledge | `project_status`, `verify_upstream`, `search_knowledge`, `lookup_symbol`, `read_source` |
 | Executable analysis | `inspect_build`, `inspect_binary`, `decompile_symbol`, `investigate_symbol` |
 | Owned research sessions | `session_status`, `start_session`, `stop_session`, `runtime_snapshot`, `capture_trace`, `run_scenario`, `list_scenarios` |
-| Jobs and evidence | `job_status`, `cancel_job`, `read_artifact`, `compare_runs` |
+| Jobs and evidence | `job_status`, `cancel_job`, `read_artifact`, `list_artifacts`, `compare_runs` |
 | Build and deployment | `build_and_test`, `compare_source_revisions`, `compare_builds`, `prepare_deployment`, `apply_deployment`, `rollback_deployment` |
 | Refusal diagnostics and compatibility | `decode_death_diagnostic`, `check_upstream_compatibility`, `runtime_snapshot(group="death_refusals")` |
 | Reusable diagnostics and timelines | `list_diagnostic_adapters`, `decode_diagnostic`, `replay_diagnostic`, `build_event_timeline`, `query_event_timeline`, `replay_event_timeline` |
@@ -45,7 +45,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Repeated regression trials | `create_regression_campaign`, `advance_regression_campaign`, `regression_campaign_status` |
 | Saves | `backup_saves`, `restore_saves`, `save_restore_status`, `recover_save_restore` |
 
-The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `edit_game_text`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
+The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `edit_game_parameter`, `edit_game_text`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
 
 The display name is **Dragons Dogma Dark MCP**; the repository and Python package name is `dragons-dogma-dark-mcp`. This is an experimental development toolkit; see the exact format coverage and native acceptance in the linked workflow documents.
 

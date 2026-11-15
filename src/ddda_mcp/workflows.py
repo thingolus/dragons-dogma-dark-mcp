@@ -142,7 +142,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
     Workflow(
         "jobs_evidence",
         "Jobs and evidence",
-        ("job_status", "cancel_job", "read_artifact", "compare_runs"),
+        ("job_status", "cancel_job", "read_artifact", "list_artifacts", "compare_runs"),
     ),
     Workflow(
         "build_deployment",
@@ -201,7 +201,8 @@ EVIDENCE_RULES = (
     "Static, synthetic, offline_supplied and replayed results are never native gameplay acceptance; "
     "report the evidence class and its limitations with every conclusion.\n"
     "Lexical references, call encodings and function contexts are candidates, not verified call graphs.\n"
-    "Large results arrive as artifact IDs: page them with `read_artifact`. Asynchronous operations "
+    "Large results arrive as artifact IDs: page them with `read_artifact`; `list_artifacts` recovers "
+    "IDs from earlier sessions. Asynchronous operations "
     "return job IDs: poll `job_status` (omit job_id to list recent jobs), stop them with `cancel_job`."
 )
 
@@ -261,6 +262,7 @@ PROMPT_NAMES = (
     "start_here",
     "investigate_game_function",
     "edit_item_parameter",
+    "edit_game_parameter",
     "edit_game_text",
     "recover_interrupted_state",
     "triage_crash",
@@ -319,6 +321,30 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
             "File round trips do not prove in-game effects.\n" + EVIDENCE_RULES
         )
 
+    def edit_game_parameter(resource: str = "") -> str:
+        query = _text(resource, "the parameter resource the user names, for example charparam/em")
+        return _header(app, f"private named-parameter edit in {query}.") + (
+            "1. `build_asset_index` (development profile), then `job_status` until it completes; the "
+            "job result holds the index artifact ID. To reuse an earlier index, find it with `list_artifacts` "
+            "and kind asset_index.\n"
+            f"2. `search_assets` with the index ID and query {query!r}. Logical names repeat across "
+            "archives, so confirm which occurrence the user means.\n"
+            "3. `extract_indexed_asset` with the chosen asset ID. Keep its artifact ID (the entry), "
+            "archive ID, entry index and content hash for step 7.\n"
+            "4. `inspect_game_parameters` with the entry ID and a query on the field path. Only fields "
+            "reported editable can change; minimum and maximum bound the new value.\n"
+            "5. `edit_game_parameters` with edits [{path, expected, value}], using the inspected value as "
+            "expected. At most 100 edits per call.\n"
+            "6. `diff_game_parameters` before/after: expect only the named changes and zero unmodeled bytes.\n"
+            "7. `repack_asset_archive` with the archive ID and one replacement: the entry index, the edited "
+            "artifact ID and the original content hash as expected_sha256. Then `register_mod` and "
+            '`compose_mod_profile`. Installing through `mod_profile` operation "apply" is a separate step '
+            "that needs the development profile, DDDA closed and the user's explicit approval.\n\n"
+            "Supported: XFS 0x109 (including PRPZ), SKL 0x200, LOT 16 and IST 0. Unknown versions or record "
+            "classes refuse the whole edit; never infer other layouts. Item tables use the "
+            "edit_item_parameter prompt. File round trips do not prove in-game effects.\n" + EVIDENCE_RULES
+        )
+
     def edit_game_text(search: str = "") -> str:
         query = _text(search, "the text table the user names, for example itemName_eng")
         return _header(app, f"private GMD text edit in {query}.") + (
@@ -352,7 +378,7 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
             "`mod_isolation_status`, then the matching `advance_regression_campaign`, "
             '`advance_gameplay_suite` or `advance_mod_isolation` with action "abort".\n'
             "5. A job reported outcome_unknown: read its `job_status` receipt and `session_status` before "
-            "any manual action.\n\n"
+            "any manual action. A job reported not_started never ran anything and can be submitted again.\n\n"
             "Never delete the game-directory recovery marker, journals or backups, launch DDDA manually, "
             "or edit saves during recovery. Changing tools require the development profile and a closed "
             "game; refusals are safety results, not errors to work around."
@@ -391,6 +417,7 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
         "start_here": start_here,
         "investigate_game_function": investigate_game_function,
         "edit_item_parameter": edit_item_parameter,
+        "edit_game_parameter": edit_game_parameter,
         "edit_game_text": edit_game_text,
         "recover_interrupted_state": recover_interrupted_state,
         "triage_crash": triage_crash,
@@ -405,6 +432,7 @@ DESCRIPTIONS = {
     "start_here": "Orient a session: status, pending recovery, catalog and evidence rules.",
     "investigate_game_function": "Static investigation of a symbol or RVA through pinned research and PE data.",
     "edit_item_parameter": "Private ITL2 item edit, diff and packaging without installing it.",
+    "edit_game_parameter": "Private skill, enemy, encounter or loot parameter edit through the asset atlas.",
     "edit_game_text": "Private GMD text edit, index diff and packaging without installing it.",
     "recover_interrupted_state": "Find and finish interrupted save, profile, deployment and trial transactions.",
     "triage_crash": "Analyze retained crash reports and isolate a suspected mod set.",

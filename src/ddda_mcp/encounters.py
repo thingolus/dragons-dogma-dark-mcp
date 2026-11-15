@@ -133,7 +133,9 @@ def encounter_fields(raw):
                     "b": ("B", "u8"),
                     "f": ("f", "f32"),
                 }[kind]
-                minimum = -1 if name == "mExperienceOW" else 0 if editable else None
+                # -1 is a stored value in shipped files for these two fields (mDrawDistance is -1.0
+                # in most records), so it stays writable; its engine meaning is not verified.
+                minimum = -1 if name in {"mExperienceOW", "mDrawDistance"} else 0 if editable else None
                 maximum = 1 if kind == "b" and editable else None
                 r.scalar(key, name, typename, storage, len(raw), editable, minimum, maximum)
 

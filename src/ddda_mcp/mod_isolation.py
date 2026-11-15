@@ -3,9 +3,8 @@
 import asyncio
 import uuid
 
-import portalocker
-
 from .common import ToolFailure, atomic_json, digest, identifier, read_json
+from .ownership import exclusive
 
 
 def partitions(mods, granularity):
@@ -50,7 +49,10 @@ class ModIsolation:
         return self.root / (identifier(ident) + ".json")
 
     def status(self, ident):
-        return read_json(self.path(ident))
+        path = self.path(ident)
+        if not path.is_file():
+            raise ToolFailure("isolation_not_found", "No mod isolation with that ID exists in this project.")
+        return read_json(path)
 
     def create(self, label, mod_ids, case, repeats=2, criterion="test_failure", max_suites=64):
         self.app.config.require_development()
@@ -123,9 +125,6 @@ class ModIsolation:
             data.update(phase="reduce", pending=partitions(data["best"], 2))
         elif result == "failed":
             data.update(best=subset, granularity=2, pending=partitions(subset, 2))
-        if len(data["trials"]) >= data["max_suites"]:
-            data.update(state="budget_exhausted", reason="suite_budget_exhausted")
-            return
         if data["phase"] == "reduce":
             data["pending"] = [s for s in data["pending"] if s not in data["tested"]]
             while not data["pending"]:
@@ -144,6 +143,11 @@ class ModIsolation:
                 data["pending"] = [
                     s for s in partitions(data["best"], data["granularity"]) if s not in data["tested"]
                 ]
+        # Checked after the reduction step: a result reached on the last allowed suite is a
+        # result, and only work that is still pending is cut off by the budget.
+        if len(data["trials"]) >= data["max_suites"]:
+            data.update(state="budget_exhausted", reason="suite_budget_exhausted")
+            return
         data["state"] = "ready"
 
     async def advance(self, ident, action):
@@ -151,7 +155,13 @@ class ModIsolation:
         if action not in {"prepare", "evaluate", "abort"}:
             raise ToolFailure("isolation_invalid", "Use prepare, evaluate or abort.")
         async with self.lock:
-            with portalocker.Lock(str(self.path(ident).with_suffix(".lock")), mode="a", timeout=0):
+            # Check the ID before locking, so an unknown ID creates no lock file.
+            self.status(ident)
+            with exclusive(
+                self.path(ident).with_suffix(".lock"),
+                "isolation_busy",
+                "Another server owns this isolation operation.",
+            ):
                 data = self.status(ident)
                 if action == "abort":
                     if data["active"]:
@@ -268,10 +278,12 @@ def register_tools(mcp, app):
         isolation_id: str, action: Literal["prepare", "evaluate", "abort"]
     ) -> Result:
         """Advance one restored trial; observe and load the game between prepare and evaluate. Unknown outcomes never establish a culprit."""
-        return await app.invoke(
-            "advance_mod_isolation",
-            lambda: app.jobs.submit("mod_isolation", lambda: app.mod_isolation.advance(isolation_id, action)),
-        )
+
+        async def submit():
+            app.config.require_development()
+            return app.jobs.submit("mod_isolation", lambda: app.mod_isolation.advance(isolation_id, action))
+
+        return await app.invoke("advance_mod_isolation", submit)
 
     @mcp.tool(annotations=Read)
     async def mod_isolation_status(isolation_id: str) -> Result:

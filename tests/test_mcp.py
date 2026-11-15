@@ -16,7 +16,7 @@ def test_real_sdk_tools_resources_and_errors(config):
         async with Client(server) as client:
             tools = await client.list_tools()
             names = {tool.name for tool in tools.tools}
-            assert len(names) == 104
+            assert len(names) == 105
             sdk = await client.call_tool("ddda_sdk_catalog", {})
             assert "standalone" in sdk.structured_content["data"]["backends"]
             refused_sdk = await client.call_tool("generate_ddda_sdk", {})
@@ -213,14 +213,17 @@ def test_workbench_stdio_asset_profile_and_fixture_workflow(development, monkeyp
                 entry_id=entry["artifact_id"],
                 edits=[{"index": 0, "expected": "Apple", "text": "Golden Apple"}],
             )
-            from ddda_mcp.artifacts import Artifacts
-
-            original_sha = Artifacts(development).get(entry["artifact_id"])["data"]["sha256"]
+            # The extract result alone carries what a repack replacement needs.
+            assert entry["archive_id"] == archive["artifact_id"] and entry["entry_index"] == 0
             packed = await call(
                 "repack_asset_archive",
-                archive_id=archive["artifact_id"],
+                archive_id=entry["archive_id"],
                 replacements=[
-                    {"index": 0, "artifact_id": edited["artifact_id"], "expected_sha256": original_sha}
+                    {
+                        "index": entry["entry_index"],
+                        "artifact_id": edited["artifact_id"],
+                        "expected_sha256": entry["content_sha256"],
+                    }
                 ],
             )
             mod = await call(

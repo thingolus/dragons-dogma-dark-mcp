@@ -53,7 +53,7 @@ def register_tools(mcp, app):
     async def build_asset_index(query: Annotated[str, Field(max_length=120)] = "") -> Result:
         """Index up to 10,000 ARC headers into a private searchable catalog; returns a cancellable job."""
 
-        def submit():
+        async def submit():
             app.config.require_development()
             return app.jobs.submit("build_asset_index", lambda: app.asset_atlas.build(query))
 
@@ -84,7 +84,7 @@ def register_tools(mcp, app):
     async def extract_indexed_asset(
         index_id: str, asset_id: Annotated[int, Field(ge=1, le=2000000)]
     ) -> Result:
-        """Validate the indexed archive header and extract a selected occurrence into private immutable storage."""
+        """Validate the indexed archive header and extract a selected occurrence into private immutable storage. Returns the entry artifact_id plus archive_id, entry_index and content_sha256 for a later repack."""
         return await app.invoke("extract_indexed_asset", app.asset_atlas.extract, index_id, asset_id)
 
     @mcp.tool(annotations=Read)

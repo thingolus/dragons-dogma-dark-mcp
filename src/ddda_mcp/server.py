@@ -36,7 +36,7 @@ from .patches import Patches
 from .recipes import MOVEMENT, catalog
 from .regression import Regressions
 from .saves import Saves
-from .scenarios import Diagnosis, Scenarios
+from .scenarios import SCENARIOS, Diagnosis, Scenarios
 from .session import Sessions
 from .source import Source
 from .timeline import Timelines
@@ -63,6 +63,15 @@ Write = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHin
 NoteKind = Literal["hypothesis", "finding", "failed_attempt", "open_question"]
 NoteStatus = Literal["open", "supported", "refuted", "resolved", "superseded"]
 Replace = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+# Advertised in the input schema so clients see the allowlist; the operations still validate
+# the value themselves and refuse unknown names with a typed error.
+ActionName = Annotated[str, Field(max_length=32, json_schema_extra={"enum": sorted(ACTIONS)})]
+CampaignRecipe = Annotated[
+    str, Field(max_length=32, json_schema_extra={"enum": ["observe_idle", "neutral_input", *SCENARIOS]})
+]
+VerificationRecipe = Annotated[
+    str, Field(max_length=32, json_schema_extra={"enum": ["observe_idle", *SCENARIOS]})
+]
 
 
 class SourceEdit(BaseModel):
@@ -373,7 +382,7 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
         start_line: Annotated[int, Field(ge=1)] = 1,
         limit: Annotated[int, Field(ge=1, le=100)] = 60,
     ) -> Result:
-        """Read a bounded passage from a tracked text file at the immutable upstream commit."""
+        """Read a bounded passage from a tracked text file at the immutable upstream commit. file_sha256 hashes the whole committed file (create_source_patch expected_sha256)."""
         return await app.invoke("read_source", app.source.read_lines, path, start_line, limit)
 
     @mcp.tool(annotations=Read)
@@ -544,7 +553,7 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
 
     @mcp.tool(annotations=Read)
     async def job_status(job_id: str | None = None) -> Result:
-        """Read a durable job receipt; omit job_id to list the 20 newest receipts. A previous server's unfinished job is outcome_unknown."""
+        """Read a durable job receipt; omit job_id to list the 20 newest receipts. A previous server's running job is outcome_unknown; one that server never began is not_started."""
         if job_id is None:
             return await app.invoke("job_status", app.jobs.recent)
         return await app.invoke("job_status", app.jobs.status, job_id)
@@ -607,6 +616,15 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
     ) -> Result:
         """Read a paginated evidence artifact by ID; arbitrary filesystem paths are not accepted."""
         return await app.invoke("read_artifact", app.artifacts.read_page, artifact_id, start_line, limit)
+
+    @mcp.tool(annotations=Read)
+    async def list_artifacts(
+        kind: Annotated[str, Field(max_length=40, pattern=r"^[a-z_]*$")] = "",
+        offset: Offset = 0,
+        limit: PageSize = 20,
+    ) -> Result:
+        """List private evidence artifacts newest first with IDs, kinds and bounded summaries; kind filters, for example asset_index or gameplay_checkpoint. Recovers artifact IDs from earlier sessions."""
+        return await app.invoke("list_artifacts", app.artifacts.catalog, kind, offset, limit)
 
     @mcp.tool(annotations=Read)
     async def compare_runs(before_id: str, after_id: str) -> Result:
@@ -726,7 +744,7 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
         checkpoint_id: str,
         revisions: Annotated[list[str], Field(min_length=2, max_length=16)],
         repeats: Literal[2, 3] = 2,
-        recipe: str = "observe_idle",
+        recipe: CampaignRecipe = "observe_idle",
     ) -> Result:
         """Plan repeated endpoint/midpoint gameplay trials over exact ordered commits; inconsistent results stay inconclusive."""
         return await app.invoke(
@@ -843,7 +861,9 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
 
     @mcp.tool(annotations=Write)
     async def gameplay_action(
-        action: str, role: Literal[0, 1] = 0, duration_ms: Annotated[int, Field(ge=50, le=1000)] = 250
+        action: ActionName,
+        role: Literal[0, 1] = 0,
+        duration_ms: Annotated[int, Field(ge=50, le=1000)] = 250,
     ) -> Result:
         """Execute one fixed action under an acquired lease; report observed movement/action/menu changes separately from input delivery."""
         return await app.invoke("gameplay_action", app.controls.action, action, role, duration_ms)
@@ -864,14 +884,17 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
     async def create_source_patch(
         label: str, edits: Annotated[list[SourceEdit], Field(min_length=1, max_length=16)]
     ) -> Result:
-        """Create hash-checked C/C++ replacements applied only to isolated build sources. Never changes the co-op working tree."""
+        """Create hash-checked C/C++ replacements applied only to isolated build sources. expected_sha256 is read_source's file_sha256, or null for a new file. Never changes the co-op working tree."""
         return await app.invoke(
             "create_source_patch", app.patches.create, label, [edit.model_dump() for edit in edits]
         )
 
     @mcp.tool(annotations=Write)
     async def create_patch_verification(
-        checkpoint_id: str, patch_id: str, recipe: str = "observe_idle", repeats: Literal[1, 2, 3] = 1
+        checkpoint_id: str,
+        patch_id: str,
+        recipe: VerificationRecipe = "observe_idle",
+        repeats: Literal[1, 2, 3] = 1,
     ) -> Result:
         """Create baseline/candidate trials with isolated builds, selected scenario, diagnosis, rollback and investigation memory. Advance through the campaign tools."""
         return await app.invoke(

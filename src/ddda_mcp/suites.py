@@ -4,9 +4,8 @@ import asyncio
 import math
 import uuid
 
-import portalocker
-
 from .common import ToolFailure, atomic_json, digest, identifier, read_json
+from .ownership import exclusive
 from .scenarios import SCENARIOS
 
 
@@ -110,9 +109,13 @@ class Suites:
         return self.app.artifacts.put("gameplay_fixture", data, {"evidence_class": "registered_fixture"})
 
     def fixtures(self):
+        # Storage order is by random ID; sort by creation so the 100 returned are the newest.
+        docs = sorted(
+            self.app.artifacts.scan("gameplay_fixture"), key=lambda doc: str(doc.get("created_at", ""))
+        )
         rows = [
-            {"artifact_id": doc["id"], **doc["data"]["summary"]}
-            for doc in self.app.artifacts.scan("gameplay_fixture")
+            {"artifact_id": doc["id"], "created_at": doc.get("created_at"), **doc["data"]["summary"]}
+            for doc in docs
         ]
         return {"fixtures": rows[-100:], "total": len(rows)}
 
@@ -184,7 +187,10 @@ class Suites:
         return self.root / (identifier(ident) + ".json")
 
     def status(self, ident):
-        return read_json(self.path(ident))
+        path = self.path(ident)
+        if not path.is_file():
+            raise ToolFailure("suite_not_found", "No gameplay suite with that ID exists in this project.")
+        return read_json(path)
 
     async def cleanup(self, data):
         active = data.get("active")
@@ -252,7 +258,13 @@ class Suites:
         if self.lock.locked():
             raise ToolFailure("suite_busy", "A suite operation is already running.")
         async with self.lock:
-            with portalocker.Lock(str(self.path(ident).with_suffix(".lock")), mode="a", timeout=0):
+            # Check the ID before locking, so an unknown ID creates no lock file.
+            self.status(ident)
+            with exclusive(
+                self.path(ident).with_suffix(".lock"),
+                "suite_busy",
+                "Another server owns this suite operation.",
+            ):
                 data = self.status(ident)
                 if action == "abort":
                     await self.cleanup(data)

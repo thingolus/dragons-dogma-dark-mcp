@@ -134,3 +134,44 @@ def test_durable_suite_boundary_and_recovery(development, mode):
                 asyncio.run(engine.advance(ident, "evaluate"))
         else:
             assert result["state"] == "aborted" and calls == ["abort"]
+
+
+def isolation_state(mods, max_suites):
+    return {
+        "state": "ready",
+        "phase": "baseline",
+        "all_mods": mods,
+        "best": mods,
+        "granularity": 2,
+        "pending": [],
+        "tested": [],
+        "trials": [],
+        "max_suites": max_suites,
+        "active": None,
+    }
+
+
+def run_isolation(development, mods, culprit, max_suites):
+    engine = ModIsolation(SimpleNamespace(config=development))
+    state = isolation_state(mods, max_suites)
+    engine._accept(state, [], "passed", {})
+    while state["state"] == "ready":
+        subset = state["pending"].pop(0)
+        engine._accept(state, subset, "failed" if culprit <= set(subset) else "passed", {})
+    return state
+
+
+def test_result_reached_on_the_last_budgeted_suite_is_reported(development):
+    # Baseline, full set, [a], [b, c], [b]: the fifth suite proves {b} one-minimal.
+    state = run_isolation(development, list("abc"), {"b"}, max_suites=5)
+    assert len(state["trials"]) == 5
+    assert state["state"] == "completed" and state["best"] == ["b"]
+    assert state["reason"] == "one_minimal_reproducing_set"
+
+
+def test_budget_still_stops_unfinished_isolation(development):
+    state = run_isolation(development, list("abc"), {"b"}, max_suites=4)
+    assert len(state["trials"]) == 4
+    assert state["state"] == "budget_exhausted" and state["reason"] == "suite_budget_exhausted"
+    # The best reproducing set so far is kept, without a minimality claim.
+    assert state["best"] == ["b", "c"]

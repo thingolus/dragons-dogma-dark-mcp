@@ -18,14 +18,14 @@ The global atlas finds parameter resources across archives. For example, search 
 ```text
 build_asset_index() → job_status() → index artifact
 search_assets(index_id, query="charparam/em") → selected asset ID
-extract_indexed_asset(index_id, asset_id) → entry_id
+extract_indexed_asset(index_id, asset_id) → entry artifact_id, archive_id, entry_index, content_sha256
 inspect_game_parameters(entry_id, query="") → named fields and editability
 edit_game_parameters(entry_id, edits=[{path, expected, value}]) → changed entry
 diff_game_parameters(before_id, after_id) → named changes and unmodeled-byte count
-repack_asset_archive(archive_id, replacements=...) → private archive
+repack_asset_archive(archive_id, replacements=[{index: entry_index, artifact_id: changed entry, expected_sha256: content_sha256}]) → private archive
 ```
 
-Use the exact fields returned by inspection, including array indices. Edits are cumulative and retain their original base hash. Mod profile composition merges disjoint named-field changes to the same resource and reports conflicting values instead of silently choosing a winner. Repack and inspect again before applying a journaled profile. A successful structural round trip does not prove that a gameplay change behaves as intended; use a restored fixture trial for that.
+Use the exact fields returned by inspection, including array indices. The expected old value only has to match the stored bytes; reviewed bounds apply to the new value, so a stored value outside them can still be replaced. LOT `mDrawDistance` accepts -1 because shipped records store -1.0 (48,084 of 48,209 fields across 7,524 LOT files in the reference installation; the rest are 10,000 or more). What -1 means to the engine is not verified. Edits are cumulative and retain their original base hash. Mod profile composition merges disjoint named-field changes to the same resource and reports conflicting values instead of silently choosing a winner. Repack and inspect again before applying a journaled profile. A successful structural round trip does not prove that a gameplay change behaves as intended; use a restored fixture trial for that.
 
 Limits include 32 MiB per entry, 100 edits per operation, 200,000 fields, 100,000 parsed XFS nodes, depth 64 and 10,000 LOT records. Unknown versions, overflowing extents, nonfinite values, unsupported structures, stale expected values and unsafe reference edits are rejected.
 

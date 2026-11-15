@@ -178,7 +178,9 @@ class Controls:
     async def action(self, action, role=0, duration_ms=250):
         self.sessions._admit()
         async with self.sessions.operation_lock:
-            provenance = {**self.sessions.receipt, "evidence_class": "native_input_observation"}
+            # Without a session the receipt is None; the request below then refuses as
+            # session_unavailable instead of failing here as an internal error.
+            provenance = {**(self.sessions.receipt or {}), "evidence_class": "native_input_observation"}
             try:
                 data = await self._action(action, role, duration_ms)
             except BaseException as exc:

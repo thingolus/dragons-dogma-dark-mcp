@@ -15,9 +15,9 @@ The installed connection uses the project's configured profile, currently develo
 1. Call `project_status` and `inspect_build` to establish source and executable identity.
 2. Use `search_knowledge` to find prior experiments, then `lookup_symbol` to find a function's research and signature records.
 3. Use `read_source` for the pinned source lines and `inspect_binary` for bytes, disassembly, strings, or candidate absolute references. Binary offsets are RVAs, not process pointers. A candidate reference is not proof of a call graph edge.
-4. Follow returned artifact IDs with `read_artifact`. Compare compatible captures with `compare_runs`.
+4. Follow returned artifact IDs with `read_artifact`. Compare compatible captures with `compare_runs`. `list_artifacts` (optionally with a kind such as `asset_index` or `gameplay_checkpoint`) lists stored records newest first, so IDs from earlier sessions can be found again; `job_status` without an ID does the same for jobs.
 
-All 104 tools advertise input and output schemas. Invalid operations, and results that are not strict JSON, return structured errors. Tool descriptions and schemas provide the precise argument names and limits. Five resource routes expose project status, build identity, symbol data, run artifacts and the workflow tool catalog (`ddda://tools/catalog`). Seven guided prompts describe safe tool order for orientation, static symbol investigation, item and text edits, interrupted-state recovery, crash triage and deployment; they grant no capability and run nothing. Use [analysis workflows](ANALYSIS.md) for investigation bundles and source/build comparisons, and [release instructions](RELEASES.md) for audited packages and CI.
+All 105 tools advertise input and output schemas. Invalid operations, and results that are not strict JSON, return structured errors. Tool descriptions and schemas provide the precise argument names and limits. Five resource routes expose project status, build identity, symbol data, run artifacts and the workflow tool catalog (`ddda://tools/catalog`). Seven guided prompts describe safe tool order for orientation, static symbol investigation, item and text edits, interrupted-state recovery, crash triage and deployment; they grant no capability and run nothing. Use [analysis workflows](ANALYSIS.md) for investigation bundles and source/build comparisons, and [release instructions](RELEASES.md) for audited packages and CI.
 
 ## Offline extension workflows
 
@@ -107,5 +107,9 @@ Unfinished restores block new backup/restore operations and MCP-owned game start
 | Existing game / lease / restricted host | Close the owning workflow, or run the server from a normal Windows host with full process visibility. |
 | Deployment unowned / changed / foreign files | Inspect the existing installation and its owner; do not overwrite its files. |
 | Outcome unknown | Inspect the durable receipt and remaining process state before any manual recovery. |
+| Job `not_started` | The job's server exited before the job began, so nothing ran. Submit it again if it is still wanted. |
+| `*_not_found` (suite, isolation, campaign, backup, receipt, report) | The ID does not exist in this project's private store. List or recreate the record; IDs are not shared between projects. |
+| `game_missing` | `game_root` has no `DDDA.exe` or `nativePC` folder. Correct the path in `config/local.json`. |
+| `asset_missing` | A private blob was removed from `private/runs/assets`. Extract or import the asset again. |
 
 Diagnostics go to stderr so stdout remains MCP transport. `artifacts/validation`, `cache`, and `private` are ignored by Git.

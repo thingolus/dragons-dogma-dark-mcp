@@ -53,8 +53,29 @@ class Source:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ToolFailure("source_unavailable", "Cannot read the configured Git source.") from exc
         if proc.returncode:
-            raise ToolFailure("source_unavailable", proc.stderr.decode("utf-8", errors="replace")[:1000])
+            message = proc.stderr.decode("utf-8", errors="replace").strip()[:1000]
+            raise ToolFailure(
+                "source_unavailable", message or f"git {args[0]} exited with status {proc.returncode}."
+            )
         return proc.stdout
+
+    def is_ancestor(self, first: str, second: str) -> bool:
+        """True when first is an ancestor of second; other git failures stay source_unavailable."""
+        if self.bundled:
+            self.git("merge-base")  # raises source_checkout_required
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(self.config.source), "merge-base", "--is-ancestor", first, second],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ToolFailure("source_unavailable", "Cannot read the configured Git source.") from exc
+        if proc.returncode not in (0, 1):
+            message = proc.stderr.decode("utf-8", errors="replace").strip()[:1000]
+            raise ToolFailure("source_unavailable", message or "git merge-base failed.")
+        return proc.returncode == 0
 
     def tree(self) -> dict[str, tuple[str, int]]:
         if self._tree is None:
@@ -166,7 +187,8 @@ class Source:
             ".json",
         }:
             raise ToolFailure("invalid_parameters", "Only text source formats may be read.")
-        lines = self.read(path).splitlines()
+        raw = self.read_many([path])[path]
+        lines = raw.decode("utf-8-sig", errors="replace").splitlines()
         chunk, chars = [], 0
         for index in range(start_line - 1, min(len(lines), start_line - 1 + limit)):
             text = lines[index][:2000]
@@ -177,6 +199,9 @@ class Source:
         next_line = start_line + len(chunk)
         return {
             "source": self.reference(path, start_line),
+            # Exact committed bytes: the expected_sha256 that create_source_patch checks.
+            "file_sha256": hashlib.sha256(raw).hexdigest(),
+            "file_bytes": len(raw),
             "lines": chunk,
             "total_lines": len(lines),
             "next_line": next_line if next_line <= len(lines) else None,

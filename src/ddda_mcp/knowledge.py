@@ -4,6 +4,7 @@ import difflib
 import re
 import sqlite3
 import threading
+from contextlib import closing
 
 from .common import ToolFailure
 from .source import Source
@@ -35,7 +36,7 @@ class Knowledge:
             if self.ready:
                 return
             self.source.verify()
-            with self._open() as db:
+            with closing(self._open()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT)")
                 current = db.execute("SELECT value FROM metadata WHERE key='revision'").fetchone()
@@ -76,7 +77,7 @@ class Knowledge:
             raise ToolFailure("invalid_parameters", "match must be all or any.")
         joiner = " AND " if match == "all" else " OR "
         self.ensure()
-        with self.lock, self._open() as db:
+        with self.lock, closing(self._open()) as db:
             if self.fts:
                 expression = joiner.join('"' + word.replace('"', '""') + '"' for word in words)
                 rows = db.execute(

@@ -37,6 +37,20 @@ def game_lease(game_root):
         lease.release()
 
 
+@contextmanager
+def exclusive(path, code: str, message: str):
+    """Hold a per-record lock file; a lock owned by another server is a typed refusal."""
+    lock = portalocker.Lock(str(path), mode="a", timeout=0)
+    try:
+        lock.acquire()
+    except portalocker.exceptions.LockException as exc:
+        raise ToolFailure(code, message) from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def require_closed() -> None:
     require_native_host()
     if game_processes():

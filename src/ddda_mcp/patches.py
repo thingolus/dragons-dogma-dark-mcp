@@ -42,7 +42,8 @@ class Patches:
             if path in seen or len(edit["content"].encode("utf-8")) > 131072 or "\x00" in edit["content"]:
                 raise ToolFailure("invalid_patch", "Duplicate, binary or oversized replacement.")
             seen.add(path)
-            existing = self.source.read(path).encode("utf-8") if path in self.source.tree() else None
+            # Hash the committed bytes, as apply() hashes the isolated file and read_source reports.
+            existing = self.source.read_many([path])[path] if path in self.source.tree() else None
             expected = hashlib.sha256(existing).hexdigest() if existing is not None else None
             if edit.get("expected_sha256") != expected:
                 raise ToolFailure("patch_conflict", "Expected source hash differs: " + path)

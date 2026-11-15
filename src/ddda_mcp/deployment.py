@@ -170,6 +170,10 @@ class Deployment:
             }
 
     def _read(self, receipt_id: str) -> dict:
+        if not (self.folder(receipt_id) / "receipt.json").is_file():
+            raise ToolFailure(
+                "receipt_not_found", "No deployment receipt with that ID exists in this project."
+            )
         receipt = read_json(self.folder(receipt_id) / "receipt.json", 65536)
         if receipt.get("id") != receipt_id or receipt.get("game") != str(self.config.game):
             raise ToolFailure("receipt_invalid", "Receipt identity differs.")

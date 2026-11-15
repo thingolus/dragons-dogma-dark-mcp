@@ -10,7 +10,7 @@ import struct
 import zlib
 from pathlib import PurePosixPath
 
-from .common import ToolFailure, contained, digest
+from .common import ToolFailure, atomic_bytes, contained, digest
 
 MAX_ARCHIVE = 512 * 1024 * 1024
 MAX_ENTRY = 32 * 1024 * 1024
@@ -33,6 +33,13 @@ def relative_name(value):
     ):
         raise ToolFailure("invalid_path", "Use a regular relative path without device names or traversal.")
     return str(PurePosixPath(value))
+
+
+def native_root(config):
+    root = contained(config.game, config.game / "nativePC")
+    if not root.is_dir():
+        raise ToolFailure("game_missing", "The configured game directory has no nativePC folder.")
+    return root
 
 
 def arc_table(raw):
@@ -138,14 +145,13 @@ class Assets:
             raise ToolFailure("asset_too_large", "Asset exceeds the workspace limit.")
         sha = hashlib.sha256(raw).hexdigest()
         path = self.root / (sha + ".bin")
-        path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             if digest(path) != sha:
                 raise ToolFailure("asset_changed", "Stored content-addressed blob changed.")
         else:
-            with path.open("xb") as stream:
-                stream.write(raw)
-        return self.artifacts.put(
+            # An interrupted write must not leave a truncated file under the final hash name.
+            atomic_bytes(path, raw)
+        receipt = self.artifacts.put(
             kind,
             {
                 "sha256": sha,
@@ -155,6 +161,9 @@ class Assets:
             },
             {"evidence_class": "local_asset", "private": True},
         )
+        # receipt["sha256"] hashes the artifact record; content_sha256 hashes the stored bytes
+        # and is what repack_asset_archive compares as expected_sha256.
+        return {**receipt, "content_sha256": sha, "bytes": len(raw)}
 
     def read(self, artifact_id, kind=None):
         doc = self.artifacts.get(artifact_id)
@@ -165,6 +174,8 @@ class Assets:
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ToolFailure("asset_invalid", "Invalid blob identity.")
         path = contained(self.root, self.root / (sha + ".bin"))
+        if not path.is_file():
+            raise ToolFailure("asset_missing", "The private blob for this artifact is no longer stored.")
         if path.stat().st_size > MAX_ARCHIVE or digest(path) != sha:
             raise ToolFailure("asset_changed", "Stored asset hash differs.")
         return data, path.read_bytes()
@@ -172,7 +183,7 @@ class Assets:
     def catalog(self, query="", offset=0, limit=20):
         if len(query) > 120 or not 0 <= offset <= 10000 or not 1 <= limit <= 100:
             raise ToolFailure("invalid_parameters", "Bounded archive query required.")
-        root = contained(self.config.game, self.config.game / "nativePC")
+        root = native_root(self.config)
         paths = sorted(
             p.relative_to(self.config.game).as_posix()
             for p in root.rglob("*.arc")
@@ -213,7 +224,7 @@ class Assets:
             raise ToolFailure("asset_invalid", "Entry index is out of range.")
         entry = rows[index]
         value = unpack_entry(raw, entry)
-        return self.blob(
+        receipt = self.blob(
             value,
             {
                 "archive_id": archive_id,
@@ -222,6 +233,15 @@ class Assets:
                 "game_path": data["game_path"],
             },
         )
+        # Everything a later repack replacement needs, without paging the artifact.
+        return {
+            **receipt,
+            "archive_id": archive_id,
+            "entry_index": entry["index"],
+            "entry_name": entry["name"],
+            "type_hash": entry["type_hash"],
+            "game_path": data["game_path"],
+        }
 
     def text(self, entry_id, offset=0, limit=20, query=""):
         if len(query) > 120 or not 0 <= offset <= 100000 or not 1 <= limit <= 100:

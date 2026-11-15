@@ -1,5 +1,6 @@
 """Owned-process crash evidence and private Windows minidumps. MIT, Thingolus."""
 
+import bisect
 import ctypes
 import hashlib
 import json
@@ -11,6 +12,8 @@ import psutil
 from .common import ToolFailure, contained, digest, identifier, read_json
 
 MAX_DUMP = 64 * 1024 * 1024
+# Larger gaps to the preceding reviewed entry are not reported as a candidate.
+NEAREST_ENTRY_LIMIT = 0x1000
 
 
 def write_minidump(pid, created, path):
@@ -181,27 +184,52 @@ class Crashes:
 
     def analyze(self, report_id):
         root = self.app.config.artifacts / "crashes"
-        doc = read_json(contained(root, root / (identifier(report_id) + ".json")), 65536)
+        path = contained(root, root / (identifier(report_id) + ".json"))
+        if not path.is_file():
+            raise ToolFailure("report_not_found", "No crash report with that ID exists in this project.")
+        doc = read_json(path, 65536)
         exception = doc.get("exception", {})
         known = {
-            int(s.get("runtime_signature", {}).get("rva", "-1"), 16): s for s in self.app.source.symbols()
+            int(s["runtime_signature"]["rva"], 16): s
+            for s in self.app.source.symbols()
+            if "runtime_signature" in s
         }
+        entries = sorted(known)
+
+        def link(location):
+            row = dict(location)
+            rva = location.get("rva")
+            if (location.get("module") or "").lower() != "ddda.exe" or type(rva) is not int:
+                return row
+            if rva in known:
+                row["source_references"] = known[rva]["sources"]
+                row["known_symbol"] = known[rva]["name"]
+                return row
+            # Return addresses and fault addresses lie inside functions, never on an entry.
+            at = bisect.bisect_right(entries, rva) - 1
+            if at >= 0 and rva - entries[at] <= NEAREST_ENTRY_LIMIT:
+                symbol = known[entries[at]]
+                row["nearest_preceding_symbol"] = {
+                    "name": symbol["name"],
+                    "entry_rva": hex(entries[at]),
+                    "offset": rva - entries[at],
+                    "source_references": symbol["sources"],
+                    "evidence": "candidate: nearest reviewed entry before this address; function extents "
+                    "are unknown, so the address may belong to a later unlisted function",
+                }
+            return row
+
         frames = exception.get("stack", {}).get("frames", [])
-        linked = []
-        for frame in frames:
-            row = dict(frame)
-            if (frame.get("module") or "").lower() == "ddda.exe" and frame.get("rva") in known:
-                symbol = known[frame["rva"]]
-                row["source_references"] = symbol["sources"]
-                row["known_symbol"] = symbol["name"]
-            linked.append(row)
+        location = exception.get("location")
         return {
             "report_id": report_id,
             "session": doc.get("session"),
             "exception": exception,
-            "frames": linked,
+            "location": link(location) if isinstance(location, dict) else None,
+            "frames": [link(frame) for frame in frames if isinstance(frame, dict)],
             "fingerprint": fingerprint(exception),
-            "scope": "Observed exception and captured frames; fault location is not automatically the root cause.",
+            "scope": "Observed exception and captured frames; fault location is not automatically the root cause. "
+            "Only known_symbol is an exact reviewed entry; nearest_preceding_symbol is a candidate.",
         }
 
 
@@ -220,5 +248,5 @@ def register_tools(mcp, app):
 
     @mcp.tool(annotations=Read)
     async def analyze_crash_report(report_id: str) -> Result:
-        """Read a private exception report and link exact known game RVAs to pinned research."""
+        """Read a private exception report and link exact known game RVAs to pinned research. Addresses inside a function get only a nearest-preceding-entry candidate."""
         return await app.invoke("analyze_crash_report", app.crashes.analyze, report_id)

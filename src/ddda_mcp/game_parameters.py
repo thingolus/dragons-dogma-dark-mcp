@@ -56,7 +56,8 @@ class Field:
             "maximum": self.maximum,
         }
 
-    def encode(self, value):
+    def encode(self, value, bounded=True):
+        """Encode a value; bounded=False is for expected originals, which the file already stores."""
         if not self.storage:
             invalid("This field is structural or a reference and is read-only.")
         if self.type == "bool":
@@ -67,8 +68,9 @@ class Field:
                 invalid("Floating-point fields require finite numbers.")
         elif type(value) is not int:
             invalid("Integer fields require an exact integer.")
-        if (self.minimum is not None and value < self.minimum) or (
-            self.maximum is not None and value > self.maximum
+        if bounded and (
+            (self.minimum is not None and value < self.minimum)
+            or (self.maximum is not None and value > self.maximum)
         ):
             invalid("Value is outside the reviewed field bounds.")
         try:
@@ -312,7 +314,9 @@ def patch(raw, edits):
         if key not in by_path:
             invalid("Unknown field path.")
         f = by_path[key]
-        if f.encode(edit["expected"]) != raw[f.offset : f.offset + f.size]:
+        # Shipped files store values outside the reviewed bounds (LOT mDrawDistance -1.0). The
+        # expected original only has to match the stored bytes; bounds apply to the new value.
+        if f.encode(edit["expected"], bounded=False) != raw[f.offset : f.offset + f.size]:
             raise ToolFailure("parameter_conflict", f"Expected value differs at {key}.")
         encoded = f.encode(edit["value"])
         result[f.offset : f.offset + f.size] = encoded

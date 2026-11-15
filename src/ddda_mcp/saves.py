@@ -61,6 +61,10 @@ class Saves:
 
     def _manifest(self, backup_id, roots):
         folder = self.folder(backup_id)
+        if not (folder / "manifest.json").is_file():
+            raise ToolFailure(
+                "backup_not_found", "No completed save backup with that ID exists in this project."
+            )
         value = read_json(folder / "manifest.json", 65536)
         if value.get("id") != backup_id or value.get("roots") != list(map(str, roots)):
             raise ToolFailure("backup_invalid", "Backup identity or configured save roots differ.")
@@ -156,6 +160,10 @@ class Saves:
             raise ToolFailure("invalid_parameters", "Recovery action must be resume or rollback.")
         with game_lease(self.config.game):
             require_closed()
+            if not self.journal(receipt_id).is_file():
+                raise ToolFailure(
+                    "receipt_not_found", "No save restore receipt with that ID exists in this project."
+                )
             receipt = read_json(self.journal(receipt_id), 65536)
             if receipt.get("receipt_id") != receipt_id:
                 raise ToolFailure("backup_invalid", "Restore receipt identity differs.")

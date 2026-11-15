@@ -39,7 +39,7 @@ class SuiteCase(BaseModel):
 
 
 def register_tools(mcp, app):
-    from .server import Read, Replace, Result, Write
+    from .server import ActionName, Read, Replace, Result, Write
 
     @mcp.tool(annotations=Write)
     async def capture_native_sdk_events(seconds: Annotated[float, Field(ge=0.2, le=10)] = 2) -> Result:
@@ -61,7 +61,9 @@ def register_tools(mcp, app):
 
     @mcp.tool(annotations=Write)
     async def capture_behavior_experiment(
-        action: str, role: Literal[0, 1] = 0, duration_ms: Annotated[int, Field(ge=50, le=1000)] = 350
+        action: ActionName,
+        role: Literal[0, 1] = 0,
+        duration_ms: Annotated[int, Field(ge=50, le=1000)] = 350,
     ) -> Result:
         """Capture world before, a fixed action plus health events, then world after; release input and preserve partial evidence."""
         return await app.invoke(
@@ -82,7 +84,7 @@ def register_tools(mcp, app):
     async def build_research_bridge(bundle_id: str) -> Result:
         """Build and test the generated x86 standalone research bridge; no co-op DLL or gameplay hooks included."""
 
-        def submit():
+        async def submit():
             app.config.require_development()
             return app.jobs.submit("build_research_bridge", lambda: app.sdk.build(bundle_id))
 
@@ -116,7 +118,7 @@ def register_tools(mcp, app):
         offset: Annotated[int, Field(ge=0, le=100000)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 20,
     ) -> Result:
-        """Search archive entries, extract one to private storage, or read supported unlabelled GMD text by index. query filters entry names, or text strings (case-insensitive literal) in text mode."""
+        """Search archive entries, extract one to private storage, or read supported unlabelled GMD text by index. query filters entry names, or text strings (case-insensitive literal) in text mode. Extract returns content_sha256 and entry_index for a later repack."""
 
         def perform():
             if operation == "entries":
@@ -150,7 +152,7 @@ def register_tools(mcp, app):
     async def repack_asset_archive(
         archive_id: str, replacements: Annotated[list[Replacement], Field(max_length=100)]
     ) -> Result:
-        """Repack selected ARC entries privately; unchanged payloads remain byte-identical and replacements are decompression-verified."""
+        """Repack selected ARC entries privately; unchanged payloads remain byte-identical and replacements are decompression-verified. Each replacement names the entry index, the edited artifact_id and expected_sha256 = the original extracted entry's content_sha256."""
         return await app.invoke(
             "repack_asset_archive", app.assets.repack, archive_id, [r.model_dump() for r in replacements]
         )
@@ -235,7 +237,7 @@ def register_tools(mcp, app):
     ) -> Result:
         """Advance one durable trial, returning observed-menu navigation instructions; evaluation restores files and saves before the next trial."""
 
-        def submit():
+        async def submit():
             app.config.require_development()
             return app.jobs.submit("gameplay_suite", lambda: app.suites.advance(suite_id, action))
 

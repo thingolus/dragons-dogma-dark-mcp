@@ -14,7 +14,7 @@ The binary layout was cross-checked against local data and [Chris Purnell's orig
 4. `inspect_item_parameters(entry_id=..., item_id=43)` reads the selected item. Omit `item_id` to page through the table.
 5. `edit_item_parameters(entry_id=..., edits=[{"item_id":43,"field":"mAddHp","expected":120,"value":121}])` writes a private replacement. Use values returned by inspection rather than assuming this example matches a modified installation.
 6. `diff_item_parameters(before_id=..., after_id=...)` reports named changes and any changed bytes outside the reviewed schema.
-7. Use the existing `repack_asset_archive`, `register_mod`, and `compose_mod_profile` tools. These steps create private artifacts without installing the change. Existing profile application/recovery remains separate.
+7. Use the existing `repack_asset_archive`, `register_mod`, and `compose_mod_profile` tools. The replacement's `index` and `expected_sha256` are the extract result's `entry_index` and `content_sha256`. These steps create private artifacts without installing the change. Existing profile application/recovery remains separate.
 
 ## Supported fields
 

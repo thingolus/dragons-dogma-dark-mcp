@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .common import ToolFailure
 from .config import Config
 from .server import create_server
 
@@ -65,7 +66,7 @@ def main():
 
             raise SystemExit(asyncio.run(check()))
         server.run(transport="stdio")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, ToolFailure) as exc:
         print(f"DDDA MCP setup error: {exc}", file=sys.stderr)
         raise SystemExit(2) from None
 

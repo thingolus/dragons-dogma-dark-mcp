@@ -95,7 +95,12 @@ class Regressions:
         return contained(self.root, self.root / identifier(campaign_id) / "campaign.json")
 
     def status(self, campaign_id):
-        data = read_json(self.path(campaign_id))
+        path = self.path(campaign_id)
+        if not path.is_file():
+            raise ToolFailure(
+                "campaign_not_found", "No regression campaign with that ID exists in this project."
+            )
+        data = read_json(path)
         if data.get("id") != campaign_id:
             raise ToolFailure("campaign_invalid", "Campaign identity differs.")
         return data
@@ -120,7 +125,11 @@ class Regressions:
             ):
                 raise ToolFailure("invalid_revision", "Use exact existing commit identities.")
         for first, second in zip(revisions, revisions[1:], strict=False):
-            self.source.git("merge-base", "--is-ancestor", first, second)
+            if not self.source.is_ancestor(first, second):
+                raise ToolFailure(
+                    "invalid_revision",
+                    "List revisions oldest first: each commit must be an ancestor of the next.",
+                )
         campaign_id = uuid.uuid4().hex
         data = {
             "id": campaign_id,
@@ -277,6 +286,8 @@ class Regressions:
             raise ToolFailure("campaign_busy", "Another campaign operation is in progress.")
         async with self.lock:
             path = self.path(campaign_id)
+            # Check the ID before locking, so an unknown ID creates no lock file or folder error.
+            self.status(campaign_id)
             try:
                 with portalocker.Lock(str(path.with_suffix(".lock")), mode="a", timeout=0):
                     data = self.status(campaign_id)
