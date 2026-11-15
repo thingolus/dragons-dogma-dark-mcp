@@ -2,7 +2,7 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. Version **0.11.1** implements 103 typed MCP tools, five resource routes and six guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. The current main branch implements 104 typed MCP tools, five resource routes and seven guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
 Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.11.1-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
@@ -27,7 +27,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Item parameters | `item_parameter_catalog`, `inspect_item_parameters`, `edit_item_parameters`, `diff_item_parameters` |
 | Behavior research | `compare_behavior`, `capture_behavior_experiment` |
 | Reusable SDK | `ddda_sdk_catalog`, `generate_ddda_sdk`, `build_research_bridge`, `inspect_standalone_world` |
-| Asset editing | `list_asset_archives`, `open_asset_archive`, `inspect_asset`, `edit_asset_text`, `repack_asset_archive` |
+| Asset editing | `list_asset_archives`, `open_asset_archive`, `inspect_asset`, `edit_asset_text`, `diff_asset_text`, `repack_asset_archive` |
 | Mod profiles | `import_mod`, `register_mod`, `compose_mod_profile`, `mod_profile` |
 | Fixture suites | `register_gameplay_fixture`, `list_gameplay_fixtures`, `create_gameplay_suite`, `advance_gameplay_suite`, `gameplay_suite_status` |
 | Gameplay development | `gameplay_catalog`, `control_gameplay`, `gameplay_action`, `inspect_world`, `diagnose_scenario`, `create_source_patch`, `create_patch_verification` |
@@ -45,7 +45,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Repeated regression trials | `create_regression_campaign`, `advance_regression_campaign`, `regression_campaign_status` |
 | Saves | `backup_saves`, `restore_saves`, `save_restore_status`, `recover_save_restore` |
 
-The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
+The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `edit_game_text`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
 
 The display name is **Dragons Dogma Dark MCP**; the repository and Python package name is `dragons-dogma-dark-mcp`. This is an experimental development toolkit; see the exact format coverage and native acceptance in the linked workflow documents.
 

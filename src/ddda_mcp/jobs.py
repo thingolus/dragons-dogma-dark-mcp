@@ -62,7 +62,20 @@ class Jobs:
                 )
             finally:
                 receipt["finished_at"] = utc_now()
-                self._save(job_id)
+                try:
+                    self._save(job_id)
+                except (TypeError, ValueError):
+                    # A non-JSON result must not leave a durable "running" receipt behind.
+                    receipt.pop("result", None)
+                    receipt.pop("partial_evidence", None)
+                    receipt.update(
+                        state="failed",
+                        error={
+                            "code": "result_encoding_failed",
+                            "message": "Job result was not strict JSON and was not retained.",
+                        },
+                    )
+                    self._save(job_id)
 
         self.tasks[job_id] = asyncio.create_task(run(), name=f"ddda-{kind}-{job_id}")
         return {"job_id": job_id, "state": "queued"}
@@ -79,6 +92,32 @@ class Jobs:
                 recovery="Inspect originating server/session; do not replay automatically.",
             )
         return receipt
+
+    def recent(self, limit: int = 20) -> dict:
+        """Summaries of the newest durable receipts, so a client can recover lost job IDs."""
+        paths = (
+            sorted(self.root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if self.root.is_dir()
+            else []
+        )
+        jobs = []
+        for path in paths[:limit]:
+            try:
+                receipt = self.status(path.stem)
+            except (ToolFailure, OSError, ValueError):
+                continue
+            jobs.append(
+                {
+                    key: receipt.get(key)
+                    for key in ("job_id", "kind", "state", "created_at", "finished_at", "cleanup")
+                }
+                | {"error_code": (receipt.get("error") or {}).get("code")}
+            )
+        return {
+            "jobs": jobs,
+            "total_receipts": len(paths),
+            "read_more": "Call job_status with a job_id for the full receipt and result.",
+        }
 
     async def cancel(self, job_id: str) -> dict:
         identifier(job_id)

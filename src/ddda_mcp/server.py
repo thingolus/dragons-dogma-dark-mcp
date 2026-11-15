@@ -60,6 +60,8 @@ PageSize = Annotated[int, Field(ge=1, le=20)]
 Offset = Annotated[int, Field(ge=0, le=10000)]
 Read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 Write = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+NoteKind = Literal["hypothesis", "finding", "failed_attempt", "open_question"]
+NoteStatus = Literal["open", "supported", "refuted", "resolved", "superseded"]
 Replace = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
 
 
@@ -349,10 +351,14 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
 
     @mcp.tool(annotations=Read)
     async def search_knowledge(
-        query: str, topic: str = "", offset: Offset = 0, limit: PageSize = 10
+        query: Annotated[str, Field(max_length=256)],
+        topic: Annotated[str, Field(max_length=100)] = "",
+        offset: Offset = 0,
+        limit: PageSize = 10,
+        match: Literal["all", "any"] = "all",
     ) -> Result:
-        """Search pinned research/documents. topic filters source paths; offsets paginate results."""
-        return await app.invoke("search_knowledge", app.knowledge.search, query, topic, offset, limit)
+        """Search pinned research/documents. match="all" requires every term, "any" ranks passages with any term; topic filters source paths; offsets paginate."""
+        return await app.invoke("search_knowledge", app.knowledge.search, query, topic, offset, limit, match)
 
     @mcp.tool(annotations=Read)
     async def lookup_symbol(
@@ -537,8 +543,10 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
         return await app.invoke("list_scenarios", catalog)
 
     @mcp.tool(annotations=Read)
-    async def job_status(job_id: str) -> Result:
-        """Read a durable job receipt. A previous server's unfinished job is outcome_unknown."""
+    async def job_status(job_id: str | None = None) -> Result:
+        """Read a durable job receipt; omit job_id to list the 20 newest receipts. A previous server's unfinished job is outcome_unknown."""
+        if job_id is None:
+            return await app.invoke("job_status", app.jobs.recent)
         return await app.invoke("job_status", app.jobs.status, job_id)
 
     @mcp.tool(annotations=Write)
@@ -670,12 +678,12 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
 
     @mcp.tool(annotations=Write)
     async def record_investigation_note(
-        title: str,
-        body: str,
-        kind: Literal["hypothesis", "finding", "failed_attempt", "open_question"] = "hypothesis",
-        status: Literal["open", "supported", "refuted", "resolved", "superseded"] = "open",
-        evidence_ids: list[str] | None = None,
-        source_paths: list[str] | None = None,
+        title: Annotated[str, Field(min_length=1, max_length=160)],
+        body: Annotated[str, Field(min_length=1, max_length=4000)],
+        kind: NoteKind = "hypothesis",
+        status: NoteStatus = "open",
+        evidence_ids: Annotated[list[str] | None, Field(max_length=16)] = None,
+        source_paths: Annotated[list[str] | None, Field(max_length=16)] = None,
         note_id: str | None = None,
         expected_revision: Annotated[int, Field(ge=0)] = 0,
     ) -> Result:
@@ -702,9 +710,9 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
 
     @mcp.tool(annotations=Read)
     async def search_investigations(
-        query: str = "",
-        kind: str | None = None,
-        status: str | None = None,
+        query: Annotated[str, Field(max_length=200)] = "",
+        kind: NoteKind | None = None,
+        status: NoteStatus | None = None,
         offset: Offset = 0,
         limit: Annotated[int, Field(ge=1, le=50)] = 20,
     ) -> Result:

@@ -8,7 +8,7 @@ import uuid
 import zipfile
 
 from .assets import relative_name
-from .common import ToolFailure, atomic_json, contained, digest, identifier, read_json
+from .common import ToolFailure, atomic_json, contained, digest, fsync_file, identifier, read_json
 from .ownership import game_lease, require_closed
 from .saves import Saves
 
@@ -266,6 +266,8 @@ class Mods:
                 old = digest(target) if target.exists() else None
                 if old:
                     shutil.copyfile(target, folder / f"{i}.original")
+                    # The backup must be durable before the journal admits any replacement.
+                    fsync_file(folder / f"{i}.original")
                     if digest(folder / f"{i}.original") != old:
                         raise ToolFailure("mod_changed", "Original changed during backup.")
                 if row["asset_id"]:
@@ -273,6 +275,7 @@ class Mods:
                     if blob["sha256"] != row["sha256"]:
                         raise ToolFailure("mod_changed", "Profile asset changed.")
                     (folder / f"{i}.candidate").write_bytes(raw)
+                    fsync_file(folder / f"{i}.candidate")
                 rows.append({"target": name, "old": old, "new": row["sha256"], "index": i})
             journal = {
                 "id": ident,

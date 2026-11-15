@@ -457,3 +457,26 @@ def test_suite_cleanup_never_restores_another_owner(assets, monkeypatch):
         await service.advance(suite["id"], "abort")
 
     asyncio.run(run())
+
+
+def test_profile_backups_and_candidates_are_flushed_before_the_journal(assets, monkeypatch):
+    from ddda_mcp import mods as module
+
+    monkeypatch.setattr("ddda_mcp.mods.require_closed", lambda: None)
+    mods, profile = make_profile(assets, True)
+    (assets.config.game / "dinput8.dll").write_bytes(b"original loader")
+    (assets.config.game / "test.ini").write_bytes(b"[old]\n")
+    flushed, journaled = [], []
+    original_fsync, original_json = module.fsync_file, module.atomic_json
+    monkeypatch.setattr(module, "fsync_file", lambda path: flushed.append(path.name) or original_fsync(path))
+
+    def record_journal(path, value):
+        if path.name == "journal.json" and value["state"] == "prepared":
+            journaled.append(sorted(flushed))
+        return original_json(path, value)
+
+    monkeypatch.setattr(module, "atomic_json", record_journal)
+    mods.apply(profile)
+    assert journaled == [sorted(["0.original", "0.candidate", "1.original"])]
+    assert mods.restore()["verified"]
+    assert (assets.config.game / "test.ini").read_bytes() == b"[old]\n"

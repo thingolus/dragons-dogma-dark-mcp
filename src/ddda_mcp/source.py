@@ -1,5 +1,6 @@
 """Immutable Git source access; never executes the active checkout's scripts."""
 
+import difflib
 import hashlib
 import re
 import subprocess
@@ -7,6 +8,16 @@ from pathlib import Path, PurePosixPath
 
 from .common import ToolFailure, read_json
 from .config import Config
+
+
+def similar_paths(path: str, tree, limit: int = 5) -> list[str]:
+    """Bounded close matches by full path and by file name, for mistyped read requests."""
+    path = path[:512]
+    names = list(tree)
+    by_path = difflib.get_close_matches(path, names, n=limit, cutoff=0.6)
+    base = PurePosixPath(path).name.lower()
+    by_name = [p for p in names if base and PurePosixPath(p).name.lower() == base]
+    return list(dict.fromkeys(by_name + by_path))[:limit]
 
 
 class Source:
@@ -78,7 +89,9 @@ class Source:
         tree = self.tree()
         for path in paths:
             if path not in tree:
-                raise ToolFailure("source_not_found", f"No regular file at the pinned commit: {path}")
+                failure = ToolFailure("source_not_found", f"No regular file at the pinned commit: {path}")
+                failure.details = {"suggestions": similar_paths(path, tree)}
+                raise failure
             if tree[path][1] > 2 * 1024 * 1024:
                 raise ToolFailure("source_too_large", f"Source exceeds 2 MiB: {path}")
         missing = list(dict.fromkeys(p for p in paths if p not in self._blobs))

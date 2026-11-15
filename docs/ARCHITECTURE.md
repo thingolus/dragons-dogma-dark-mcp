@@ -2,6 +2,12 @@
 
 Version 0.11.1 by Thingolus. The Python MCP server runs outside DDDA and exposes a typed stdio interface. Tools return structured envelopes containing request ID, operation, capture time, duration, provenance, and success or a machine-readable error. Larger results become local artifacts with bounded reads.
 
+## Workflow catalog and prompts
+
+`workflows.py` groups every registered tool into exactly one workflow. The test suite fails when a tool is unassigned or when the README tool table differs from the registry. The `ddda://tools/catalog` resource derives each tool's read-only/destructive hints from the live registration, so annotations are never duplicated by hand. Guided prompts are text that sequences existing allowlisted tools for common tasks and states the active profile; they execute nothing and grant no capability. A test checks that every tool a prompt names is registered.
+
+Result envelopes are encoded as strict JSON before they leave `invoke`; non-finite floats or non-JSON values become a `result_encoding_failed` error rather than a transport failure. Job receipts apply the same rule so a durable receipt never stays `running` after its task ended.
+
 ## Reuse and source identity
 
 The server reads immutable Git objects at the commit in `reuse-manifest.json`; it does not import scripts from the active co-op working tree. When the optional checkout is absent, a curated package snapshot supplies hash-verified research and standalone SDK dependencies. It verifies the 50 inventoried blob identities and builds a SQLite FTS5 index from available pinned documentation and experiment records. The bundled subset is smaller than a full source checkout. Symbol results merge research records with generated signature entries and point back to their source.

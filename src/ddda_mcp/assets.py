@@ -200,7 +200,11 @@ class Assets:
     def entries(self, archive_id, query="", offset=0, limit=20):
         data, raw = self.read(archive_id, "asset_archive")
         rows = [r for r in arc_table(raw) if query.casefold() in r["name"].casefold()]
-        return {"entries": rows[offset : offset + limit], "total": len(rows)}
+        return {
+            "entries": rows[offset : offset + limit],
+            "total": len(rows),
+            "next_offset": offset + limit if offset + limit < len(rows) else None,
+        }
 
     def extract(self, archive_id, index):
         data, raw = self.read(archive_id, "asset_archive")
@@ -219,15 +223,57 @@ class Assets:
             },
         )
 
-    def text(self, entry_id, offset=0, limit=20):
+    def text(self, entry_id, offset=0, limit=20, query=""):
+        if len(query) > 120 or not 0 <= offset <= 100000 or not 1 <= limit <= 100:
+            raise ToolFailure("invalid_parameters", "Use a query up to 120 characters and bounded paging.")
         _, raw = self.read(entry_id, "asset_blob")
         _, strings = gmd_read(raw)
+        needle = query.casefold()
+        # Offsets page the matching strings; indexes always refer to the original table.
+        rows = [(i, s) for i, s in enumerate(strings) if needle in s.casefold()]
         return {
             "format": "gmd_unlabelled_v1",
-            "total": len(strings),
-            "entries": [
-                {"index": i, "text": s} for i, s in enumerate(strings[offset : offset + limit], offset)
-            ],
+            "total": len(rows),
+            "string_count": len(strings),
+            "query": query,
+            "entries": [{"index": i, "text": s} for i, s in rows[offset : offset + limit]],
+            "next_offset": offset + limit if offset + limit < len(rows) else None,
+        }
+
+    def text_diff(self, before_id, after_id, offset=0, limit=20):
+        if not 0 <= offset <= 100000 or not 1 <= limit <= 50:
+            raise ToolFailure("invalid_parameters", "Use offset 0–100000 and limit 1–50.")
+        a, before = self.read(before_id, "asset_blob")
+        b, after = self.read(after_id, "asset_blob")
+        first_start, first = gmd_read(before)
+        second_start, second = gmd_read(after)
+        # gmd_edit only rewrites the text-size word at offset 32; any other header change is a new layout.
+        header = bytearray(before[:first_start])
+        header[32:36] = after[32:36]
+        if first_start != second_start or len(first) != len(second) or bytes(header) != after[:second_start]:
+            raise ToolFailure(
+                "text_incompatible",
+                "GMD tables differ in header, name or string count; compare like entries.",
+            )
+
+        def shown(value):
+            return {"text": value[:500], "truncated": len(value) > 500, "utf8_bytes": len(value.encode())}
+
+        changes = [
+            {"index": index, "before": shown(old), "after": shown(new)}
+            for index, (old, new) in enumerate(zip(first, second, strict=True))
+            if old != new
+        ]
+        return {
+            "format": "gmd_unlabelled_v1",
+            "before_sha256": a["sha256"],
+            "after_sha256": b["sha256"],
+            "string_count": len(first),
+            "changes": changes[offset : offset + limit],
+            "total": len(changes),
+            "next_offset": offset + limit if offset + limit < len(changes) else None,
+            "header_changed_outside_text_size": False,
+            "native_acceptance": "unverified; in-game font coverage and line layout are not checked",
         }
 
     def edit_text(self, entry_id, edits):

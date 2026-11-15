@@ -1,10 +1,14 @@
 """Local evidence catalog. Artifact IDs never resolve to caller-supplied paths."""
 
 import json
+import re
 import uuid
 
 from .common import ToolFailure, atomic_json, contained, digest, identifier, read_json, utc_now
 from .config import Config
+
+# Top-level header written by put(): {"schema_version": 1, "id": "...", "kind": "..."}.
+_HEADER_KIND = re.compile(r'^\{\s*"schema_version":\s*1,\s*"id":\s*"[0-9a-f]{32}",\s*"kind":\s*"([^"\\]+)"')
 
 
 class Artifacts:
@@ -36,6 +40,22 @@ class Artifacts:
             "uri": f"ddda://runs/{artifact_id}/summary",
             "sha256": digest(path),
         }
+
+    def scan(self, kind: str):
+        """Yield stored artifacts of one kind, skipping others after reading only their header.
+
+        put() writes schema_version, id and kind first, so the top-level kind is in the first
+        bytes. Files whose header cannot be classified are parsed fully, never silently skipped.
+        """
+        for path in sorted(self.config.artifacts.glob("*.json")):
+            with path.open("rb") as stream:
+                head = stream.read(512).decode("utf-8", errors="replace")
+            match = _HEADER_KIND.search(head)
+            if match and match.group(1) != kind:
+                continue
+            document = read_json(path, self.config.settings.limits.max_trace_bytes)
+            if isinstance(document, dict) and document.get("kind") == kind:
+                yield document
 
     def get(self, artifact_id: str) -> dict:
         path = self.path(artifact_id)

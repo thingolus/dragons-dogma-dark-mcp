@@ -9,7 +9,7 @@ from pathlib import Path
 import pefile
 
 from .binary import Binary
-from .common import ToolFailure, atomic_json, contained, digest, identifier, read_json, utc_now
+from .common import ToolFailure, atomic_json, contained, digest, fsync_file, identifier, read_json, utc_now
 from .config import GAME_SHA256, Config
 from .ownership import game_lease, require_closed
 
@@ -226,6 +226,8 @@ class Deployment:
                     raise ToolFailure("deployment_changed", f"File changed: {name}")
                 if expected is not None:
                     shutil.copyfile(target, backup / name)
+                    # Originals must be durable before the receipt admits replacement.
+                    fsync_file(backup / name)
                     if digest(backup / name) != expected:
                         raise ToolFailure("backup_failed", "Backup verification failed.")
             new_manifest = {

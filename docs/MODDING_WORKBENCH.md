@@ -21,16 +21,16 @@ Standalone does not load the co-op runtime or its control provider. It offers ca
 
 ## Asset editing
 
-Use `list_asset_archives(query="bbsrpg_core")`, then `open_asset_archive(relative_path="nativePC/rom/bbsrpg_core.arc")`. The latter snapshots the original privately and returns an index. Search with `inspect_asset(operation="entries", artifact_id=..., query="itemName_eng")`, extract the selected index, then inspect its text with `operation="text"`.
+Use `list_asset_archives(query="bbsrpg_core")`, then `open_asset_archive(relative_path="nativePC/rom/bbsrpg_core.arc")`. The latter snapshots the original privately and returns an index. Search with `inspect_asset(operation="entries", artifact_id=..., query="itemName_eng")`, extract the selected index, then inspect its text with `operation="text"`. In text mode `query` filters strings by a case-insensitive literal (for example `query="flask"`); returned indexes still refer to the original table and `next_offset` pages the matches.
 
-`edit_asset_text(entry_id=..., edits=[{"index":0,"expected":"Airtight Flask","text":"Airtight Flask [test]"}])` validates the original value and keeps the text index stable. Use the actual observed text, not this example blindly. `repack_asset_archive` takes replacements containing the archive index, edited artifact ID and expected original entry SHA-256. It updates only selected index records, appends replacement compressed payloads, preserves unchanged compressed bytes and re-extracts replacements to verify them. No installed file changes until a profile is applied.
+`edit_asset_text(entry_id=..., edits=[{"index":0,"expected":"Airtight Flask","text":"Airtight Flask [test]"}])` validates the original value and keeps the text index stable. Use the actual observed text, not this example blindly. `diff_asset_text(before_id=..., after_id=...)` lists changed indexes with their before/after text (display truncated at 500 characters) and refuses entries whose header, name or string count differ. `repack_asset_archive` takes replacements containing the archive index, edited artifact ID and expected original entry SHA-256. It updates only selected index records, appends replacement compressed payloads, preserves unchanged compressed bytes and re-extracts replacements to verify them. No installed file changes until a profile is applied.
 
 Supported structured formats:
 
 | Format | Capability | Boundary |
 | --- | --- | --- |
 | Little-endian unencrypted ARC v7 | Index, extract, replace and repack | 512 MiB archive, 8192 entries, 32 MiB decompressed entry |
-| Unlabelled GMD v0x10201 | UTF-8 text edits by index | No label/pointer tables; at most 100 edits per operation |
+| Unlabelled GMD v0x10201 | UTF-8 text edits and diffs by index | No label/pointer tables; at most 100 edits per operation |
 | ITL2 v20121105 | Eleven named item fields, reference validation, bit-preserving patches and field-level merges | At most 100 field edits; unknown fields/layouts remain untouched; gameplay effects unverified |
 | Other ARC payloads | Opaque extraction/replacement | No semantic validation of general XFS, LOT, TEX, meshes, quest, skill or enemy layouts |
 

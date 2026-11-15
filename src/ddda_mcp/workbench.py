@@ -112,18 +112,18 @@ def register_tools(mcp, app):
         artifact_id: str,
         operation: Literal["entries", "extract", "text"],
         index: Annotated[int, Field(ge=0, le=8191)] = 0,
-        query: str = "",
+        query: Annotated[str, Field(max_length=120)] = "",
         offset: Annotated[int, Field(ge=0, le=100000)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 20,
     ) -> Result:
-        """Search archive entries, extract one to private storage, or read supported unlabelled GMD text by index."""
+        """Search archive entries, extract one to private storage, or read supported unlabelled GMD text by index. query filters entry names, or text strings (case-insensitive literal) in text mode."""
 
         def perform():
             if operation == "entries":
                 return app.assets.entries(artifact_id, query, offset, limit)
             if operation == "extract":
                 return app.assets.extract(artifact_id, index)
-            return app.assets.text(artifact_id, offset, limit)
+            return app.assets.text(artifact_id, offset, limit, query)
 
         return await app.invoke("inspect_asset", perform)
 
@@ -135,6 +135,16 @@ def register_tools(mcp, app):
         return await app.invoke(
             "edit_asset_text", app.assets.edit_text, entry_id, [e.model_dump() for e in edits]
         )
+
+    @mcp.tool(annotations=Read)
+    async def diff_asset_text(
+        before_id: str,
+        after_id: str,
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=50)] = 20,
+    ) -> Result:
+        """Compare two private GMD text entries by index; refuse different headers or string counts. Long strings are truncated in display."""
+        return await app.invoke("diff_asset_text", app.assets.text_diff, before_id, after_id, offset, limit)
 
     @mcp.tool(annotations=Write)
     async def repack_asset_archive(

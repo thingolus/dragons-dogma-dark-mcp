@@ -299,15 +299,13 @@ class Timelines:
             and (not actor or row["actor"] == actor)
             and (not text or text.casefold() in json.dumps(row["details"], ensure_ascii=False).casefold())
         ]
+        page = rows[offset : offset + limit]
+        page_ids = {row["event_id"] for row in page}
         return {
-            "events": rows[offset : offset + limit],
+            "events": page,
             "total_matches": len(rows),
             "next_offset": offset + limit if len(rows) > offset + limit else None,
-            "findings": [
-                f
-                for f in data["findings"]
-                if f["event_id"] in {r["event_id"] for r in rows[offset : offset + limit]}
-            ],
+            "findings": [f for f in data["findings"] if f["event_id"] in page_ids],
         }
 
     def replay(self, artifact_id):

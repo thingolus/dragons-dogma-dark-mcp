@@ -110,11 +110,10 @@ class Suites:
         return self.app.artifacts.put("gameplay_fixture", data, {"evidence_class": "registered_fixture"})
 
     def fixtures(self):
-        rows = []
-        for path in sorted(self.app.config.artifacts.glob("*.json")):
-            doc = read_json(path)
-            if doc.get("kind") == "gameplay_fixture":
-                rows.append({"artifact_id": doc["id"], **doc["data"]["summary"]})
+        rows = [
+            {"artifact_id": doc["id"], **doc["data"]["summary"]}
+            for doc in self.app.artifacts.scan("gameplay_fixture")
+        ]
         return {"fixtures": rows[-100:], "total": len(rows)}
 
     def create(self, label, cases, profiles=None, repeats=1, candidate=None):

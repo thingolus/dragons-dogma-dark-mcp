@@ -1,11 +1,20 @@
 """Derived full-text index with immutable source references."""
 
+import difflib
 import re
 import sqlite3
 import threading
 
 from .common import ToolFailure
 from .source import Source
+
+
+def _rva(value: str) -> int | None:
+    """Parse a hexadecimal RVA with or without 0x; bare digits need at least four characters."""
+    text = value[2:] if value.startswith("0x") else value
+    if not re.fullmatch(r"[0-9a-f]{1,8}", text) or (text == value and len(text) < 4):
+        return None
+    return int(text, 16)
 
 
 class Knowledge:
@@ -55,23 +64,28 @@ class Knowledge:
                 db.execute("INSERT OR REPLACE INTO metadata VALUES ('fts',?)", (str(int(self.fts)),))
             self.ready = True
 
-    def search(self, query: str, topic: str = "", offset: int = 0, limit: int = 10) -> dict:
+    def search(
+        self, query: str, topic: str = "", offset: int = 0, limit: int = 10, match: str = "all"
+    ) -> dict:
         words = re.findall(r"[\w-]+", query, flags=re.UNICODE)
         if not words or len(query) > 256 or len(words) > 20 or len(topic) > 100:
             raise ToolFailure("invalid_query", "Use 1–20 search terms, up to 256 characters.")
         if not 0 <= offset <= 10000 or not 1 <= limit <= 20:
             raise ToolFailure("invalid_parameters", "offset must be 0–10000 and limit 1–20.")
+        if match not in {"all", "any"}:
+            raise ToolFailure("invalid_parameters", "match must be all or any.")
+        joiner = " AND " if match == "all" else " OR "
         self.ensure()
         with self.lock, self._open() as db:
             if self.fts:
-                expression = " AND ".join('"' + word.replace('"', '""') + '"' for word in words)
+                expression = joiner.join('"' + word.replace('"', '""') + '"' for word in words)
                 rows = db.execute(
                     "SELECT path,line,body FROM passages WHERE passages MATCH ? AND instr(path,?)>0 "
                     "ORDER BY rank,path,line LIMIT ? OFFSET ?",
                     (expression, topic, limit + 1, offset),
                 ).fetchall()
             else:
-                clauses = " AND ".join("instr(lower(body),?)>0" for _ in words)
+                clauses = "(" + joiner.join("instr(lower(body),?)>0" for _ in words) + ")"
                 rows = db.execute(
                     f"SELECT path,line,body FROM passages WHERE {clauses} AND instr(path,?)>0 "
                     "ORDER BY path,line LIMIT ? OFFSET ?",
@@ -79,6 +93,7 @@ class Knowledge:
                 ).fetchall()
         return {
             "query": query,
+            "match": match,
             "search_engine": "sqlite_fts5" if self.fts else "bounded_text",
             "results": [
                 {
@@ -94,22 +109,37 @@ class Knowledge:
         }
 
     def lookup(self, name_or_rva: str, offset: int = 0, limit: int = 5) -> dict:
-        if not name_or_rva or len(name_or_rva) > 128 or not 1 <= limit <= 10 or not 0 <= offset <= 10000:
+        if (
+            not name_or_rva.strip()
+            or len(name_or_rva) > 128
+            or not 1 <= limit <= 10
+            or not 0 <= offset <= 10000
+        ):
             raise ToolFailure("invalid_parameters", "Provide a symbol query and bounded pagination.")
         self.source.verify()
-        query = name_or_rva.lower()
+        query = name_or_rva.strip().lower()
+        # RVAs compare numerically so case, leading zeros and an omitted 0x prefix still match.
+        wanted = _rva(query)
         matches = []
-        for item in self.source.symbols():
+        symbols = self.source.symbols()
+        for item in symbols:
             addresses = [
                 item.get("research", {}).get("rva", ""),
                 item.get("runtime_signature", {}).get("rva", ""),
             ]
-            if (query.startswith("0x") and any(a.lower() == query for a in addresses)) or query in item[
+            if (wanted is not None and wanted in {_rva(a.lower()) for a in addresses}) or query in item[
                 "name"
             ].lower():
                 matches.append(item)
         matches.sort(key=lambda item: (item["name"].lower() != query, item["name"]))
+        suggestions = (
+            difflib.get_close_matches(query, [item["name"].lower() for item in symbols], n=5, cutoff=0.6)
+            if not matches and wanted is None
+            else []
+        )
+        names = {item["name"].lower(): item["name"] for item in symbols}
         return {
+            "suggestions": [names[name] for name in suggestions],
             "symbols": matches[offset : offset + limit],
             "total_matches": len(matches),
             "next_offset": offset + limit if len(matches) > offset + limit else None,

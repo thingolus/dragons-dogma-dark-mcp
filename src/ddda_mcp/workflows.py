@@ -85,6 +85,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "open_asset_archive",
             "inspect_asset",
             "edit_asset_text",
+            "diff_asset_text",
             "repack_asset_archive",
         ),
     ),
@@ -201,7 +202,7 @@ EVIDENCE_RULES = (
     "report the evidence class and its limitations with every conclusion.\n"
     "Lexical references, call encodings and function contexts are candidates, not verified call graphs.\n"
     "Large results arrive as artifact IDs: page them with `read_artifact`. Asynchronous operations "
-    "return job IDs: poll `job_status`, stop them with `cancel_job`."
+    "return job IDs: poll `job_status` (omit job_id to list recent jobs), stop them with `cancel_job`."
 )
 
 
@@ -260,6 +261,7 @@ PROMPT_NAMES = (
     "start_here",
     "investigate_game_function",
     "edit_item_parameter",
+    "edit_game_text",
     "recover_interrupted_state",
     "triage_crash",
     "deploy_candidate",
@@ -286,7 +288,7 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
         return _header(app, f"static investigation of {target}.") + (
             f"1. `search_investigations` with query {target!r} to reuse earlier findings.\n"
             f"2. `lookup_symbol` with name_or_rva {target!r} (symbol name or hexadecimal RVA). If nothing "
-            "matches, use `search_knowledge` and retry with a returned symbol.\n"
+            'matches, check its suggestions, or use `search_knowledge` (match "any" for broad terms) and retry with a returned symbol.\n'
             "3. `read_source` on the source paths cited by the evidence, in bounded passages.\n"
             '4. `inspect_binary` with mode "disassembly" at the RVA (size up to 1024), then mode '
             '"references" for candidate references.\n'
@@ -315,6 +317,26 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
             'Installing through `mod_profile` operation "apply" is a separate step that needs the '
             "development profile, DDDA closed and the user's explicit approval.\n\n"
             "File round trips do not prove in-game effects.\n" + EVIDENCE_RULES
+        )
+
+    def edit_game_text(search: str = "") -> str:
+        query = _text(search, "the text table the user names, for example itemName_eng")
+        return _header(app, f"private GMD text edit in {query}.") + (
+            '1. `list_asset_archives` to find the archive (item names are in "nativePC/rom/bbsrpg_core.arc"), '
+            "then `open_asset_archive` with its relative_path.\n"
+            '2. `inspect_asset` with operation "entries" and a query such as "itemName_eng"; then operation '
+            '"extract" with the observed index to get the entry ID.\n'
+            '3. `inspect_asset` with operation "text", the entry ID and a query of the visible words to find '
+            "the index and exact current text; offset/limit page the matches.\n"
+            "4. `edit_asset_text` with edits [{index, expected, text}], using the observed text as expected. "
+            "Indexes stay stable; at most 100 edits per call.\n"
+            "5. `diff_asset_text` with the extracted entry as before_id and the edit result as after_id: "
+            "expect exactly the intended indexes.\n"
+            "6. Package privately with `repack_asset_archive`, `register_mod` and `compose_mod_profile`. "
+            'Installing through `mod_profile` operation "apply" is a separate step that needs the '
+            "development profile, DDDA closed and the user's explicit approval.\n\n"
+            "Only unlabelled GMD v0x10201 tables are editable. File round trips do not prove in-game font "
+            "coverage or line layout.\n" + EVIDENCE_RULES
         )
 
     def recover_interrupted_state() -> str:
@@ -369,6 +391,7 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
         "start_here": start_here,
         "investigate_game_function": investigate_game_function,
         "edit_item_parameter": edit_item_parameter,
+        "edit_game_text": edit_game_text,
         "recover_interrupted_state": recover_interrupted_state,
         "triage_crash": triage_crash,
         "deploy_candidate": deploy_candidate,
@@ -382,6 +405,7 @@ DESCRIPTIONS = {
     "start_here": "Orient a session: status, pending recovery, catalog and evidence rules.",
     "investigate_game_function": "Static investigation of a symbol or RVA through pinned research and PE data.",
     "edit_item_parameter": "Private ITL2 item edit, diff and packaging without installing it.",
+    "edit_game_text": "Private GMD text edit, index diff and packaging without installing it.",
     "recover_interrupted_state": "Find and finish interrupted save, profile, deployment and trial transactions.",
     "triage_crash": "Analyze retained crash reports and isolate a suspected mod set.",
     "deploy_candidate": "Prepare, approve, apply and roll back a named deployment candidate.",

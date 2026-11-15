@@ -38,6 +38,12 @@ def identifier(value: str) -> str:
     return value
 
 
+def fsync_file(path: Path) -> None:
+    """Flush an already written file before a journal relies on it as a recovery copy."""
+    with path.open("rb+") as stream:
+        os.fsync(stream.fileno())
+
+
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=".write-", dir=path.parent)

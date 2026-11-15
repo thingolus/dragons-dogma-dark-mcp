@@ -450,3 +450,29 @@ def test_small_trace_budget_retains_readable_partial_evidence(development):
         assert evidence["data"]["summary"]["outcome"] == "failed"
 
     asyncio.run(run())
+
+
+def test_deploy_backups_are_flushed_before_applying_state(candidate, monkeypatch):
+    from ddda_mcp import deployment as module
+
+    config, _ = candidate
+    deployment = Deployment(config)
+    # A first owned deployment gives the second one real originals to back up.
+    assert deployment.apply(deployment.prepare("fixture")["receipt_id"])["state"] == "applied"
+    before = {p.name: p.read_bytes() for p in config.game.iterdir() if p.is_file()}
+    receipt = deployment.prepare("fixture")["receipt_id"]
+    flushed, checked = [], []
+    original_fsync, original_json = module.fsync_file, module.atomic_json
+    monkeypatch.setattr(module, "fsync_file", lambda path: flushed.append(path) or original_fsync(path))
+
+    def record(path, value):
+        if path.name == "receipt.json" and value.get("state") == "applying" and not checked:
+            backups = sorted(p.name for p in (path.parent / "backup").iterdir())
+            checked.append(backups == sorted(p.name for p in flushed) and bool(backups))
+        return original_json(path, value)
+
+    monkeypatch.setattr(module, "atomic_json", record)
+    assert deployment.apply(receipt)["state"] == "applied"
+    assert checked == [True]
+    assert deployment.rollback(receipt)["state"] == "rolled_back"
+    assert {p.name: p.read_bytes() for p in config.game.iterdir() if p.is_file()} == before
