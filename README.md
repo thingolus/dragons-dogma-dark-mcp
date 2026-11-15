@@ -2,7 +2,7 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. Version **0.11.1** implements 103 typed MCP tools and four resource routes over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. Version **0.11.1** implements 103 typed MCP tools, five resource routes and six guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
 Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.11.1-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
@@ -44,6 +44,8 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Investigation memory | `record_investigation_note`, `read_investigation_note`, `search_investigations` |
 | Repeated regression trials | `create_regression_campaign`, `advance_regression_campaign`, `regression_campaign_status` |
 | Saves | `backup_saves`, `restore_saves`, `save_restore_status`, `recover_save_restore` |
+
+The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
 
 The display name is **Dragons Dogma Dark MCP**; the repository and Python package name is `dragons-dogma-dark-mcp`. This is an experimental development toolkit; see the exact format coverage and native acceptance in the linked workflow documents.
 

@@ -211,6 +211,8 @@ class Application:
                 "derived_gameplay_events",
                 "structured_item_parameters",
                 "item_field_conflict_merging",
+                "workflow_tool_catalog",
+                "guided_workflow_prompts",
             ],
             "live_requirements": "development profile, Frida extra, exact game, no existing DDDA process; co-op requires a manifest-owned runtime, standalone a verified bridge and disabled competing loaders",
             "limits": self.config.settings.limits.model_dump(),
@@ -256,7 +258,21 @@ class Application:
                 error={"code": "internal_error", "message": "Operation failed; inspect server stderr."},
             )
         document = envelope.model_dump(exclude_none=True)
-        encoded = json.dumps(document, ensure_ascii=False, allow_nan=False)
+        try:
+            encoded = json.dumps(document, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            # Non-finite floats or non-JSON types must not escape the envelope contract.
+            logging.exception("Result encoding failure: %s", operation)
+            document = Envelope(
+                **fields,
+                duration_ms=envelope.duration_ms,
+                success=False,
+                error={
+                    "code": "result_encoding_failed",
+                    "message": "Operation result was not strict JSON; inspect server stderr.",
+                },
+            ).model_dump(exclude_none=True)
+            encoded = json.dumps(document, ensure_ascii=False)
         if len(encoded.encode()) > self.config.settings.limits.max_inline_result_bytes:
             try:
                 artifact = self.artifacts.put(
@@ -900,4 +916,7 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
     from .mod_isolation import register_tools as register_isolation
 
     register_isolation(mcp, app)
+    from .workflows import register_tools as register_workflows
+
+    register_workflows(mcp, app)
     return mcp, app

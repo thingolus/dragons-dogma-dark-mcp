@@ -17,7 +17,7 @@ The installed connection uses the project's configured profile, currently develo
 3. Use `read_source` for the pinned source lines and `inspect_binary` for bytes, disassembly, strings, or candidate absolute references. Binary offsets are RVAs, not process pointers. A candidate reference is not proof of a call graph edge.
 4. Follow returned artifact IDs with `read_artifact`. Compare compatible captures with `compare_runs`.
 
-All 30 tools advertise input and output schemas. Invalid operations return structured errors. Tool descriptions and schemas provide the precise argument names and limits. Four resource routes expose project status, build identity, symbol data, and run artifacts. Use [analysis workflows](ANALYSIS.md) for investigation bundles and source/build comparisons, and [release instructions](RELEASES.md) for audited packages and CI.
+All 103 tools advertise input and output schemas. Invalid operations, and results that are not strict JSON, return structured errors. Tool descriptions and schemas provide the precise argument names and limits. Five resource routes expose project status, build identity, symbol data, run artifacts and the workflow tool catalog (`ddda://tools/catalog`). Six guided prompts describe safe tool order for orientation, static symbol investigation, item edits, interrupted-state recovery, crash triage and deployment; they grant no capability and run nothing. Use [analysis workflows](ANALYSIS.md) for investigation bundles and source/build comparisons, and [release instructions](RELEASES.md) for audited packages and CI.
 
 ## Offline extension workflows
 

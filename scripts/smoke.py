@@ -55,6 +55,14 @@ async def main():
             )
         resource = await client.read_resource("ddda://symbols/pawn_movement_consume")
         checks["symbol_resource"] = "pawn_movement_consume" in resource.contents[0].text
+        catalog = json.loads((await client.read_resource("ddda://tools/catalog")).contents[0].text)
+        if not catalog["success"] or catalog["data"]["unassigned_tools"]:
+            raise RuntimeError(f"tool catalog: {catalog}")
+        checks["tool_catalog_workflows"] = len(catalog["data"]["workflows"])
+        prompts = await client.list_prompts()
+        checks["prompt_count"] = len(prompts.prompts)
+        start = await client.get_prompt("start_here", {"goal": "read-only smoke"})
+        checks["start_here_prompt"] = "`project_status`" in start.messages[0].content.text
     warm = [sample["elapsed_ms"] for sample in samples[1:]]
     report = {
         "evidence_class": "static",

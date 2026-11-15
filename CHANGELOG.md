@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Workflow registry in `workflows.py`: every registered tool belongs to exactly one workflow, and tests check the README tool table against it.
+- `ddda://tools/catalog` resource with workflow groups, read-only/destructive hints and the active profile.
+- Six guided MCP prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`). They only sequence existing allowlisted tools.
+- Results containing non-finite floats or non-JSON values now return a `result_encoding_failed` envelope instead of escaping as an unstructured transport error.
+
 ## 0.11.1
 
 - Public experimental release with an audited manual-install Nexus ZIP, setup guide, checksums and upload description.
