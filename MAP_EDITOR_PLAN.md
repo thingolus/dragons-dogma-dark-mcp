@@ -8,6 +8,26 @@ This plan covers a map editor for **Dragon's Dogma: Dark Arisen** (Steam build `
 
 Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of the installed game during planning; **[SRC]** verified against published tool source; **[COMM]** community claim, plausible but unreplicated here; **[INF]** inference. Nothing below is native acceptance evidence; the evidence rules in `docs/VALIDATION.md` and `AGENTS.md` apply unchanged.
 
+## Status (9 December 2026, branch `map-editor`)
+
+Everything below is offline/structural evidence unless it says native. Detail
+and probes: `docs/MAP_EDITOR_RESEARCH.md`; generated census:
+`docs/STAGE_ANATOMY.md`.
+
+| Milestone | State | What exists |
+| --- | --- | --- |
+| M1 stage atlas | done | Stage graph over 3,396 archives, format registry, 6 tools |
+| M2 layout editing | file side done; native trial open | LOT clone/remove with replayable provenance; `.stp`/`.sce`/`.mlm`/FSM confirmed plain XFS (already editable); GPL only partly decoded; save-impact study not run |
+| M3 viewer v1 | done (2D) | Localhost top-down viewer: placements, st100 grid + minimap, click-to-inspect. A 3D viewport is deferred to M9 |
+| M4 geometry | read path done; 4a open | MOD v212 reader, 14 vertex formats classified, glTF export, viewer overlay. Mesh *import* and the in-game test are not started |
+| M5a slot hijack | candidate built, not deployed | Stage 220 layout with three cloned placeables, repacked privately |
+| M5b new stage ID | stopped, needs direction | Registration lives in an executable data table; no hook or patch written |
+| M6 collision | read path done | SBC reader validated on 3,532/3,532 resources; viewer overlay. Writer (BVH build, attributes) and the walk-on-it trial are open |
+| M7 navigation | read path partly done | NAV nodes/links decoded on 53/53 files; spatial tree and `.way` undecoded; generation open |
+| M8-M10 | not started | — |
+
+No native (in-game) verification has been run for any map-editor milestone.
+
 ## 1. Objective, decisions and scope
 
 Confirmed decisions (9 December 2026):
