@@ -19,24 +19,21 @@ and probes: `docs/MAP_EDITOR_RESEARCH.md`; generated census:
 | M1 stage atlas | done | Stage graph over 3,396 archives, format registry, 6 tools |
 | M2 layout editing | file side done; native trial open | LOT clone/remove with replayable provenance; `.stp`/`.sce`/`.mlm`/FSM confirmed plain XFS (already editable); GPL only partly decoded; save-impact study not run |
 | M3 viewer v1 | done (2D) | Localhost top-down viewer: placements, st100 grid + minimap, click-to-inspect. A 3D viewport is deferred to M9 |
-| M4 geometry | read path done; 4a open | MOD v212 reader, 14 vertex formats classified, glTF export, viewer overlay. Mesh *import* and the in-game test are not started |
-| M5a slot hijack | candidate built, not deployed | Stage 220 layout with three cloned placeables, repacked privately |
+| M4 geometry | read + write done file side; native trial open | MOD v212 reader (14 vertex formats), glTF export; static writer for the 28-byte terrain format, mesh append to multi-mesh models, `import_model_gltf`. Rendering in-game is untested; other formats, LODs and material authoring are not implemented |
+| M5a slot hijack | candidates built, not observed in-game | Four stage-220 archives prepared (layout clones; custom ramp/platform mesh; regenerated collision; mesh + collision). The apply → launch → close → restore cycle ran three times cleanly but only reached the title screen |
 | M5b new stage ID | stopped, needs direction | Registration lives in an executable data table; no hook or patch written |
-| M6 collision | read + write done file side; native trial open | SBC reader validated on 3,532/3,532 resources; BVH/face/edge semantics decoded; `generate_collision` builds collision from a model and reproduces a shipped terrain cell's triangle set and size. The walk-on-it trial has not run; group flag meanings unknown |
-| M7 navigation | read path partly done | NAV nodes/links decoded on 53/53 files; spatial tree and `.way` undecoded; generation open |
+| M6 collision | read + write done file side; native trial open | SBC reader validated on 3,532/3,532 resources; BVH/face/edge semantics decoded; `generate_collision` reproduces a shipped terrain cell's triangle set and size. Single part only; group flag meanings unknown |
+| M7 navigation | read + write done file side; native trial open | NAV nodes, links and the quadtree decoded on 53/53 files; `generate_navigation` builds a navmesh from collision. No off-mesh links or node attributes; `.way` (open world) undecoded |
 | M8-M10 | not started | — |
 
-No native (in-game) verification has been run for any map-editor milestone.
-The next step for every open gate is a native trial with the owner present:
-menu navigation needs observed input, which cannot be approved unattended.
+No in-game observation exists for any map-editor change. The game window
+could not be viewed or controlled in the sessions so far (that approval has
+to be given at the desktop app), so every trial stopped at the title screen.
 
-Suggested order when the owner is available: (1) apply the prepared stage-220
-layout candidate through a journaled profile, load, look, roll back — this
-closes M2 and M5a; (2) replace one small stage's collision with a generated
-copy of itself and walk on it — this closes M6; (3) decide how M5b should
-proceed; (4) MOD mesh export (vertex normal/tangent/UV encodings are not yet
-decoded) for M4.
-
+Next, with the owner at the PC: run the four prepared trials in the order
+A (layout), D (mesh only), B (collision), C (mesh + collision) using
+`scripts/native_stage_trial.py`; candidate ids are in
+`private/native-trial/candidates.json`. Then decide how M5b should proceed.
 ## 1. Objective, decisions and scope
 
 Confirmed decisions (9 December 2026):
