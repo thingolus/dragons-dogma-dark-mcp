@@ -22,11 +22,20 @@ and probes: `docs/MAP_EDITOR_RESEARCH.md`; generated census:
 | M4 geometry | read path done; 4a open | MOD v212 reader, 14 vertex formats classified, glTF export, viewer overlay. Mesh *import* and the in-game test are not started |
 | M5a slot hijack | candidate built, not deployed | Stage 220 layout with three cloned placeables, repacked privately |
 | M5b new stage ID | stopped, needs direction | Registration lives in an executable data table; no hook or patch written |
-| M6 collision | read path done | SBC reader validated on 3,532/3,532 resources; viewer overlay. Writer (BVH build, attributes) and the walk-on-it trial are open |
+| M6 collision | read + write done file side; native trial open | SBC reader validated on 3,532/3,532 resources; BVH/face/edge semantics decoded; `generate_collision` builds collision from a model and reproduces a shipped terrain cell's triangle set and size. The walk-on-it trial has not run; group flag meanings unknown |
 | M7 navigation | read path partly done | NAV nodes/links decoded on 53/53 files; spatial tree and `.way` undecoded; generation open |
 | M8-M10 | not started | — |
 
 No native (in-game) verification has been run for any map-editor milestone.
+The next step for every open gate is a native trial with the owner present:
+menu navigation needs observed input, which cannot be approved unattended.
+
+Suggested order when the owner is available: (1) apply the prepared stage-220
+layout candidate through a journaled profile, load, look, roll back — this
+closes M2 and M5a; (2) replace one small stage's collision with a generated
+copy of itself and walk on it — this closes M6; (3) decide how M5b should
+proceed; (4) MOD mesh export (vertex normal/tangent/UV encodings are not yet
+decoded) for M4.
 
 ## 1. Objective, decisions and scope
 
