@@ -1,8 +1,10 @@
-"""Local read-only stage viewer (map editor milestone M3).
+"""Local stage viewer with a placement move queue (map editor M3/M9).
 
 Serves a single-page top-down map of a stage's LOT placements with the st100
-grid and minimap underlay. Binds 127.0.0.1 only; reads the game read-only
-through the project's own parsers; writes nothing.
+grid, minimap underlay and geometry/collision/navmesh overlays. Binds
+127.0.0.1 only and reads the game read-only. Queued moves can be built into
+private repacked archives through the project's validated editors; the
+viewer never writes to the game directory and never deploys.
 
 Run: .venv/Scripts/python.exe scripts/stage_viewer.py [--port 8787]
 """
@@ -10,6 +12,7 @@ Run: .venv/Scripts/python.exe scripts/stage_viewer.py [--port 8787]
 import argparse
 import json
 import re
+import secrets
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,8 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from ddda_mcp.artifacts import Artifacts  # noqa: E402
+from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
+from ddda_mcp.game_parameters import GameParameters  # noqa: E402
+from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
     minimap_tile,
@@ -35,6 +42,7 @@ CONFIG = Config.load(ROOT)
 LOCK = threading.Lock()
 SCENES: dict[int, dict] = {}
 TILES: dict[tuple, bytes] = {}
+TOKEN = secrets.token_hex(16)
 
 PAGE = """<!doctype html>
 <meta charset="utf-8">
@@ -52,7 +60,7 @@ PAGE = """<!doctype html>
  #status { color:#8a93a3; margin:6px 0; }
 </style>
 <div id="side">
- <h3>DDDA stage viewer (read-only)</h3>
+ <h3>DDDA stage viewer</h3>
  <select id="stage"></select>
  <label><input type="checkbox" id="tiles" checked> minimap tiles (st100)</label>
  <label><input type="checkbox" id="geom"> geometry footprint</label>
@@ -68,6 +76,14 @@ PAGE = """<!doctype html>
  <div id="status">loading…</div>
  <h3>Selection</h3>
  <div id="detail">click a placement</div>
+ <div id="mover" style="display:none">
+  <div>x <input id="mx" size="9"> y <input id="my" size="9"></div>
+  <div>z <input id="mz" size="9"> <button id="queue">queue move</button></div>
+  <label><input type="checkbox" id="dragmode"> drag selected placement (x/z)</label>
+ </div>
+ <h3>Queued moves <span id="qcount">0</span></h3>
+ <div><button id="build">build private candidate</button> <button id="clear">clear</button></div>
+ <div id="result" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
 </div>
@@ -165,6 +181,12 @@ function draw(){
     ctx.fillStyle = colors[p.group] || '#fff';
     ctx.beginPath(); ctx.arc(sx, sz, p === selected ? 6 : 3, 0, 7); ctx.fill();
     if (p === selected){ ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    if (p.orig){
+      const [ox, oz] = worldToScreen(p.orig[0], p.orig[2]);
+      ctx.strokeStyle = '#ff9f1c';
+      ctx.beginPath(); ctx.moveTo(ox, oz); ctx.lineTo(sx, sz); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx, sz, 7, 0, 7); ctx.stroke();
+    }
   }
   if (hover){
     const [sx, sz] = worldToScreen(hover.position[0], hover.position[2]);
@@ -192,13 +214,48 @@ canvas.addEventListener('wheel', e => {
   view.x += wx - nx; view.z += wz - nz;
   draw();
 });
-let drag = null;
-canvas.addEventListener('mousedown', e => drag = [e.offsetX, e.offsetY]);
-window.addEventListener('mouseup', () => drag = null);
+let drag = null, moving = null, moved = false;
+const queue = new Map();
+const esc = v => String(v).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const keyOf = p => p.archive + '|' + p.entry + '|' + p.record;
+
+function setPosition(p, x, y, z){
+  if (![x, y, z].every(Number.isFinite)) return;
+  if (!p.orig) p.orig = p.position.slice();
+  p.position = [Math.fround(x), Math.fround(y), Math.fround(z)];
+  if (p.position.every((v, i) => v === p.orig[i])){ queue.delete(keyOf(p)); delete p.orig; }
+  else queue.set(keyOf(p), p);
+  document.getElementById('qcount').textContent = queue.size;
+}
+
+function showSelection(){
+  const d = document.getElementById('detail'), mover = document.getElementById('mover');
+  if (!selected){ d.textContent = 'click a placement'; mover.style.display = 'none'; return; }
+  const p = selected;
+  d.innerHTML = ['archive','entry_name','entry','set','record','index','type','group','name']
+    .map(k => `<div><span class="k">${k}</span> ${esc(p[k])}</div>`).join('') +
+    `<div><span class="k">position</span> ${p.position.map(v => v && v.toFixed(1)).join(', ')}</div>` +
+    `<div><span class="k">angle_y</span> ${esc(p.angle_y)}</div>`;
+  mover.style.display = 'block';
+  ['mx','my','mz'].forEach((id, i) => document.getElementById(id).value = p.position[i]);
+}
+
+canvas.addEventListener('mousedown', e => {
+  moved = false;
+  if (document.getElementById('dragmode').checked && selected && nearest(e.offsetX, e.offsetY) === selected)
+    moving = selected;
+  else drag = [e.offsetX, e.offsetY];
+});
+window.addEventListener('mouseup', () => { drag = null; if (moving){ moving = null; showSelection(); } });
 canvas.addEventListener('mousemove', e => {
-  if (drag){
+  if (moving){
+    const [wx, wz] = screenToWorld(e.offsetX, e.offsetY);
+    setPosition(moving, wx, moving.position[1], wz);
+    moved = true;
+  } else if (drag){
     view.x -= (e.offsetX - drag[0]) / view.scale;
     view.z -= (e.offsetY - drag[1]) / view.scale;
+    if (Math.abs(e.offsetX - drag[0]) + Math.abs(e.offsetY - drag[1]) > 2) moved = true;
     drag = [e.offsetX, e.offsetY];
   } else {
     hover = nearest(e.offsetX, e.offsetY);
@@ -206,20 +263,40 @@ canvas.addEventListener('mousemove', e => {
   draw();
 });
 canvas.addEventListener('click', e => {
+  if (moved) return;
   selected = nearest(e.offsetX, e.offsetY);
-  const d = document.getElementById('detail');
-  if (!selected){ d.textContent = 'click a placement'; return; }
-  const p = selected;
-  d.innerHTML = ['archive','entry_name','entry','set','record','index','type','group','name']
-    .map(k => `<div><span class="k">${k}</span> ${p[k]}</div>`).join('') +
-    `<div><span class="k">position</span> ${p.position.map(v => v && v.toFixed(1)).join(', ')}</div>` +
-    `<div><span class="k">angle_y</span> ${p.angle_y}</div>`;
+  showSelection();
   draw();
 });
+document.getElementById('queue').onclick = () => {
+  if (!selected) return;
+  setPosition(selected, ...['mx','my','mz'].map(id => parseFloat(document.getElementById(id).value)));
+  showSelection(); draw();
+};
+document.getElementById('clear').onclick = () => {
+  for (const p of queue.values()){ p.position = p.orig; delete p.orig; }
+  queue.clear(); document.getElementById('qcount').textContent = 0;
+  document.getElementById('result').textContent = ''; showSelection(); draw();
+};
+document.getElementById('build').onclick = async () => {
+  const out = document.getElementById('result');
+  if (!queue.size){ out.textContent = 'no moves queued'; return; }
+  out.textContent = 'building…';
+  const moves = [...queue.values()].map(p => (
+    {archive: p.archive, entry: p.entry, record: p.record, expected: p.orig, position: p.position}));
+  const r = await fetch('/api/candidate', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify({moves})});
+  const body = await r.json();
+  out.innerHTML = r.ok
+    ? body.archives.map(a => `<div>${esc(a.target)}<br>candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
+      '<div>private only — nothing deployed</div>'
+    : 'refused: ' + esc(body.message || body.error);
+};
 
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
-  scene = null; images.clear(); selected = null; draw();
+  scene = null; images.clear(); selected = null; queue.clear();
+  document.getElementById('qcount').textContent = 0; showSelection(); draw();
   const r = await fetch('/api/scene/' + stage);
   scene = await r.json();
   document.getElementById('status').textContent =
@@ -303,7 +380,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 (stdlib API name)
         try:
             if self.path == "/":
-                return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+                page = PAGE.replace("__TOKEN__", TOKEN)
+                return self.send(200, page.encode(), "text/html; charset=utf-8")
             if self.path == "/api/stages":
                 return self.send(200, json.dumps(list_stages()).encode())
             match = re.fullmatch(r"/api/scene/(\d{1,3})", self.path)
@@ -352,13 +430,38 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # pragma: no cover - surface errors to the page
             return self.send(500, json.dumps({"error": "internal", "message": str(exc)[:200]}).encode())
 
+    def do_POST(self):  # noqa: N802 (stdlib API name)
+        # The page embeds a per-run token; other origins cannot read it, so they cannot post.
+        if self.path != "/api/candidate" or not secrets.compare_digest(
+            self.headers.get("X-Viewer-Token", ""), TOKEN
+        ):
+            return self.send(403, b'{"error":"forbidden"}')
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 2 <= length <= 1_000_000:
+                return self.send(400, b'{"error":"invalid_parameters","message":"Body size is out of bounds."}')
+            moves = json.loads(self.rfile.read(length)).get("moves")
+            if not isinstance(moves, list):
+                return self.send(400, b'{"error":"invalid_parameters","message":"Expected a moves list."}')
+            with LOCK:
+                assets = Assets(CONFIG, Artifacts(CONFIG))
+                result = build_move_candidate(assets, GameParameters(assets), moves)
+            print(f"candidate built: {[a['repacked_archive_id'] for a in result['archives']]}")
+            return self.send(200, json.dumps(result).encode())
+        except ToolFailure as exc:
+            return self.send(400, json.dumps({"error": exc.code, "message": str(exc)}).encode())
+        except (ValueError, AttributeError) as exc:
+            return self.send(400, json.dumps({"error": "invalid_parameters", "message": str(exc)[:200]}).encode())
+        except Exception as exc:  # pragma: no cover - surface errors to the page
+            return self.send(500, json.dumps({"error": "internal", "message": str(exc)[:200]}).encode())
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"stage viewer: http://127.0.0.1:{args.port}/ (read-only; Ctrl+C stops)")
+    print(f"stage viewer: http://127.0.0.1:{args.port}/ (private candidates only; Ctrl+C stops)")
     server.serve_forever()
 
 
