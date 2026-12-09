@@ -45,6 +45,15 @@ class TerrainBrush(Contract):
     max_y: Coordinate | None = None
 
 
+class StartPointEdit(Contract):
+    role: Literal["entry", "autosave", "restart"]
+    record: Annotated[StrictInt, Field(ge=0, le=999)]
+    expected_position: Annotated[list[Coordinate], Field(min_length=3, max_length=3)]
+    position: Annotated[list[Coordinate], Field(min_length=3, max_length=3)]
+    angle: Annotated[float, Field(ge=-3.1415927, le=3.1415927)] | None = None
+    snap_to_ground: bool = False
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -283,6 +292,21 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("sculpt_terrain", run)
+
+    @mcp.tool(annotations=Write)
+    async def edit_start_points(
+        stage: Annotated[int, Field(ge=0, le=999)],
+        edits: Annotated[list[StartPointEdit], Field(min_length=1, max_length=32)],
+    ) -> Result:
+        """Move a stage's start positions: entry points (role entry, stored in the shared game_main.arc) and autosave and restart points (stored in the stage's master archive). Each edit names a record by role and record number as export_stage_scene lists them, gives the position expected there and the new [x, y, z], optionally a facing angle in radians, and may snap the height to the nearest collision surface. Only those fields change. Returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Which record the game uses for a given door, load or rest is not established. Synthetic until a native trial."""
+
+        def run():
+            from .start_points import edit_start_points as apply_edits
+
+            app.config.require_development()
+            return apply_edits(app.assets, app.config, stage, [e.model_dump() for e in edits])
+
+        return await app.invoke("edit_start_points", run)
 
     @mcp.tool(annotations=Write)
     async def export_terrain_heightmap(

@@ -26,7 +26,7 @@ WAY_TEX = 0x241F5DEB
 MAX_SCENE_ARCHIVES = 2000
 MAX_PLACEMENTS = 100000
 START_TYPE = 0x671F21DA
-START_FIELD = re.compile(r"^.*:mpArray/(@d+)/@d+:(Pos/[0-2]|Ang)$".replace("@", chr(92)))
+START_FIELD = re.compile(r"^(.*:mpArray/(@d+)/@d+:(Pos|Ang))(/[0-2])?$".replace("@", chr(92)))
 MAX_START_POINTS = 2000
 
 
@@ -101,7 +101,9 @@ def stage_start_points(config, stage):
             for field in fields:
                 match = START_FIELD.match(field.path)
                 if match and isinstance(field.value, float):
-                    records.setdefault(int(match.group(1)), {})[match.group(2)] = field.value
+                    values = records.setdefault(int(match.group(2)), {})
+                    values[match.group(3) + (match.group(4) or "")] = field.value
+                    values[match.group(3) + " path"] = match.group(1)
             for record, values in sorted(records.items()):
                 position = [values.get("Pos/0"), values.get("Pos/1"), values.get("Pos/2")]
                 if None in position:
@@ -116,6 +118,8 @@ def stage_start_points(config, stage):
                         "position": position,
                         "angle": values.get("Ang"),
                         "used": any(position),
+                        "position_field": values["Pos path"],
+                        "angle_field": values.get("Ang path"),
                     }
                 )
                 if len(points) > MAX_START_POINTS:

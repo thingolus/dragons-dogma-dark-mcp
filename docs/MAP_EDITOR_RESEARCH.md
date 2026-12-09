@@ -343,7 +343,12 @@ the input bytes.
   `game_main.arc` and returns a changed copy of that archive only then. On
   stage 220 a brush under one entry point and one restart point changed 1
   of 2,320 entries of `game_main.arc` and both archives pass the offline
-  check.
+  check. `edit_start_points` moves a record's position and angle the same
+  way (`start_edit_e2e.py`: one entry and one restart point of stage 220,
+  one entry of each archive changed, both archives pass the offline check).
+  In stages 100, 200, 210, 220 and 320, 114 of the 185 used records over collision are within
+  one unit of a collision surface and 162 within 10, so snapping a new
+  position to the collision height matches shipped data.
 - **Stress check** (`sculpt_stress.py`): every model, collision file,
   waypoint tile and layout of all 1,543 stage archives was deformed in
   memory by a height change that is non-zero almost everywhere and sloped

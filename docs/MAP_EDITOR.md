@@ -20,7 +20,8 @@ artifacts that a journaled profile can apply and roll back.
 | Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, start positions (entry, autosave and restart points), st100 grid + minimap, geometry / collision / navmesh overlays |
 | Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
 | Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
-| Change spawn/restart points, door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
+| Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
+| Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
@@ -193,6 +194,31 @@ written inside quest and AI scripts, enemy group areas (which normally
 reach more than 1,000 units above the ground), effects, sounds, water or
 far-distance models, and it warns when a brush finds almost no
 vertices (large flat polygons, as in most interiors).
+
+## Start positions
+
+A stage's start positions are the spots where the player appears: entry
+points (used when coming in from elsewhere), an autosave point and restart
+points. `export_stage_scene` lists them with a role and a record number,
+and the viewer draws them as diamonds. To move one:
+
+```json
+{"stage": 220, "edits": [
+  {"role": "entry", "record": 0,
+   "expected_position": [755.4233, 2.6962, -669.5714],
+   "position": [815.0, 20.0, -669.5], "angle": 1.0, "snap_to_ground": true}
+]}
+```
+
+`expected_position` is the position the scene lists now (the edit is
+refused if the file holds something else). `snap_to_ground` replaces the
+height with the collision height nearest to the one given, which is where
+shipped start positions sit; without it the result warns when the point is
+far from any collision surface. Entry points are stored in `game_main.arc`,
+which every stage shares, so moving one returns a changed copy of that
+archive; autosave and restart points are in the stage's own master archive.
+Which record the game uses for a given door, load or rest is not known
+yet, and the party offsets of a record are left as they are.
 
 ## Checking a candidate offline
 
