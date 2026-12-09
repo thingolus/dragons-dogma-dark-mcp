@@ -20,7 +20,8 @@ artifacts that a journaled profile can apply and roll back.
 | Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, start positions (entry, autosave and restart points), st100 grid + minimap, geometry / collision / navmesh overlays |
 | Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
 | Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
-| Rename a place | `inspect_asset` (text), `edit_asset_text` on `map_placelist_<language>` | The 277 place names the game ships; which stage shows which name is not decoded |
+| Rename a place | `inspect_asset` (text), `edit_asset_text` on `map_placelist_<language>` | The 277 place names the game ships |
+| Say where a name applies | `inspect_place_areas`, `edit_place_areas` | Areas (position, radius, name) of the 23 stages that have them; not the Rift |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
@@ -301,11 +302,19 @@ change both.
    `repack_asset_archive`.
 
 A new place built inside an existing stage keeps that stage's name entry,
-so renaming the entry renames the place. Which stage or area shows which
-entry is decided outside these files and has not been decoded, and where
-each name appears (the banner on entering, the map, the save list) has
-not been observed; candidate G in `docs/MAP_EDITOR_TRIALS.md` is there to
-find out.
+so renaming the entry renames the place. Where each name appears (the
+banner on entering, the map, the save list) has not been observed;
+candidate G in `docs/MAP_EDITOR_TRIALS.md` is there to find out.
+
+Twenty-three stages also have a place-area file (`scr\stNNN\etc\stNNN`
+in the master archive) that ties spheres or cylinders inside the stage to
+name entries: Gran Soren's districts, Cassardis's houses, the Chambers of
+stage 601. `inspect_place_areas(stage)` lists them with the name each one
+points at; `edit_place_areas(stage, operations)` moves them, resizes them,
+points them at another name, copies one to a new spot or removes one. For
+a place built inside such a stage, add an area over it and point it at a
+renamed entry. The Rift has no such file, and archives cannot gain new
+entries with these tools, so there it is the name entry alone.
 
 ## Combining edits to the same archive
 

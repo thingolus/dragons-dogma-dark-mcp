@@ -1,0 +1,290 @@
+"""Typed reads and edits of a stage's place areas (rStagePlaceName, .spn).
+
+Copyright (c) 2026 Thingolus. MIT.
+
+Twenty-three stages ship one file `scr\\stNNN\\etc\\stNNN` of this type in
+their master archive. After a 12-byte header (`spn\\0`, version 0x30, record
+count) each 30-byte record holds a position, a radius, an index into the
+277 place names of `map_placelist_<language>`, two 16-bit words and two
+angles in degrees. Read from local byte analysis of the shipped files:
+
+- the name index is always inside the name list (208 of 208 records);
+- the second word is 0xFFFF in 185 records and a small number otherwise
+  (165 on the fifteen Chamber names of stage 601, 168 on the Portcrystal
+  records); its meaning is not known;
+- the third word is the name index plus 681 in 139 of 145 names that use
+  one value, 0xFFFF in some records; its meaning is not known;
+- the first angle lies in -180..180 and the second in 90..360, which looks
+  like a facing and an arc, but neither is established.
+
+Edits change position, radius, name and angles of existing records, copy a
+record to a new position, or remove one. Unknown words are kept; when a
+record's third word follows the name-plus-681 pattern, a name change keeps
+that pattern and says so. What the game does with a record (show the name
+on entering the area, mark the map) has not been observed.
+"""
+
+import math
+import struct
+import zlib
+
+from .common import ToolFailure
+
+SPN_TYPE = 0x02373BA7
+MAGIC = b"spn\0"
+VERSION = 0x30
+RECORD = struct.Struct("<4f3H2f")
+NAME_COUNT = 277
+MESSAGE_OFFSET = 681
+MAX_RECORDS = 512
+LIMITS = (
+    "Position, radius, name and the two angles are typed; the second and third 16-bit words are "
+    "kept (their meaning is not known). The angles look like a facing and an arc but are not "
+    "established. What the game does with a record has not been observed. Stages without a "
+    "place-area file (the Rift among them) cannot get one from this tool."
+)
+
+
+def invalid(message):
+    raise ToolFailure("invalid_parameters", message)
+
+
+def _f32(value):
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def parse_spn(raw):
+    """Records of a place-area file as dicts; refuses anything but the observed layout."""
+    if len(raw) < 12 or raw[:4] != MAGIC:
+        raise ToolFailure("place_areas_unsupported", "Expected an spn place-area file.")
+    version, count = struct.unpack_from("<II", raw, 4)
+    if version != VERSION or count > MAX_RECORDS or len(raw) != 12 + RECORD.size * count:
+        raise ToolFailure("place_areas_unsupported", "Place-area version, count or size is not the observed layout.")
+    records = []
+    for number in range(count):
+        x, y, z, radius, name, flag, message, angle, arc = RECORD.unpack_from(raw, 12 + RECORD.size * number)
+        if not all(math.isfinite(v) for v in (x, y, z, radius, angle, arc)):
+            raise ToolFailure("place_areas_invalid", "A place-area record holds a nonfinite value.")
+        records.append(
+            {
+                "record": number,
+                "position": [x, y, z],
+                "radius": radius,
+                "name": name,
+                "flag_word": flag,
+                "message_word": message,
+                "angle": angle,
+                "arc": arc,
+            }
+        )
+    return records
+
+
+def build_spn(records):
+    out = bytearray(MAGIC + struct.pack("<II", VERSION, len(records)))
+    for row in records:
+        out += RECORD.pack(
+            *row["position"], row["radius"], row["name"], row["flag_word"], row["message_word"], row["angle"], row["arc"]
+        )
+    if parse_spn(bytes(out)) != [{**row, "record": n} for n, row in enumerate(records)]:
+        raise ToolFailure("place_areas_invalid", "Place areas did not read back as written.")
+    return bytes(out)
+
+
+def place_names(config):
+    """The English place-name list, or None when the shipped table cannot be read."""
+    from .assets import gmd_layout
+    from .stage_scene import iter_arc
+
+    path = config.game / "nativePC" / "rom" / "bbsrpg_core.arc"
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    for _entry, name, kind, offset, packed, _size in iter_arc(raw):
+        if kind == 0x242BB29A and name.endswith("map_placelist_eng"):
+            try:
+                return gmd_layout(zlib.decompress(raw[offset : offset + packed]))[1]
+            except (ToolFailure, zlib.error):
+                return None
+    return None
+
+
+def stage_place_areas(config, stage, overrides=None):
+    """The place-area files of a stage's master archives: [(archive, entry, entry_name, records)]."""
+    from .stage_scene import iter_arc, stage_archive_rows
+
+    overrides = overrides or {}
+    files = []
+    for path, row in stage_archive_rows(config, stage):
+        if row["layer"] != "master":
+            continue
+        relative = path.relative_to(config.game).as_posix()
+        raw = overrides[relative] if relative in overrides else path.read_bytes()
+        for entry, name, kind, offset, packed, size in iter_arc(raw):
+            if kind != SPN_TYPE or size > 12 + RECORD.size * MAX_RECORDS:
+                continue
+            try:
+                records = parse_spn(zlib.decompress(raw[offset : offset + packed]))
+            except zlib.error as exc:
+                raise ToolFailure("place_areas_invalid", "A place-area entry does not decompress.") from exc
+            files.append((relative, entry, name, records))
+    return files
+
+
+def describe(config, stage, overrides=None):
+    names = place_names(config)
+    files = stage_place_areas(config, stage, overrides)
+    out = []
+    for archive, entry, entry_name, records in files:
+        for row in records:
+            out.append(
+                {
+                    "archive": archive,
+                    "entry": entry,
+                    "entry_name": entry_name,
+                    **row,
+                    "name_text": names[row["name"]] if names and row["name"] < len(names) else None,
+                    "message_word_follows_name": row["message_word"] == row["name"] + MESSAGE_OFFSET,
+                }
+            )
+    return {
+        "stage": stage,
+        "files": len(files),
+        "areas": out,
+        "names_source": "map_placelist_eng in bbsrpg_core.arc" if names else None,
+        "limitations": LIMITS,
+        "native_acceptance": "unverified",
+    }
+
+
+def _number(value, low, high, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        invalid(f"{label} must be a finite number.")
+    if not low <= value <= high:
+        invalid(f"{label} must be between {low} and {high}.")
+    return _f32(float(value))
+
+
+def _position(value, label):
+    if not (isinstance(value, list) and len(value) == 3):
+        invalid(f"{label} is [x, y, z].")
+    return [_number(c, -1e7, 1e7, label) for c in value]
+
+
+def _rename(row, name, names, notes):
+    if isinstance(name, bool) or not isinstance(name, int) or not 0 <= name < NAME_COUNT:
+        invalid(f"name is an index into the {NAME_COUNT} place names.")
+    if names is not None and not names[name].strip():
+        invalid(f"Place name {name} is blank in the shipped list.")
+    if row["message_word"] == row["name"] + MESSAGE_OFFSET:
+        row["message_word"] = name + MESSAGE_OFFSET
+        notes.append("message_word kept at name + 681")
+    elif row["name"] != name:
+        notes.append("message_word kept as it was (it did not follow name + 681)")
+    row["name"] = name
+
+
+def apply_operations(records, operations, names=None):
+    """Apply set / add / remove operations in order; returns (records, changes)."""
+    rows = [dict(row) for row in records]
+    changes = []
+    for operation in operations:
+        op = operation.get("op")
+        if op not in {"set", "add", "remove"}:
+            invalid("Each operation is set, add or remove.")
+        number = operation.get("record")
+        if isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(rows):
+            invalid(f"Record {number} does not exist (the file has {len(rows)} records at this point).")
+        row = rows[number]
+        expected = _position(operation.get("expected_position"), "expected_position")
+        if expected != [_f32(c) for c in row["position"]]:
+            raise ToolFailure("parameter_conflict", f"Place area {number} is not at the expected position.")
+        notes = []
+        if op == "remove":
+            if len(rows) == 1:
+                invalid("The last place area of a file cannot be removed.")
+            del rows[number]
+            changes.append({"op": "remove", "record": number, "before": row})
+            continue
+        new = dict(row) if op == "add" else row
+        before = dict(row)
+        if operation.get("position") is not None:
+            new["position"] = _position(operation["position"], "position")
+        elif op == "add":
+            invalid("add needs a position for the new record.")
+        if operation.get("radius") is not None:
+            new["radius"] = _number(operation["radius"], 1.0, 1e6, "radius")
+        if operation.get("angle") is not None:
+            new["angle"] = _number(operation["angle"], -180.0, 180.0, "angle")
+        if operation.get("arc") is not None:
+            new["arc"] = _number(operation["arc"], 0.0, 360.0, "arc")
+        if operation.get("name") is not None:
+            _rename(new, operation["name"], names, notes)
+        if op == "add":
+            if len(rows) >= MAX_RECORDS:
+                invalid(f"A place-area file holds at most {MAX_RECORDS} records here.")
+            rows.append(new)
+            changes.append({"op": "add", "record": len(rows) - 1, "copied_from": number, "after": dict(new), "notes": notes})
+        else:
+            if new == before:
+                invalid(f"Place area {number} would not change.")
+            changes.append({"op": "set", "record": number, "before": before, "after": dict(new), "notes": notes})
+    return rows, changes
+
+
+def edit_place_areas(assets, config, stage, operations, base_archives=()):
+    """Edit the place areas of a stage. Returns a private repacked archive; nothing is deployed."""
+    from .assets import arc_table
+    from .stage_check import candidate_bases, validate
+
+    if not isinstance(operations, list) or not 1 <= len(operations) <= 64:
+        invalid("Give 1-64 place-area operations.")
+    bases = candidate_bases(config, assets, list(base_archives))
+    overrides = {target: raw for target, (_id, raw) in bases.items()}
+    files = stage_place_areas(config, stage, overrides)
+    if not files:
+        raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
+    if len(files) > 1:
+        raise ToolFailure("place_areas_unsupported", f"Stage {stage} has more than one place-area file.")
+    target, entry, entry_name, records = files[0]
+    names = place_names(config)
+    rows, changes = apply_operations(records, operations, names)
+    payload = build_spn(rows)
+    installed = (config.game / target).read_bytes()
+    if target in bases:
+        opened, base = {"artifact_id": bases[target][0]}, bases[target][1]
+    else:
+        opened, base = assets.open(target), installed
+    row = {r["index"]: r for r in arc_table(base)}.get(entry)
+    if row is None or row["name"] != entry_name:
+        invalid("The place-area file moved inside its archive; read the stage again.")
+    extracted = assets.extract(opened["artifact_id"], entry)
+    blob = assets.blob(payload, {"format": "ddda_place_areas_v1", "source_entry": extracted["artifact_id"]})
+    repacked = assets.repack(
+        opened["artifact_id"],
+        [{"index": entry, "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}],
+    )
+    _, raw = assets.read(repacked["artifact_id"], "asset_archive")
+    check = validate(raw, installed)
+    for change in changes:
+        for side in ("before", "after"):
+            if side in change and names:
+                change[side] = {**change[side], "name_text": names[change[side]["name"]]}
+    return {
+        "stage": stage,
+        "entry_name": entry_name,
+        "records": [len(records), len(rows)],
+        "changes": changes,
+        "archives": [
+            {
+                "target": target,
+                "repacked_archive_id": repacked["artifact_id"],
+                "continued_from": bases[target][0] if target in bases else None,
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+            }
+        ],
+        "next_step": "Check with scripts/stage_profile.py check --target <target> --asset <repacked_archive_id>.",
+        "limitations": LIMITS,
+        "native_acceptance": "unverified",
+    }

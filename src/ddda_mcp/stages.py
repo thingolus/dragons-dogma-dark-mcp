@@ -32,7 +32,7 @@ QUEST_FILE = re.compile(r"^q(\d{4})(?:_st(\d{3}))?.*$")
 STAGE_FORMATS: tuple[dict, ...] = (
     {"type_hash": 0x15302EF4, "extension": "lot", "class_name": "rLayout", "role": "placement layout", "name_source": "gibbed_config", "write_path": "reviewed_fields_editable"},
     {"type_hash": 0x2A37242D, "extension": "gpl", "class_name": "rLayoutGroupParamList", "role": "layout group residency", "name_source": "gibbed_config", "write_path": "named_fields_and_unit_edit"},
-    {"type_hash": 0x58A15856, "extension": "mod", "class_name": "rModel", "role": "geometry", "name_source": "gibbed_config", "write_path": "static_mesh_writer_one_vertex_format"},
+    {"type_hash": 0x58A15856, "extension": "mod", "class_name": "rModel", "role": "geometry", "name_source": "gibbed_config", "write_path": "static_mesh_writer_three_vertex_formats"},
     {"type_hash": 0x2749C8A8, "extension": "mrl", "class_name": "rMaterial", "role": "materials", "name_source": "gibbed_config", "write_path": "none_texture_bindings_readable"},
     {"type_hash": 0x241F5DEB, "extension": "tex", "class_name": "rTexture", "role": "textures and minimap tiles", "name_source": "gibbed_config", "write_path": "tex99_dds_round_trip"},
     {"type_hash": 0x51FC779F, "extension": "sbc", "class_name": "rCollision", "role": "stage collision", "name_source": "gibbed_config", "write_path": "generate_and_append_part"},
@@ -52,7 +52,7 @@ STAGE_FORMATS: tuple[dict, ...] = (
     {"type_hash": 0x11C35522, "extension": "gr2", "class_name": "rGrass2", "role": "grass placement", "name_source": "gibbed_config", "write_path": "none"},
     {"type_hash": 0x242BB29A, "extension": "gmd", "class_name": "rGUIMessage", "role": "localized text", "name_source": "gibbed_config", "write_path": "bounded_gmd_editor"},
     {"type_hash": 0x1823137D, "extension": "mlm", "class_name": "rMapLndMarkPos", "role": "landmark positions (candidate)", "name_source": "observed", "write_path": "xfs_named_fields"},
-    {"type_hash": 0x02373BA7, "extension": "spn", "class_name": "rStagePlaceName", "role": "place names (candidate)", "name_source": "observed", "write_path": "none"},
+    {"type_hash": 0x02373BA7, "extension": "spn", "class_name": "rStagePlaceName", "role": "place areas: position, radius, place-name index", "name_source": "observed", "write_path": "typed_record_edit"},
     {"type_hash": 0x272B80EA, "extension": "prp", "class_name": "rPropParam", "role": "props/adjacency (candidate)", "name_source": "observed", "write_path": "xfs_candidate_untested"},
     {"type_hash": 0x3BBA4E33, "extension": "qct", "class_name": "rQuestCtrl (candidate)", "role": "quest control", "name_source": "observed", "write_path": "none"},
     {"type_hash": 0x199C56C0, "extension": "ocl", "class_name": "rObjCollision", "role": "object collision", "name_source": "gibbed_config", "write_path": "none_not_reverse_engineered"},

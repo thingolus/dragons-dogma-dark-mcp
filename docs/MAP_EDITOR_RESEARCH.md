@@ -678,10 +678,29 @@ Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
   the Rift, 243 onwards Bitterblack Isle), room and shop names, and map
   legend words (Gate, Door, Lever). `gui\GUIuGUIMap.arc` has a separate
   small `pause_map` table for the map screen's own captions.
-- Not known: what maps a stage or an area inside it to an entry (no table
-  with that role has been found in the archives), and which of the two
-  archives is read. Candidate G marks entries 10 and 27 in every language
-  in both archives to find out where the names surface.
+- Place areas (`rStagePlaceName`, extension `spn`; probes
+  `spn_survey.py`, `spn_real.py`): one file `scr\stNNN\etc\stNNN` in the
+  master archive of 23 stages (100, 200-240, 300-330, 370, 380, 400, 405,
+  406, 600, 601, 700-706), 208 records in all; none in the Rift. Layout:
+  `spn\0`, version 0x30, record count, then 30-byte records of
+  `x, y, z, radius` (floats), name index, a second word, a third word (u16
+  each), and two floats. Every name index is inside the 277-entry list.
+  The second word is 0xFFFF in 185 records; 165 marks the fifteen Chamber
+  records of stage 601, 168 the two Portcrystal records, 680-684 five
+  records in stages 210 and 220. The third word is the name index plus
+  681 for 139 of 145 names that use one value, and 0xFFFF on some
+  records; a few names use other offsets (698 for the shops 17-23, 688 for
+  54-59). The first float lies in -180..180 and the second in 90..360,
+  which reads as a facing and an arc in degrees, but this is a guess.
+  Radii run from 100 to 26,000. All 23 files rebuild byte for byte from
+  their parsed records. `inspect_place_areas` / `edit_place_areas` type
+  position, radius, name and both floats and keep the two words (a name
+  change keeps the name + 681 relation where a record has it).
+- Not known: whether these areas are what puts a name on screen, what
+  names a stage that has no area file (the Rift's "Beyond the Rift",
+  entry 10, is not referenced by any area), and which of the two archives
+  holding the name list is read. Candidate G marks entries 10 and 27 in
+  every language in both archives to find out where the names surface.
 
 ## Stage registration (M5b) — status
 

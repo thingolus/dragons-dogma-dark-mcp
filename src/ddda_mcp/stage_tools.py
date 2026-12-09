@@ -67,6 +67,17 @@ class CollisionRegion(Contract):
     max_y: Coordinate | None = None
 
 
+class PlaceAreaOperation(Contract):
+    op: Literal["set", "add", "remove"]
+    record: Annotated[StrictInt, Field(ge=0, le=511)]
+    expected_position: Annotated[list[Coordinate], Field(min_length=3, max_length=3)]
+    position: Annotated[list[Coordinate], Field(min_length=3, max_length=3)] | None = None
+    radius: Annotated[float, Field(ge=1, le=1000000)] | None = None
+    name: Annotated[StrictInt, Field(ge=0, le=276)] | None = None
+    angle: Annotated[float, Field(ge=-180, le=180)] | None = None
+    arc: Annotated[float, Field(ge=0, le=360)] | None = None
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -337,6 +348,39 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("edit_start_points", run)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_place_areas(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:
+        """List a stage's place areas (rStagePlaceName records in its master archive): position, radius, the place name each points at (index into map_placelist, with the English text), two unknown words and two angles. Twenty-three stages have such a file; the Rift has none. What the game does with a record has not been observed."""
+
+        def run():
+            from .place_areas import describe
+
+            return describe(app.config, stage)
+
+        return await app.invoke("inspect_place_areas", run)
+
+    @mcp.tool(annotations=Write)
+    async def edit_place_areas(
+        stage: Annotated[int, Field(ge=0, le=999)],
+        operations: Annotated[list[PlaceAreaOperation], Field(min_length=1, max_length=64)],
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Edit a stage's place areas in order: set (position, radius, name, angle, arc of a record), add (copy a record to a new position, optionally with another name) or remove. Every operation names a record and the position it expects there; record numbers refer to the file as it stands at that operation. Unknown words are kept; a name change keeps the observed message-word pattern (name + 681) where the record follows it. Returns a private repacked master archive with an offline check verdict; base_archives continues from earlier candidates. Engine use is unverified."""
+
+        def run():
+            from .place_areas import edit_place_areas as apply_edits
+
+            app.config.require_development()
+            return apply_edits(
+                app.assets,
+                app.config,
+                stage,
+                [o.model_dump() for o in operations],
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+
+        return await app.invoke("edit_place_areas", run)
 
     @mcp.tool(annotations=Write)
     async def export_terrain_heightmap(
