@@ -1,13 +1,13 @@
-"""DDDA interior navmesh (NAV v33) reader — map editor milestone M7, read path.
+"""DDDA interior navmesh (NAV v33) reader and writer — map editor milestone M7.
 
 Copyright (c) 2026 Thingolus. MIT. Independent implementation from local
 byte analysis of shipped navigation resources (docs/MAP_EDITOR_RESEARCH.md).
 
-Decoded: header, name, 15-byte vertices, and byte-packed polygon nodes with
-sequential ids, vertex indices and 24-byte neighbor links carrying a float
-cost. The spatial tree that follows the nodes (named "root") is kept as an
-opaque tail. Reading is structural evidence only; it does not show how the
-engine plans paths.
+Decoded: header, name, 15-byte vertices, byte-packed polygon nodes with
+sequential ids, vertex indices and 24-byte neighbor links (shared-edge index
+and centroid-distance cost), and the quadtree of node buckets that follows.
+Node attribute bytes and off-mesh links are read but not interpreted. All of
+this is structural evidence; it does not show how the engine plans paths.
 """
 
 import math
@@ -105,10 +105,209 @@ def nav_vertices(raw, model):
     return out
 
 
+TREE_LEVELS = 7
+
+
+def parse_tree(raw, model):
+    """Decode the spatial tree after the node table.
+
+    It is a complete quadtree stored breadth-first, one bucket per cell
+    (u32 count + count x {u32 node, u32 0}). Only the finest level holds
+    nodes; leaves are ordered by Morton code with x in the even bits and z
+    in the odd bits over the tree bounds. Verified on shipped navmeshes:
+    exact consumption and every bucket entry overlapping its cell.
+    """
+    tail = raw[model["tail_off"] :]
+    try:
+        trees, name_len = struct.unpack_from("<II", tail, 0)
+        if trees != 1 or name_len > 64:
+            invalid("Unexpected navigation tree header.")
+        at = 8 + name_len
+        name = tail[8:at].decode("ascii", "replace")
+        box_a = struct.unpack_from("<3f", tail, at + 10)
+        box_b = struct.unpack_from("<3f", tail, at + 22)
+        links, nodes, corners = struct.unpack_from("<3I", tail, at + 46)
+        levels = tail[at + 58]
+        cell_count = struct.unpack_from("<I", tail, at + 59)[0]
+        lo = struct.unpack_from("<3f", tail, at + 63)
+        hi = struct.unpack_from("<3f", tail, at + 79)
+        pos = at + 95
+        if not 1 <= levels <= 9 or cell_count != sum(4**k for k in range(levels)):
+            invalid("Navigation tree is not a complete quadtree.")
+        cells = []
+        for _ in range(cell_count):
+            count = struct.unpack_from("<I", tail, pos)[0]
+            if count > 65536:
+                invalid("Navigation bucket is out of bounds.")
+            entries = struct.unpack_from(f"<{2 * count}I", tail, pos + 4)
+            if any(entries[1::2]) or any(n >= model["node_count"] for n in entries[0::2]):
+                invalid("Navigation bucket holds an invalid entry.")
+            cells.append(entries[0::2])
+            pos += 4 + 8 * count
+    except struct.error as exc:
+        raise ToolFailure("navigation_layout", "Navigation tree is truncated.") from exc
+    if pos != len(tail):
+        invalid("Navigation tree does not account for the complete resource.")
+    return {
+        "name": name,
+        "levels": levels,
+        "cells": cells,
+        "bounds": (lo, hi),
+        "box": (box_a, box_b),
+        "totals": {"links": links, "nodes": nodes, "corners": corners},
+    }
+
+
+def _morton(ix, iz, bits):
+    code = 0
+    for b in range(bits):
+        code |= ((ix >> b) & 1) << (2 * b)
+        code |= ((iz >> b) & 1) << (2 * b + 1)
+    return code
+
+
+def leaf_buckets(vertices, triangles, lo, hi, levels=TREE_LEVELS):
+    """Bucket triangles into the finest quadtree level by x/z bounding-box overlap."""
+    side = 2 ** (levels - 1)
+    size_x = (hi[0] - lo[0]) / side
+    size_z = (hi[2] - lo[2]) / side
+    buckets = [[] for _ in range(side * side)]
+    for index, tri in enumerate(triangles):
+        xs = [vertices[i][0] for i in tri]
+        zs = [vertices[i][2] for i in tri]
+        ix0 = min(side - 1, max(0, int((min(xs) - lo[0]) / size_x)))
+        ix1 = min(side - 1, max(0, int((max(xs) - lo[0]) / size_x)))
+        iz0 = min(side - 1, max(0, int((min(zs) - lo[2]) / size_z)))
+        iz1 = min(side - 1, max(0, int((max(zs) - lo[2]) / size_z)))
+        for ix in range(ix0, ix1 + 1):
+            for iz in range(iz0, iz1 + 1):
+                buckets[_morton(ix, iz, levels - 1)].append(index)
+    return buckets
+
+
+def build_nav(vertices, triangles, name="new Navigation", margin=1.0):
+    """Serialize a triangle navmesh: nodes, edge links, header total and the quadtree.
+
+    Links connect triangles sharing an edge; `edge` is the local index of
+    that edge and `cost` is the centroid distance divided by 100, both exact
+    on shipped data. Off-mesh links, node attribute bytes and the shipped
+    bounds-padding rule are not reproduced. Synthetic until a native trial.
+    """
+    if not 3 <= len(vertices) <= 1_000_000 or not 1 <= len(triangles) <= 1_000_000:
+        invalid("Navigation synthesis needs 3+ vertices and 1+ triangles.")
+    for v in vertices:
+        if len(v) != 3 or not all(math.isfinite(c) for c in v):
+            invalid("Navigation vertices need three finite coordinates.")
+    edges = {}
+    for index, tri in enumerate(triangles):
+        if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertices) for i in tri):
+            invalid("Navigation triangles need three distinct in-range vertex indices.")
+        for e in range(3):
+            a, b = tri[e], tri[(e + 1) % 3]
+            edges.setdefault((min(a, b), max(a, b)), []).append((index, e))
+    centroids = [tuple(sum(vertices[i][k] for i in tri) / 3 for k in range(3)) for tri in triangles]
+    links = [[] for _ in triangles]
+    for users in edges.values():
+        if len(users) != 2:
+            continue
+        (a, edge_a), (b, edge_b) = users
+        cost = math.dist(centroids[a], centroids[b]) / 100.0
+        links[a].append((b, edge_a, cost))
+        links[b].append((a, edge_b, cost))
+    link_total = sum(len(row) for row in links)
+    name_bytes = name.encode("ascii")
+    out = bytearray(b"NAV\0")
+    out += struct.pack("<III", VERSION, 0, 4 * len(triangles) + 6 * link_total)
+    out += struct.pack("<I", len(name_bytes)) + name_bytes + b"\0"
+    out += struct.pack("<III", len(vertices), len(triangles), 0) + b"\x01"
+    for v in vertices:
+        out += struct.pack("<3f", *v) + b"\0\0\0"
+    for index, tri in enumerate(triangles):
+        out += struct.pack("<II", index, 1) + b"\0" * 13
+        out += struct.pack("<f", 1.0) + b"\0" * 5
+        out += struct.pack("<4I", 3, *tri)
+        ordered = sorted(links[index], key=lambda row: row[1])
+        out += struct.pack("<I", len(ordered))
+        for target, edge, cost in ordered:
+            out += struct.pack("<IIIfII", target, 0, edge, cost, 0, 0)
+    lo = [min(v[k] for v in vertices) - margin for k in range(3)]
+    hi = [max(v[k] for v in vertices) + margin for k in range(3)]
+    buckets = leaf_buckets(vertices, triangles, lo, hi)
+    inner = sum(4**k for k in range(TREE_LEVELS - 1))
+    out += struct.pack("<II", 1, 4) + b"root" + b"\0"
+    out += struct.pack("<II", 0, 1) + b"\0"
+    out += struct.pack("<3f", *lo) + struct.pack("<3f", *hi)
+    out += struct.pack("<HHH", 0, len(triangles) & 0xFFFF, 0xFFFF) + b"\0" * 6
+    out += struct.pack("<3I", link_total, len(triangles), 3 * len(triangles))
+    out += bytes([TREE_LEVELS]) + struct.pack("<I", inner + len(buckets))
+    out += struct.pack("<4f", *lo, 0.0) + struct.pack("<4f", *hi, 0.0)
+    out += b"\0" * (4 * inner)
+    for bucket in buckets:
+        out += struct.pack("<I", len(bucket))
+        for node in bucket:
+            out += struct.pack("<II", node, 0)
+    raw = bytes(out)
+    verified = parse_nav(raw)
+    tree = parse_tree(raw, verified)
+    if verified["node_count"] != len(triangles) or tree["totals"]["links"] != link_total:
+        invalid("Synthesized navigation does not read back consistently.")
+    return raw
+
+
+def navigation_from_collision(sbc_raw, min_up=0.7):
+    """Generate a navmesh from the upward-facing triangles of a collision resource.
+
+    Vertices are welded by position so shared edges become links. This is a
+    geometric starting point: shipped navmeshes are authored separately
+    (simplified, inset from walls, with off-mesh links), none of which is
+    reproduced. Returns (nav_bytes, stats).
+    """
+    from .sbc import collision_triangles, collision_vertices, parse_sbc
+
+    if not 0.0 < min_up <= 1.0:
+        invalid("min_up must be in (0, 1].")
+    model = parse_sbc(sbc_raw)
+    source = collision_vertices(sbc_raw, model)
+    index_of, vertices, triangles, seen = {}, [], [], set()
+    skipped = 0
+    for tri in collision_triangles(sbc_raw, model):
+        if tri["normal"][1] < min_up:
+            skipped += 1
+            continue
+        welded = []
+        for index in tri["indices"]:
+            p = source[index]
+            key = (round(p[0], 2), round(p[1], 2), round(p[2], 2))
+            if key not in index_of:
+                index_of[key] = len(vertices)
+                vertices.append(p)
+            welded.append(index_of[key])
+        identity = tuple(sorted(welded))
+        if len(set(welded)) != 3 or identity in seen:
+            skipped += 1
+            continue
+        seen.add(identity)
+        triangles.append(tuple(welded))
+    if not triangles:
+        raise ToolFailure("navigation_unsupported", "No upward-facing collision triangles to walk on.")
+    raw = build_nav(vertices, triangles)
+    return raw, {"nodes": len(triangles), "vertices": len(vertices), "skipped_triangles": skipped}
+
+
 def navigation_summary(raw):
     model = parse_nav(raw)
     links = sum(len(n["links"]) for n in model["nodes"])
+    tree = parse_tree(raw, model)
+    occupied = sum(1 for cell in tree["cells"] if cell)
     return {
+        "tree": {
+            "name": tree["name"],
+            "levels": tree["levels"],
+            "cells": len(tree["cells"]),
+            "occupied_cells": occupied,
+            "bounds_min": list(tree["bounds"][0]),
+            "bounds_max": list(tree["bounds"][1]),
+        },
         "version": model["version"],
         "name": model["name"],
         "vertices": model["vertex_count"],
@@ -116,6 +315,6 @@ def navigation_summary(raw):
         "links": links,
         "total_field": model["total_field"],
         "opaque_tail_bytes": model["tail_bytes"],
-        "limitations": "Vertices, polygon nodes and neighbor links are decoded; the spatial "
-        "tree after the nodes is not, and engine pathfinding behavior is unverified.",
+        "limitations": "Vertices, polygon nodes, neighbor links and the quadtree are decoded; node "
+        "attribute bytes and off-mesh link semantics are not, and engine pathfinding is unverified.",
     }

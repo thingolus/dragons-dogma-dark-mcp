@@ -185,9 +185,28 @@ from a single link game-wide.
   u32, u8, u32 corner count (always 3 in shipped data), u32 vertex indices,
   u32 link count, then 24-byte links {u32 target node, u32, u32 edge, f32
   cost, u32, u32}.
-- After the nodes comes a named (`root`) spatial tree with bounds and index
-  lists. It is 1-18 times the size of the node data and is **not decoded**;
-  generating navmeshes needs it, so M7's write path stays open.
+- **Links**: `edge` is the local index of the shared edge (6,910 of 6,910
+  edge links in stage 700) and `cost` is exactly the centroid distance
+  divided by 100. Links between triangles that share no edge (about 4,000
+  game-wide) are off-mesh connections and cannot be inferred from geometry.
+- **Spatial tree** after the nodes (byte-packed): u32 1, name (`root`), a
+  bounding box, node/link/corner totals, u8 levels (always 7), u32 cell
+  count (always 5,461 = 1+4+…+4096), padded bounds, then one bucket per
+  cell: u32 count + count x {u32 node, u32 0}. It is a complete quadtree
+  stored breadth-first; only the 64 x 64 leaf level holds nodes, and leaves
+  are ordered by Morton code with x in the even bits and z in the odd bits.
+  A bounding-box overlap rule reproduces 216,959 of 217,088 shipped leaf
+  buckets exactly, order included (368 extra / 8 missing entries of
+  652,711, at cell boundaries).
+
+Writer: `build_nav` (triangle nodes, shared-edge links, header total,
+quadtree) and `navigation_from_collision` (upward-facing collision
+triangles, welded). Check on all 53 shipped navmeshes: every link the
+generator produces from the shipped triangles exists in the shipped file
+(169,362 links, none extra); what it cannot produce are the off-mesh
+links, the node attribute bytes (nonzero on ~7% of nodes) and the shipped
+bounds padding. **Not native evidence**: engine pathfinding on a generated
+navmesh is untested.
 
 Outdoor `.way` waypoint graphs (st100) are untouched so far.
 

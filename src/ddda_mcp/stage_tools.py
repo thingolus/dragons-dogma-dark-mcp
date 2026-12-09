@@ -204,9 +204,36 @@ def register_tools(mcp, app):
 
         return await app.invoke("generate_collision", run)
 
+    @mcp.tool(annotations=Write)
+    async def generate_navigation(
+        collision_entry_id: str,
+        min_up: Annotated[float, Field(gt=0, le=1)] = 0.7,
+    ) -> Result:
+        """Generate a private NAV v33 navmesh from the upward-facing triangles of an SBC collision resource (edge links, quadtree). Synthetic until a native trial."""
+
+        def run():
+            from .nav import navigation_from_collision, navigation_summary
+
+            app.config.require_development()
+            _, raw = app.assets.read(collision_entry_id, "asset_blob")
+            generated, stats = navigation_from_collision(raw, min_up=min_up)
+            stored = app.assets.blob(
+                generated, {"format": "ddda_generated_navigation_v1", "source_entry": collision_entry_id}
+            )
+            return {
+                **stored,
+                "stats": stats,
+                "summary": navigation_summary(generated),
+                "native_acceptance": "unverified",
+                "limitations": "Triangle nodes with shared-edge links only; no off-mesh links, node "
+                "attributes, simplification or wall inset. Engine pathfinding is unverified.",
+            }
+
+        return await app.invoke("generate_navigation", run)
+
     @mcp.tool(annotations=Read)
     async def inspect_navigation(entry_id: str) -> Result:
-        """Summarize a NAV v33 interior navmesh: vertices, polygon nodes, neighbor links and the undecoded tail size."""
+        """Summarize a NAV v33 interior navmesh: vertices, polygon nodes, neighbor links and the quadtree."""
 
         def run():
             from .nav import navigation_summary

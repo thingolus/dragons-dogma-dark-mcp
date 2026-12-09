@@ -1,64 +1,93 @@
 import struct
 
 import pytest
+from test_sbc import grid
 
 from ddda_mcp.common import ToolFailure
-from ddda_mcp.nav import nav_vertices, navigation_summary, parse_nav
+from ddda_mcp.nav import (
+    build_nav,
+    leaf_buckets,
+    nav_vertices,
+    navigation_from_collision,
+    navigation_summary,
+    parse_nav,
+    parse_tree,
+)
+from ddda_mcp.sbc import build_sbc
+
+VERTICES = [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (0.0, 0.0, 100.0), (100.0, 0.0, 100.0)]
+TRIANGLES = [(0, 1, 2), (1, 3, 2)]
 
 
-def build_nav(vertices, nodes, tail=b"\x01\0\0\0\x04\0\0\0root"):
-    """Synthetic NAV v33: nodes = [(vertex indices, [(target, edge, cost)])]."""
-    name = b"new Navigation"
-    link_total = sum(len(links) for _, links in nodes)
-    out = bytearray(b"NAV\0")
-    out += struct.pack("<III", 33, 0, 4 * len(nodes) + 6 * link_total)
-    out += struct.pack("<I", len(name)) + name + b"\0"
-    out += struct.pack("<III", len(vertices), len(nodes), 0) + b"\x01"
-    for x, y, z in vertices:
-        out += struct.pack("<3f", x, y, z) + b"\0\0\0"
-    for ident, (indices, links) in enumerate(nodes):
-        out += struct.pack("<II", ident, 1) + b"\0" * 12 + b"\0"
-        out += struct.pack("<f", 1.0) + struct.pack("<I", 0) + b"\0"
-        out += struct.pack("<I", len(indices)) + struct.pack(f"<{len(indices)}I", *indices)
-        out += struct.pack("<I", len(links))
-        for target, edge, cost in links:
-            out += struct.pack("<IIIfII", target, 0, edge, cost, 0, 0)
-    return bytes(out) + tail
-
-
-VERTICES = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 0.0, 10.0), (10.0, 0.0, 10.0)]
-NODES = [((0, 1, 2), [(1, 1, 1.5)]), ((1, 3, 2), [(0, 2, 1.5)])]
-
-
-def test_parse_nodes_links_and_tail():
-    raw = build_nav(VERTICES, NODES)
+def test_build_nav_round_trip_links_and_total():
+    raw = build_nav(VERTICES, TRIANGLES)
     model = parse_nav(raw)
     assert (model["vertex_count"], model["node_count"]) == (4, 2)
+    assert nav_vertices(raw, model) == VERTICES
     assert model["nodes"][0]["vertices"] == (0, 1, 2)
-    assert model["nodes"][0]["links"] == [{"target": 1, "edge": 1, "cost": 1.5}]
-    assert model["tail_bytes"] == 12
-    assert nav_vertices(raw, model)[3] == (10.0, 0.0, 10.0)
+    first, second = model["nodes"][0]["links"], model["nodes"][1]["links"]
+    assert [(link["target"], link["edge"]) for link in first] == [(1, 1)]
+    assert [(link["target"], link["edge"]) for link in second] == [(0, 2)]
+    assert first[0]["cost"] == pytest.approx(0.4714, abs=1e-3)
+    assert model["total_field"] == 4 * 2 + 6 * 2
+
+
+def test_tree_is_complete_quadtree_with_leaf_buckets():
+    raw = build_nav(VERTICES, TRIANGLES)
+    model = parse_nav(raw)
+    tree = parse_tree(raw, model)
+    assert tree["levels"] == 7 and len(tree["cells"]) == 5461
+    inner = sum(4**k for k in range(6))
+    assert not any(tree["cells"][:inner])
+    leaves = tree["cells"][inner:]
+    assert all(set(bucket) <= {0, 1} for bucket in leaves)
+    # Buckets use bounding-box overlap, so both triangles of the square reach every cell.
+    assert leaves[0] == (0, 1) and leaves[-1] == (0, 1)
+    assert tree["totals"] == {"links": 2, "nodes": 2, "corners": 6}
     summary = navigation_summary(raw)
-    assert (summary["nodes"], summary["links"], summary["opaque_tail_bytes"]) == (2, 2, 12)
+    assert summary["tree"]["cells"] == 5461 and summary["tree"]["occupied_cells"] > 0
+
+
+def test_leaf_buckets_use_morton_order():
+    lo, hi = (0.0, 0.0, 0.0), (64.0, 0.0, 64.0)
+    vertices = [(1.2, 0.0, 0.2), (1.8, 0.0, 0.2), (1.2, 0.0, 0.8), (0.2, 0.0, 1.2), (0.8, 0.0, 1.2), (0.2, 0.0, 1.8)]
+    buckets = leaf_buckets(vertices, [(0, 1, 2), (3, 4, 5)], lo, hi)
+    assert buckets[1] == [0]  # cell x=1, z=0 -> Morton 1
+    assert buckets[2] == [1]  # cell x=0, z=1 -> Morton 2
 
 
 def test_header_total_relation_is_enforced():
-    raw = bytearray(build_nav(VERTICES, NODES))
+    raw = bytearray(build_nav(VERTICES, TRIANGLES))
     struct.pack_into("<I", raw, 12, 999)
     with pytest.raises(ToolFailure) as failure:
         parse_nav(bytes(raw))
     assert failure.value.code == "navigation_layout"
 
 
-def test_bad_references_and_versions_refused():
+def test_bad_input_and_versions_refused():
     with pytest.raises(ToolFailure):
-        parse_nav(build_nav(VERTICES, [((0, 1, 9), [])]))
+        build_nav(VERTICES, [(0, 1, 9)])
     with pytest.raises(ToolFailure):
-        parse_nav(build_nav(VERTICES, [((0, 1, 2), [(5, 0, 1.0)])]))
-    raw = bytearray(build_nav(VERTICES, NODES))
+        build_nav(VERTICES, [(0, 0, 1)])
+    raw = bytearray(build_nav(VERTICES, TRIANGLES))
     struct.pack_into("<I", raw, 4, 32)
     with pytest.raises(ToolFailure) as failure:
         parse_nav(bytes(raw))
     assert failure.value.code == "navigation_unsupported"
     with pytest.raises(ToolFailure):
-        parse_nav(build_nav(VERTICES, NODES)[:80])
+        parse_nav(build_nav(VERTICES, TRIANGLES)[:80])
+    truncated = build_nav(VERTICES, TRIANGLES)[:-4]
+    with pytest.raises(ToolFailure):
+        parse_tree(truncated, parse_nav(truncated))
+
+
+def test_navigation_from_collision_keeps_walkable_triangles():
+    vertices, triangles = grid(4)
+    wall = [(0.0, 0.0, 0.0), (0.0, 50.0, 0.0), (4.0, 0.0, 0.0)]
+    base = len(vertices)
+    collision = build_sbc(vertices + wall, triangles + [(base, base + 1, base + 2)])
+    raw, stats = navigation_from_collision(collision)
+    model = parse_nav(raw)
+    assert stats["skipped_triangles"] >= 1
+    assert model["node_count"] == stats["nodes"]
+    assert all(len(node["links"]) >= 1 for node in model["nodes"])
