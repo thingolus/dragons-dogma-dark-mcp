@@ -654,6 +654,35 @@ Also identified: the frequent entry type `0x73850d05` (9,578 entries, in
 record named after an object archive (`rom\om\f04\om2117`) — a reference
 to another archive rather than data of its own. Its fields are not decoded.
 
+## Text tables with labels, and the place-name list (M8)
+
+Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
+
+- Of 7,954 distinct GMD v0x10201 tables in the game, 6,123 have no labels
+  and 1,824 do; seven (Japanese NPC talk tables) fit neither layout and
+  stay refused.
+- Labelled layout: the 40-byte header and table name are followed by one
+  8-byte record per label (string index, pointer word), the label names
+  as NUL-terminated ASCII, then the strings. The pointer word is a load
+  address plus the label's offset in the name block (1,824 of 1,824; the
+  load address differs per table). There can be fewer labels than strings
+  (404 tables) and the indices need not be in order (356 tables).
+- `gmd_layout` reads both layouts; `edit_asset_text` rewrites only the
+  string block and the text-size word, so labels and pointer words stay
+  byte for byte. Checked on all 1,824 labelled tables: an edit keeps the
+  labels and every other string, and undoing it restores the file.
+- Place names: `id\DDN\message\common\map_placelist_<language>` (seven
+  languages, 277 strings, labels `map_list_area<N>`), present in
+  `bbs_rpg.arc` and `bbsrpg_core.arc` and in no other archive as whole
+  strings. It mixes area names (25 Cassardis, 27 Gran Soren, 10 Beyond
+  the Rift, 243 onwards Bitterblack Isle), room and shop names, and map
+  legend words (Gate, Door, Lever). `gui\GUIuGUIMap.arc` has a separate
+  small `pause_map` table for the map screen's own captions.
+- Not known: what maps a stage or an area inside it to an entry (no table
+  with that role has been found in the archives), and which of the two
+  archives is read. Candidate G marks entries 10 and 27 in every language
+  in both archives to find out where the names surface.
+
 ## Stage registration (M5b) — status
 
 The executable keeps archive paths in a data table of `{path, id}` records
@@ -757,7 +786,8 @@ join strips the way shipped models do, and **R1**, **R2** and **N** were
 added for the Rift (stage 615; see "Anatomy of a small stage"), recorded in
 `private/native-trial/candidate_R1.json`, `candidate_R2.json` and
 `candidate_N.json`; **R3** (R2 with the old collision cut out first,
-`candidate_R3.json`) followed with the collision cutter. All fourteen pass
+`candidate_R3.json`) followed with the collision cutter, and **G**
+(`candidate_G.json`) marks two place names. All fifteen pass
 `scripts/stage_profile.py check`.
 
 Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2, R3 and N (a

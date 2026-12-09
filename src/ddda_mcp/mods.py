@@ -142,7 +142,7 @@ class Mods:
                 a, _ = self.assets.read(previous["replacement"])
                 b, _ = self.assets.read(change["replacement"])
                 if (
-                    a.get("format") not in {"gmd_unlabelled_v1", FORMAT, GAME_FORMAT}
+                    a.get("format") not in {"gmd_unlabelled_v1", "gmd_labelled_v1", FORMAT, GAME_FORMAT}
                     or b.get("format") != a.get("format")
                     or not a.get("base_id")
                     or a.get("base_sha256") != b.get("base_sha256")

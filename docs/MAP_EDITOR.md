@@ -20,6 +20,7 @@ artifacts that a journaled profile can apply and roll back.
 | Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, start positions (entry, autosave and restart points), st100 grid + minimap, geometry / collision / navmesh overlays |
 | Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
 | Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
+| Rename a place | `inspect_asset` (text), `edit_asset_text` on `map_placelist_<language>` | The 277 place names the game ships; which stage shows which name is not decoded |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
@@ -281,6 +282,30 @@ from it: one adding a mound, one replacing floor and rocks with a new
 heightfield, and one doing the same with the old floor and rock collision
 cut out first; plus a regenerated navmesh. All pass the offline check and
 are listed in `docs/MAP_EDITOR_TRIALS.md` as R1, R2, R3 and N.
+
+## Place names
+
+The game's place names are one text table per language,
+`id\DDN\message\common\map_placelist_<eng|jpn|fre|ger|ita|spa|zht>`, 277
+strings each, labelled `map_list_area0` to `map_list_area275` plus a colon.
+The same table is in two archives, `nativePC/rom/bbs_rpg.arc` and
+`nativePC/rom/bbsrpg_core.arc`; which one the game reads is not known, so
+change both.
+
+1. `open_asset_archive` each archive, `inspect_asset(operation="entries",
+   query="map_placelist")`, then `extract` the language you play in.
+2. `inspect_asset(operation="text", query="Rift")` finds the string; the
+   Rift is `map_list_area10`, "Beyond the Rift". Entries 221 to 242 are
+   blank.
+3. `edit_asset_text(entry, [{index, expected, text}])`, then
+   `repack_asset_archive`.
+
+A new place built inside an existing stage keeps that stage's name entry,
+so renaming the entry renames the place. Which stage or area shows which
+entry is decided outside these files and has not been decoded, and where
+each name appears (the banner on entering, the map, the save list) has
+not been observed; candidate G in `docs/MAP_EDITOR_TRIALS.md` is there to
+find out.
 
 ## Combining edits to the same archive
 

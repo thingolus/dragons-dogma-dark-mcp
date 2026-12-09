@@ -30,7 +30,7 @@ Supported structured formats:
 | Format | Capability | Boundary |
 | --- | --- | --- |
 | Little-endian unencrypted ARC v7 | Index, extract, replace and repack | 512 MiB archive, 8192 entries, 32 MiB decompressed entry |
-| Unlabelled GMD v0x10201 | UTF-8 text edits and diffs by index | No label/pointer tables; at most 100 edits per operation |
+| GMD v0x10201, with or without labels | UTF-8 text edits and diffs by index; labels are shown and searchable | Labels and their pointer table are read-only; strings cannot be added or removed; at most 100 edits per operation |
 | ITL2 v20121105 | Eleven named item fields, reference validation, bit-preserving patches and field-level merges | At most 100 field edits; unknown fields/layouts remain untouched; gameplay effects unverified |
 | Other ARC payloads | Opaque extraction/replacement | No semantic validation of general XFS, LOT, TEX, meshes, quest, skill or enemy layouts |
 

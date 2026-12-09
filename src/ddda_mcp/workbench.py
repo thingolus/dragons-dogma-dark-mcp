@@ -118,7 +118,7 @@ def register_tools(mcp, app):
         offset: Annotated[int, Field(ge=0, le=100000)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 20,
     ) -> Result:
-        """Search archive entries, extract one to private storage, or read supported unlabelled GMD text by index. query filters entry names, or text strings (case-insensitive literal) in text mode. Extract returns content_sha256 and entry_index for a later repack."""
+        """Search archive entries, extract one to private storage, or read GMD text by index (tables with labels show each string's label). query filters entry names, or text strings and labels (case-insensitive literal) in text mode. Extract returns content_sha256 and entry_index for a later repack."""
 
         def perform():
             if operation == "entries":
@@ -133,7 +133,7 @@ def register_tools(mcp, app):
     async def edit_asset_text(
         entry_id: str, edits: Annotated[list[TextEdit], Field(min_length=1, max_length=100)]
     ) -> Result:
-        """Edit DDDA unlabelled GMD text with expected-original checks; preserve IDs and unknown header fields."""
+        """Edit DDDA GMD text (tables with or without labels) with expected-original checks; preserve IDs, labels and unknown header fields."""
         return await app.invoke(
             "edit_asset_text", app.assets.edit_text, entry_id, [e.model_dump() for e in edits]
         )

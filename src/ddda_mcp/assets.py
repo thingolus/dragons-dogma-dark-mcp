@@ -93,15 +93,29 @@ def unpack_entry(raw, entry):
     return value
 
 
-def gmd_read(raw):
-    # First supported schema: DDDA 0x10201 tables without label/pointer sections.
+def gmd_layout(raw):
+    """Parse a DDDA GMD 0x10201 text table: (text start, strings, {string index: label}).
+
+    Two layouts are accepted. Without labels the strings follow the table
+    name. With labels (1,824 of the game's 8,572 distinct tables, all of
+    one shape) the name is followed by one (string index, pointer word)
+    pair per label, the label names, then the strings; the pointer words
+    are a load address plus the label's offset in the name block. Labels
+    are only read here; edits rewrite the string block alone.
+    """
     if len(raw) < 41 or raw[:8] != b"GMD\0\x01\x02\x01\0":
         raise ToolFailure("text_unsupported", "Expected DDDA GMD version 0x10201.")
     labels, count, label_bytes, text_bytes, name_size = struct.unpack_from("<5I", raw, 20)
-    start = 40 + name_size + 1
-    if labels or label_bytes or count > 100000 or name_size > 256 or start + text_bytes != len(raw):
-        raise ToolFailure("text_unsupported", "Only bounded GMD tables without labels are editable.")
-    if raw[start - 1] != 0 or not raw[start:].endswith(b"\0"):
+    table = 40 + name_size + 1
+    if count > 100000 or labels > count or name_size > 256 or label_bytes > len(raw):
+        raise ToolFailure("text_unsupported", "GMD table sizes are out of bounds.")
+    if bool(labels) != bool(label_bytes):
+        raise ToolFailure("text_unsupported", "GMD label count and label bytes disagree.")
+    names_at = table + 8 * labels
+    start = names_at + label_bytes
+    if start + text_bytes != len(raw) or not text_bytes:
+        raise ToolFailure("text_unsupported", "GMD sections do not account for the complete table.")
+    if raw[table - 1] != 0 or not raw[start:].endswith(b"\0"):
         raise ToolFailure("text_invalid", "Missing GMD terminator.")
     try:
         strings = raw[start:-1].decode("utf-8").split("\0")
@@ -109,6 +123,28 @@ def gmd_read(raw):
         raise ToolFailure("text_unsupported", "GMD text is not valid UTF-8.") from exc
     if len(strings) != count:
         raise ToolFailure("text_invalid", "GMD string count differs.")
+    named = {}
+    if labels:
+        block = raw[names_at:start]
+        try:
+            names = block[:-1].decode("ascii").split("\0")
+        except UnicodeError as exc:
+            raise ToolFailure("text_unsupported", "GMD labels are not ASCII.") from exc
+        if block[-1] != 0 or len(names) != labels:
+            raise ToolFailure("text_invalid", "GMD label count differs.")
+        base = struct.unpack_from("<I", raw, table + 4)[0]
+        offset = 0
+        for number, name in enumerate(names):
+            index, pointer = struct.unpack_from("<II", raw, table + 8 * number)
+            if index >= count or index in named or pointer != (base + offset) & 0xFFFFFFFF or not name:
+                raise ToolFailure("text_unsupported", "GMD label table has an unknown layout.")
+            named[index] = name
+            offset += len(name) + 1
+    return start, strings, named
+
+
+def gmd_read(raw):
+    start, strings, _labels = gmd_layout(raw)
     return start, strings
 
 
@@ -247,16 +283,24 @@ class Assets:
         if len(query) > 120 or not 0 <= offset <= 100000 or not 1 <= limit <= 100:
             raise ToolFailure("invalid_parameters", "Use a query up to 120 characters and bounded paging.")
         _, raw = self.read(entry_id, "asset_blob")
-        _, strings = gmd_read(raw)
+        _, strings, labels = gmd_layout(raw)
         needle = query.casefold()
         # Offsets page the matching strings; indexes always refer to the original table.
-        rows = [(i, s) for i, s in enumerate(strings) if needle in s.casefold()]
+        rows = [
+            (i, s)
+            for i, s in enumerate(strings)
+            if needle in s.casefold() or needle in labels.get(i, "").casefold()
+        ]
         return {
-            "format": "gmd_unlabelled_v1",
+            "format": "gmd_labelled_v1" if labels else "gmd_unlabelled_v1",
             "total": len(rows),
             "string_count": len(strings),
+            "label_count": len(labels),
             "query": query,
-            "entries": [{"index": i, "text": s} for i, s in rows[offset : offset + limit]],
+            "entries": [
+                {"index": i, "text": s, **({"label": labels[i]} if i in labels else {})}
+                for i, s in rows[offset : offset + limit]
+            ],
             "next_offset": offset + limit if offset + limit < len(rows) else None,
         }
 
@@ -285,7 +329,7 @@ class Assets:
             if old != new
         ]
         return {
-            "format": "gmd_unlabelled_v1",
+            "format": "gmd_labelled_v1" if gmd_layout(before)[2] else "gmd_unlabelled_v1",
             "before_sha256": a["sha256"],
             "after_sha256": b["sha256"],
             "string_count": len(first),
@@ -305,7 +349,7 @@ class Assets:
             {
                 "base_id": entry_id,
                 "base_sha256": data["sha256"],
-                "format": "gmd_unlabelled_v1",
+                "format": "gmd_labelled_v1" if gmd_layout(raw)[2] else "gmd_unlabelled_v1",
                 "edits": edits,
                 "entry": data.get("entry"),
                 "game_path": data.get("game_path"),

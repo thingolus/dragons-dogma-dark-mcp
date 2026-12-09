@@ -32,7 +32,7 @@ is file-side until these run. Candidate archive ids live in
 .venv/Scripts/python.exe scripts/native_stage_trial.py --candidate A --minutes 20
 ```
 
-`check` changes nothing and never starts the game; all fourteen candidates
+`check` changes nothing and never starts the game; all fifteen candidates
 pass it. Everything except A and D2 was rebuilt on 9 December 2026 after
 two corrections found file-side (see the research notes), so ids differ
 from earlier notes; `--candidate` always resolves the current ones. S was
@@ -65,6 +65,11 @@ S, L1 and T need you to travel to that cell, so run them last and only if
 the stage 220 trials went well; S and L1 before T, because they change far
 less. The
 cell was picked as a worked example, not for being near anything.
+
+| G | Place names: "Gran Soren" and "Beyond the Rift" get " (edited)" appended in every language, in both archives that hold the name table | Anywhere the game shows a place name: the save list on the title screen, the banner when you enter Gran Soren or the Rift, the map | The two names show with " (edited)"; write down every place you see it, and every place that still shows the old name | The names shown come from somewhere else, or the table is cached in the save; place names then need more research |
+
+G changes no stage and can be run at any time, also together with a
+Rift candidate (different archives).
 
 R1, R2, R3 and N need only a riftstone. Run R1 after C2, then R2, then
 R3, and N on its own; each changes one archive. C, D and C2 were rebuilt once more on
@@ -100,4 +105,6 @@ result too: note what was on screen and keep the crash report for
 - If R3 works too: old collision can be cut out, so a replaced place does
   not have to keep its old floor and obstacles underneath.
 - If N works: generated navmeshes are usable at least for simple floors.
+- If G works: a place built inside an existing stage can be given its own
+  name by editing that stage's entry.
 - New stage numbers remain a separate, unstarted question (M5b in the plan).

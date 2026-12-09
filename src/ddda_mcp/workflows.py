@@ -404,8 +404,9 @@ def prompt_texts(app) -> dict[str, Callable[..., str]]:
             "6. Package privately with `repack_asset_archive`, `register_mod` and `compose_mod_profile`. "
             'Installing through `mod_profile` operation "apply" is a separate step that needs the '
             "development profile, DDDA closed and the user's explicit approval.\n\n"
-            "Only unlabelled GMD v0x10201 tables are editable. File round trips do not prove in-game font "
-            "coverage or line layout.\n" + EVIDENCE_RULES
+            "GMD v0x10201 tables with or without labels are editable; labels themselves are "
+            "read-only. File round trips do not prove in-game font coverage or line layout.\n"
+            + EVIDENCE_RULES
         )
 
     def recover_interrupted_state() -> str:

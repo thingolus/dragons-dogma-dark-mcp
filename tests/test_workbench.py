@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from ddda_mcp.artifacts import Artifacts
-from ddda_mcp.assets import Assets, arc_table, gmd_edit, gmd_read, relative_name, unpack_entry
+from ddda_mcp.assets import Assets, arc_table, gmd_edit, gmd_layout, gmd_read, relative_name, unpack_entry
 from ddda_mcp.behavior import Behaviors, check_pair, projection
 from ddda_mcp.common import ToolFailure, atomic_json
 from ddda_mcp.mods import Mods, require_profile_clear
@@ -21,6 +21,23 @@ def gmd(strings):
     return (
         struct.pack("<10I", 0x444D47, 0x10201, 1, 0, 0, 0, len(strings), 0, len(payload), 7)
         + b"TextWeb\0"
+        + payload
+    )
+
+
+def labelled_gmd(strings, labels, base=0x803A5D10):
+    """A table whose labels name some of the strings: labels is [(string index, name)]."""
+    payload = ("\0".join(strings) + "\0").encode()
+    names = b"".join(name.encode() + b"\0" for _index, name in labels)
+    table, offset = b"", 0
+    for index, name in labels:
+        table += struct.pack("<II", index, base + offset)
+        offset += len(name) + 1
+    return (
+        struct.pack("<10I", 0x444D47, 0x10201, 1, 0, 0, len(labels), len(strings), len(names), len(payload), 7)
+        + b"TextWeb\0"
+        + table
+        + names
         + payload
     )
 
@@ -91,6 +108,56 @@ def test_text_edits_preserve_ids_and_refuse_unknown_layouts():
     struct.pack_into("<I", labelled, 20, 1)
     with pytest.raises(ToolFailure):
         gmd_read(labelled)
+
+
+def test_labelled_tables_are_read_and_edited_with_their_labels_kept():
+    labels = [(0, "map_list_area0"), (2, "map_list_area2"), (1, "map_list_colon")]
+    raw = labelled_gmd(["First Floor", ":", "Gran Soren"], labels)
+    start, strings, named = gmd_layout(raw)
+    assert strings == ["First Floor", ":", "Gran Soren"]
+    assert named == {0: "map_list_area0", 2: "map_list_area2", 1: "map_list_colon"}
+    edited = gmd_edit(raw, [{"index": 2, "expected": "Gran Soren", "text": "Neuland, the long-named place"}])
+    assert edited[:32] == raw[:32] and edited[36:start] == raw[36:start]  # header, label table and names
+    assert gmd_layout(edited)[1:] == (["First Floor", ":", "Neuland, the long-named place"], named)
+    back = gmd_edit(edited, [{"index": 2, "expected": "Neuland, the long-named place", "text": "Gran Soren"}])
+    assert back == raw
+    fewer = labelled_gmd(["a", "b", "c"], [(2, "only_c")])
+    assert gmd_layout(fewer)[2] == {2: "only_c"}
+
+
+def test_malformed_label_tables_are_refused():
+    labels = [(0, "one"), (1, "two")]
+    raw = labelled_gmd(["a", "b"], labels)
+    table = 48
+
+    def changed(offset, value):
+        blob = bytearray(raw)
+        struct.pack_into("<I", blob, offset, value)
+        return bytes(blob)
+
+    for bad in (
+        changed(table + 8, 0),  # two labels for one string
+        changed(table + 8, 2),  # label for a string that does not exist
+        changed(table + 12, 0x803A5D10 + 5),  # pointer word that is not base + offset
+        changed(20, 3),  # more labels than the sections hold
+        changed(28, 0),  # labels without label bytes
+        raw[:table + 16] + b"on\0\0two\0" + raw[table + 24 :],  # an empty label name
+        raw[:table + 16] + b"on\xff\0two\0" + raw[table + 24 :],  # a label that is not ASCII
+    ):
+        with pytest.raises(ToolFailure):
+            gmd_layout(bad)
+
+
+def test_text_tools_show_and_search_labels(assets):
+    raw = labelled_gmd(["First Floor", ":", "Gran Soren"], [(0, "map_list_area0"), (2, "map_list_area27")])
+    entry = assets.blob(raw)
+    listed = assets.text(entry["artifact_id"])
+    assert listed["format"] == "gmd_labelled_v1" and listed["label_count"] == 2
+    assert listed["entries"][2] == {"index": 2, "text": "Gran Soren", "label": "map_list_area27"}
+    assert "label" not in listed["entries"][1]
+    assert [row["index"] for row in assets.text(entry["artifact_id"], query="area27")["entries"]] == [2]
+    plain = assets.text(assets.blob(gmd(["Apple"]))["artifact_id"])
+    assert plain["format"] == "gmd_unlabelled_v1" and plain["label_count"] == 0
 
 
 def test_archive_edit_roundtrip_does_not_touch_installation(assets):
