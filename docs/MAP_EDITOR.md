@@ -258,9 +258,10 @@ offline check verdicts, what was cut and added, and the ground under each
 start position, with a warning where a start position is left in the
 air. `template_mesh` may be one of the removed meshes: the new ground
 takes its material before it goes. With `reseat_placements`, layout
-placements of the master archive inside the new ground's footprint that
-stood on the old ground (within 100 units of it) are raised or lowered by
-the height change under them; placements in other archives are not. The steps it runs, for doing them one
+placements of the master archive that stood on removed ground (within 100
+units of a removed mesh or a cut collision triangle) are raised or lowered
+onto the new ground; placements on anything kept, and placements in other
+archives, stay where they are. The steps it runs, for doing them one
 by one:
 
 1. Look at the stage model: `inspect_model` lists its meshes,
