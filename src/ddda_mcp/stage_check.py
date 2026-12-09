@@ -348,12 +348,57 @@ def validate(raw, base_raw=None, cell_local=False):
     return result
 
 
+def archive_root_sha256(assets, data):
+    """Content hash of the archive a candidate was first repacked from.
+
+    A candidate may be a repack of a repack (one edit continued from
+    another); each link records its parent, and the chain is followed to
+    the archive that was opened from the game directory.
+    """
+    for _ in range(32):
+        parent = data.get("base_id")
+        if parent is None or "changes" not in data:
+            return data["sha256"]
+        previous, _raw = assets.read(parent, "asset_archive")
+        if previous["sha256"] != data.get("base_sha256") or previous.get("game_path") != data.get("game_path"):
+            raise ToolFailure("asset_conflict", "A candidate's recorded base does not match its parent archive.")
+        data = previous
+    raise ToolFailure("asset_invalid", "Candidate was continued more than 32 times; rebuild it in fewer steps.")
+
+
+def candidate_bases(config, assets, pairs):
+    """Resolve earlier candidates a tool should continue from: [(target, archive id)] -> {target: (id, bytes)}.
+
+    Each must have been built, directly or through earlier candidates, from
+    the archive installed at that path now.
+    """
+    import hashlib
+
+    from .assets import relative_name
+    from .common import contained
+
+    if len(pairs) > 16 or len({target for target, _ in pairs}) != len(pairs):
+        raise ToolFailure("invalid_parameters", "Give at most 16 base archives with distinct targets.")
+    bases = {}
+    for target, asset_id in pairs:
+        name = relative_name(target)
+        data, raw = assets.read(asset_id, "asset_archive")
+        installed = contained(config.game, config.game / name)
+        if not installed.is_file() or data.get("game_path") != name:
+            raise ToolFailure("asset_conflict", f"Base archive {asset_id} was not built for {name}.")
+        if archive_root_sha256(assets, data) != hashlib.sha256(installed.read_bytes()).hexdigest():
+            raise ToolFailure("asset_conflict", f"Base archive {asset_id} was not built from the installed {name}.")
+        bases[name] = (asset_id, raw)
+    return bases
+
+
 def preflight(config, assets, pairs):
     """Validate candidate archives against the installed files they would replace.
 
     pairs is [(target, archive artifact id)]. Each candidate must belong to
-    its target path, be a repack of exactly the installed archive, and
-    produce no new error. Returns (ok, reports). Reads only.
+    its target path, be a repack of exactly the installed archive (directly
+    or through earlier candidates), and produce no new error. Returns
+    (ok, reports). Reads only.
     """
     import hashlib
 
@@ -371,7 +416,11 @@ def preflight(config, assets, pairs):
         problems = []
         if data.get("game_path") != name:
             problems.append(f"candidate was built for {data.get('game_path')}, not {name}")
-        if data.get("base_sha256") != hashlib.sha256(installed).hexdigest():
+        try:
+            root = archive_root_sha256(assets, data)
+        except ToolFailure:
+            root = None
+        if root != hashlib.sha256(installed).hexdigest():
             problems.append("the installed archive is not the one this candidate was built from")
         row = classify(name.removeprefix("nativePC/"))
         result = validate(raw, installed, bool(row and row.get("cell_m") is not None))

@@ -45,6 +45,11 @@ class TerrainBrush(Contract):
     max_y: Coordinate | None = None
 
 
+class BaseArchive(Contract):
+    target: Annotated[str, Field(min_length=1, max_length=240)]
+    archive_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+
 class StartPointEdit(Contract):
     role: Literal["entry", "autosave", "restart"]
     record: Annotated[StrictInt, Field(ge=0, le=999)]
@@ -280,15 +285,20 @@ def register_tools(mcp, app):
     async def sculpt_terrain(
         stage: Annotated[int, Field(ge=0, le=999)],
         brushes: Annotated[list[TerrainBrush], Field(min_length=1, max_length=32)],
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Reshape part of a stage in place with round brushes in world coordinates: x, z, radius and either height (raise or lower by that much) or level (flatten toward that absolute height, keeping 2% of the relief unless strength is given); optional inner_radius plateau and min_y/max_y limits. Existing vertices of the stage's models and collision files move; waypoint nodes and LOT placements follow the ground under them; every mesh, material, collision part and surface group is kept. Finds the affected archives itself and returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Synthetic until a native trial."""
+        """Reshape part of a stage in place with round brushes in world coordinates: x, z, radius and either height (raise or lower by that much) or level (flatten toward that absolute height, keeping 2% of the relief unless strength is given); optional inner_radius plateau and min_y/max_y limits. Existing vertices of the stage's models and collision files move; waypoint nodes and LOT placements follow the ground under them; every mesh, material, collision part and surface group is kept. Finds the affected archives itself and returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. To combine with an earlier candidate of the same archive, pass it in base_archives (target and archive id) and the sculpt continues from it. Synthetic until a native trial."""
 
         def run():
             from .terrain import sculpt_report
 
             app.config.require_development()
             return sculpt_report(
-                app.assets, app.config, stage, [b.model_dump(exclude_none=True) for b in brushes]
+                app.assets,
+                app.config,
+                stage,
+                [b.model_dump(exclude_none=True) for b in brushes],
+                [(b.target, b.archive_id) for b in base_archives or []],
             )
 
         return await app.invoke("sculpt_terrain", run)
@@ -297,14 +307,21 @@ def register_tools(mcp, app):
     async def edit_start_points(
         stage: Annotated[int, Field(ge=0, le=999)],
         edits: Annotated[list[StartPointEdit], Field(min_length=1, max_length=32)],
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Move a stage's start positions: entry points (role entry, stored in the shared game_main.arc) and autosave and restart points (stored in the stage's master archive). Each edit names a record by role and record number as export_stage_scene lists them, gives the position expected there and the new [x, y, z], optionally a facing angle in radians, and may snap the height to the nearest collision surface. Only those fields change. Returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Which record the game uses for a given door, load or rest is not established. Synthetic until a native trial."""
+        """Move a stage's start positions: entry points (role entry, stored in the shared game_main.arc) and autosave and restart points (stored in the stage's master archive). Each edit names a record by role and record number as export_stage_scene lists them, gives the position expected there and the new [x, y, z], optionally a facing angle in radians, and may snap the height to the nearest collision surface. Only those fields change. Returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. To combine with an earlier candidate of the same archive (for example a sculpt), pass it in base_archives and the edit continues from it, reading start positions and collision from it. Which record the game uses for a given door, load or rest is not established. Synthetic until a native trial."""
 
         def run():
             from .start_points import edit_start_points as apply_edits
 
             app.config.require_development()
-            return apply_edits(app.assets, app.config, stage, [e.model_dump() for e in edits])
+            return apply_edits(
+                app.assets,
+                app.config,
+                stage,
+                [e.model_dump() for e in edits],
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
 
         return await app.invoke("edit_start_points", run)
 

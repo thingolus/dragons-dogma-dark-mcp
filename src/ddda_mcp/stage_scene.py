@@ -65,16 +65,20 @@ def stage_archive_rows(config, stage):
     return rows
 
 
-def stage_start_points(config, stage):
+def stage_start_points(config, stage, overrides=None):
     """Start positions of a stage: where the player appears on entering, loading or restarting.
 
     Reads rStartPos entries named stNNN (entry points, in the shared
     game_main.arc), stNNN_autosave and stNNN_HG_restart (in the stage's
     master archive). Returns copied positions and angles with provenance;
     records left at the origin are reported as unused. What selects a
-    record at run time is not established.
+    record at run time is not established. `overrides` maps archive paths
+    (as returned in `archive`) to candidate bytes to read instead of the
+    installed file.
     """
     from .game_parameters import parse
+
+    overrides = overrides or {}
 
     tag = f"st{stage:03d}"
     roles = {tag: "entry", f"{tag}_autosave": "autosave", f"{tag}_hg_restart": "restart"}
@@ -85,8 +89,8 @@ def stage_start_points(config, stage):
         paths.append(contained(root, shared))
     points = []
     for path in paths:
-        raw = path.read_bytes()
         relative = path.relative_to(config.game).as_posix()
+        raw = overrides[relative] if relative in overrides else path.read_bytes()
         for entry, name, kind, offset, packed, size in iter_arc(raw):
             role = roles.get(name.rsplit(chr(92), 1)[-1].rsplit("/", 1)[-1].lower())
             if kind != START_TYPE or role is None or size > MAX_ENTRY:
@@ -342,13 +346,16 @@ def stage_collision(config, stage, max_triangles=200000):
     }
 
 
-def ground_heights(config, stage, x, z, cache=None):
+def ground_heights(config, stage, x, z, cache=None, overrides=None):
     """Collision surface heights over one world point, lowest first.
 
     Reads the stage's own collision files: the master archive of a stage
     without cells (world coordinates) or the cell archives around the point
     in the open world (cell-local, translated with the grid calibration).
-    `cache` may be a dict kept between calls to avoid re-reading archives.
+    `cache` may be a dict kept between calls to avoid re-reading archives
+    (use one cache per set of overrides). `overrides` maps archive paths
+    relative to the game directory to candidate bytes to read instead of the
+    installed file.
     """
     from .sbc import collision_triangles, collision_vertices, parse_sbc
     from .terrain import CELL_NAME, STAGE_GEOMETRY, surface_query
@@ -372,7 +379,8 @@ def ground_heights(config, stage, x, z, cache=None):
         surfaces = cache.get(("surfaces", path))
         if surfaces is None:
             surfaces = []
-            raw = path.read_bytes()
+            relative = path.relative_to(config.game).as_posix()
+            raw = overrides[relative] if overrides and relative in overrides else path.read_bytes()
             for _entry, name, kind, offset, packed, size in iter_arc(raw):
                 if kind != 0x51FC779F or size > MAX_ENTRY or STAGE_GEOMETRY.match(name) is None:
                     continue

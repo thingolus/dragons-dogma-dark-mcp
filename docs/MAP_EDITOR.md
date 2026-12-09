@@ -220,6 +220,24 @@ archive; autosave and restart points are in the stage's own master archive.
 Which record the game uses for a given door, load or rest is not known
 yet, and the party offsets of a record are left as they are.
 
+## Combining edits to the same archive
+
+Each tool returns a new private archive, and only one archive can replace
+a given game file. To put two edits into the same file, continue from the
+first result:
+
+- The entry-level tools (`edit_stage_layout`, `edit_game_parameters`,
+  `repack_asset_archive` and so on) take an archive or entry id, so give
+  them the id of the earlier candidate instead of the game's archive.
+- `sculpt_terrain` and `edit_start_points` find their archives themselves.
+  Pass the earlier candidates as `base_archives`, a list of
+  `{"target": "nativePC/...", "archive_id": "..."}`; they then read
+  collision and start positions from those candidates and build on them.
+  The result names the archive it continued from.
+
+A candidate must descend from the file that is installed now; the offline
+check follows the chain back to it and refuses anything else.
+
 ## Checking a candidate offline
 
 `validate_stage_archive(archive_id)` runs every MOD, SBC, NAV, LOT, GPL, WAY

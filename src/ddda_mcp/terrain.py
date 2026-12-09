@@ -495,7 +495,7 @@ def sculpt_archive(assets, archive_id, delta, master=True, anchored=None, only=N
     }
 
 
-def sculpt_stage(assets, config, stage, brushes, max_archives=600):
+def sculpt_stage(assets, config, stage, brushes, max_archives=600, bases=None):
     """Sculpt a stage: find its archives near the brushes and apply sculpt_archive to each.
 
     Open-world cell archives are considered when their cell lies within one
@@ -507,17 +507,22 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
     live in the shared game_main.arc; a changed copy of it is produced only
     when one of them is under a brush. Nothing is deployed: the result lists
     private repacked archives with the game paths they would replace.
+    `bases` ({target: (archive id, bytes)}, from candidate_bases) makes the
+    sculpt continue from earlier candidates of those archives instead of
+    the installed files.
     """
     from .stage_scene import ground_heights, stage_archive_rows
 
     delta = brush_delta(brushes)
     ground = {}
+    bases = bases or {}
+    overrides = {target: raw for target, (_id, raw) in bases.items()}
 
     def anchored(x, y, z):
         """Change of the ground under a waypoint or placement: the collision height nearest to it."""
         if not delta.reaches(x, z):
             return 0.0
-        heights = ground_heights(config, stage, x, z, ground)["heights"]
+        heights = ground_heights(config, stage, x, z, ground, overrides)["heights"]
         return delta(x, min(heights, key=lambda h: abs(h - y)) if heights else y, z)
 
     lo_x = min(float(b["x"]) - float(b["radius"]) for b in brushes) - CELL_SIZE
@@ -545,7 +550,7 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
         selected.append((config.game / SHARED_ARCHIVE, {"layer": "shared"}))
     for path, row in selected:
         relative = path.relative_to(config.game).as_posix()
-        opened = assets.open(relative)
+        opened = {"artifact_id": bases[relative][0]} if relative in bases else assets.open(relative)
         if row["layer"] == "shared":
             result = sculpt_archive(
                 assets,
@@ -574,6 +579,7 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
                 "target": relative,
                 "layer": row["layer"],
                 "repacked_archive_id": result["repacked_archive_id"],
+                "continued_from": bases[relative][0] if relative in bases else None,
                 "changed": result["changed"],
             }
         )
@@ -597,12 +603,15 @@ SCULPT_LIMITS = (
 )
 
 
-def sculpt_report(assets, config, stage, brushes):
-    """sculpt_stage plus an offline check of every produced archive against the game's copy."""
-    from .stage_check import validate
+def sculpt_report(assets, config, stage, brushes, base_archives=()):
+    """sculpt_stage plus an offline check of every produced archive against the game's copy.
+
+    base_archives is [(target, archive id)] of earlier candidates to continue from.
+    """
+    from .stage_check import candidate_bases, validate
     from .stages import classify
 
-    result = sculpt_stage(assets, config, stage, brushes)
+    result = sculpt_stage(assets, config, stage, brushes, bases=candidate_bases(config, assets, list(base_archives)))
     moved_vertices = 0
     for archive in result["archives"]:
         base = (config.game / archive["target"]).read_bytes()

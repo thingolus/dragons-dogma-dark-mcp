@@ -32,22 +32,26 @@ def _f32(value):
     return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
-def edit_start_points(assets, config, stage, edits):
+def edit_start_points(assets, config, stage, edits, base_archives=()):
     """Move start positions of a stage. Returns private repacked archives; nothing is deployed.
 
     Each edit names a record by role and record number and must give the
     position it expects to find there. With snap_to_ground the new height is
     replaced by the collision height nearest to it at that x, z.
+    base_archives is [(target, archive id)] of earlier candidates to
+    continue from: start positions and collision are then read from them.
     """
     from .assets import arc_table, unpack_entry
     from .game_parameters import patch
-    from .stage_check import validate
+    from .stage_check import candidate_bases, validate
     from .stage_scene import ground_heights, stage_start_points
 
     if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
         invalid("Give 1-32 start position edits.")
+    bases = candidate_bases(config, assets, list(base_archives))
+    overrides = {target: raw for target, (_id, raw) in bases.items()}
     known = {}
-    for point in stage_start_points(config, stage):
+    for point in stage_start_points(config, stage, overrides):
         known.setdefault((point["role"], point["record"]), []).append(point)
     ground, plans, results, warnings, seen = {}, {}, [], [], set()
     for edit in edits:
@@ -73,7 +77,7 @@ def edit_start_points(assets, config, stage, edits):
         if not all(math.isfinite(c) and abs(c) <= 1e7 for c in (x, y, z)):
             invalid("Position is out of bounds.")
         try:
-            heights = ground_heights(config, stage, x, z, ground)["heights"]
+            heights = ground_heights(config, stage, x, z, ground, overrides)["heights"]
         except ToolFailure:
             heights = []
         if edit.get("snap_to_ground"):
@@ -119,8 +123,11 @@ def edit_start_points(assets, config, stage, edits):
         )
     archives = []
     for target in sorted({key[0] for key in plans}):
-        opened = assets.open(target)
-        base = (config.game / target).read_bytes()
+        installed = (config.game / target).read_bytes()
+        if target in bases:
+            opened, base = {"artifact_id": bases[target][0]}, bases[target][1]
+        else:
+            opened, base = assets.open(target), installed
         rows = {row["index"]: row for row in arc_table(base)}
         replacements, changed = [], []
         for (archive, entry, name), changes in sorted(plans.items()):
@@ -138,11 +145,12 @@ def edit_start_points(assets, config, stage, edits):
             changed.append({"entry": entry, "name": name, "fields_changed": len(applied)})
         repacked = assets.repack(opened["artifact_id"], replacements)
         _, raw = assets.read(repacked["artifact_id"], "asset_archive")
-        check = validate(raw, base)
+        check = validate(raw, installed)
         archives.append(
             {
                 "target": target,
                 "repacked_archive_id": repacked["artifact_id"],
+                "continued_from": bases[target][0] if target in bases else None,
                 "changed": changed,
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
