@@ -122,6 +122,28 @@ type codes, and the difference between the face and triangle counts.
 Writing collision (the walkable-geometry gate) additionally needs a 4-way
 BVH builder and a native trial; nothing here is native evidence.
 
+## NAV interior navmesh (M7 read path, partly decoded)
+
+Derived from data files only. Reader: `src/ddda_mcp/nav.py`. All 53 shipped
+navmeshes (156,245 polygon nodes) parse; neighbor links are symmetric apart
+from a single link game-wide.
+
+- Header: `NAV\0`, u32 version 33, u32 0, u32 total, u32 name length, name
+  (`new Navigation`) + NUL, u32 vertex count, u32 node count, u32 0, u8 1.
+  The total satisfies `total = 4*nodes + 6*links` exactly on every file.
+- Vertices: 15 bytes — f32 x,y,z + three zero bytes (byte-packed stream,
+  not 4-aligned).
+- Nodes, variable length: u32 sequential id, u32 kind (observed 1), 12
+  attribute bytes (nonzero on ~7% of nodes), u8, f32 weight (observed 1.0),
+  u32, u8, u32 corner count (always 3 in shipped data), u32 vertex indices,
+  u32 link count, then 24-byte links {u32 target node, u32, u32 edge, f32
+  cost, u32, u32}.
+- After the nodes comes a named (`root`) spatial tree with bounds and index
+  lists. It is 1-18 times the size of the node data and is **not decoded**;
+  generating navmeshes needs it, so M7's write path stays open.
+
+Outdoor `.way` waypoint graphs (st100) are untouched so far.
+
 ## Stage registration (M5b) — status
 
 The executable keeps archive paths in a data table of `{path, id}` records

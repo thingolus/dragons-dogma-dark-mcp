@@ -110,6 +110,18 @@ def register_tools(mcp, app):
 
         return await app.invoke("inspect_collision", run)
 
+    @mcp.tool(annotations=Read)
+    async def inspect_navigation(entry_id: str) -> Result:
+        """Summarize a NAV v33 interior navmesh: vertices, polygon nodes, neighbor links and the undecoded tail size."""
+
+        def run():
+            from .nav import navigation_summary
+
+            _, raw = app.assets.read(entry_id, "asset_blob")
+            return navigation_summary(raw)
+
+        return await app.invoke("inspect_navigation", run)
+
     @mcp.tool(annotations=Write)
     async def export_model(
         entry_id: str,

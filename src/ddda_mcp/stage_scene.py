@@ -274,6 +274,42 @@ def stage_collision(config, stage, max_triangles=200000):
     }
 
 
+def stage_navigation(config, stage):
+    """Top-down navmesh polygons (x,z triples per node) and link count for an interior stage."""
+    from .nav import nav_vertices, parse_nav
+
+    coords, nodes, links, resources = [], 0, 0, 0
+    for path, row in stage_archive_rows(config, stage):
+        if row["layer"] != "nav":
+            continue
+        raw = path.read_bytes()
+        for _entry, _name, kind, offset, packed, size in iter_arc(raw):
+            if kind != 0x4EF19843 or size > MAX_ENTRY:
+                continue
+            payload = zlib.decompress(raw[offset : offset + packed])
+            model = parse_nav(payload)
+            vertices = nav_vertices(payload, model)
+            resources += 1
+            for node in model["nodes"]:
+                if len(node["vertices"]) != 3:
+                    continue
+                for index in node["vertices"]:
+                    p = vertices[index]
+                    coords.append(round(p[0], 1))
+                    coords.append(round(p[2], 1))
+                nodes += 1
+                links += len(node["links"])
+    return {
+        "stage": stage,
+        "xz": coords,
+        "nodes": nodes,
+        "links": links,
+        "resources": resources,
+        "limitations": "Decoded navmesh polygons from serialized resources; the spatial tree and "
+        "engine pathfinding behavior are not interpreted. st100 uses waypoint graphs instead.",
+    }
+
+
 def minimap_tile(config, stage, m, n):
     """Decode one split_way minimap TEX to (width, height, rgba)."""
     from .textures import decode
