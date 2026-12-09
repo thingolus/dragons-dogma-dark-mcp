@@ -1,0 +1,68 @@
+"""Typed stage graph tools (map editor milestone M1). Copyright (c) 2026 Thingolus. MIT."""
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from .stages import format_registry
+
+
+def register_tools(mcp, app):
+    from .server import Read, Result, Write
+
+    @mcp.tool(annotations=Write)
+    async def build_stage_graph() -> Result:
+        """Index stage/dl1/map/quest ARC headers into a private stage graph; returns a cancellable job."""
+
+        async def submit():
+            app.config.require_development()
+            return app.jobs.submit("build_stage_graph", app.stage_graphs.build)
+
+        return await app.invoke("build_stage_graph", submit)
+
+    @mcp.tool(annotations=Read)
+    async def stage_graph(graph_id: str) -> Result:
+        """Summarize a stage graph: domains, per-stage archive/nav/om/cell counts; structure only."""
+        return await app.invoke("stage_graph", app.stage_graphs.summary, graph_id)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_stage(
+        graph_id: str,
+        stage: Annotated[int, Field(ge=0, le=999)],
+        type_limit: Annotated[int, Field(ge=1, le=100)] = 30,
+    ) -> Result:
+        """Describe one stage's archive layers, grid extents and entry-type histogram with registry names."""
+        return await app.invoke("inspect_stage", app.stage_graphs.inspect, graph_id, stage, type_limit)
+
+    @mcp.tool(annotations=Read)
+    async def list_stage_cells(
+        graph_id: str,
+        stage: Annotated[int, Field(ge=0, le=999)],
+        layer: Literal[
+            "split", "lot", "split_sub", "split_way", "splitfmfore", "area", "fm", "map_tile"
+        ] = "split",
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> Result:
+        """List one stage's grid-cell archives for a layer, ordered by cell coordinates."""
+        return await app.invoke(
+            "list_stage_cells", app.stage_graphs.cells, graph_id, stage, layer, offset, limit
+        )
+
+    @mcp.tool(annotations=Read)
+    async def list_stage_archives(
+        graph_id: str,
+        stage: Annotated[int, Field(ge=0, le=999)],
+        layer: Annotated[str | None, Field(max_length=16)] = None,
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> Result:
+        """List a stage's classified archives (optionally one layer) with paths and header hashes."""
+        return await app.invoke(
+            "list_stage_archives", app.stage_graphs.archives, graph_id, stage, layer, offset, limit
+        )
+
+    @mcp.tool(annotations=Read)
+    async def stage_format_registry(query: Annotated[str, Field(max_length=40)] = "") -> Result:
+        """List stage-relevant resource formats with type hashes, provenance and write-path status."""
+        return await app.invoke("stage_format_registry", format_registry, query)

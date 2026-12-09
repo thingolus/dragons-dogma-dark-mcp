@@ -137,6 +137,9 @@ class Application:
         self.game_parameters = GameParameters(self.assets)
         self.asset_atlas = AssetAtlas(self.assets)
         self.textures = Textures(self.assets)
+        from .stages import StageGraphs
+
+        self.stage_graphs = StageGraphs(self.assets)
         from .crashes import Crashes
 
         self.crashes = Crashes(self)
@@ -947,6 +950,9 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
     from .mod_isolation import register_tools as register_isolation
 
     register_isolation(mcp, app)
+    from .stage_tools import register_tools as register_stages
+
+    register_stages(mcp, app)
     from .workflows import register_tools as register_workflows
 
     register_workflows(mcp, app)

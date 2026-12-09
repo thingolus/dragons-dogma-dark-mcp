@@ -195,6 +195,18 @@ WORKFLOWS: tuple[Workflow, ...] = (
         "Saves",
         ("backup_saves", "restore_saves", "save_restore_status", "recover_save_restore"),
     ),
+    Workflow(
+        "stage_graph",
+        "Stage graph",
+        (
+            "build_stage_graph",
+            "stage_graph",
+            "inspect_stage",
+            "list_stage_cells",
+            "list_stage_archives",
+            "stage_format_registry",
+        ),
+    ),
 )
 
 EVIDENCE_RULES = (
