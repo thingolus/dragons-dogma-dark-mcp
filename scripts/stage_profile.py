@@ -1,10 +1,14 @@
-"""Apply or restore a one-archive journaled test profile (map editor trials).
+"""Check, apply or restore a journaled test profile of stage archives (map editor trials).
 
-  apply   --target nativePC/... --asset <artifact id>   back up saves, apply profile
-  restore                                               restore profile, then the save backup
-  status                                                show profile/save state
+  check   --target nativePC/... --asset <artifact id> [...]   validate only; changes nothing
+  apply   --target nativePC/... --asset <artifact id> [...]   validate, back up saves, apply
+  restore                                                     restore profile, then the save backup
+  status                                                      show profile/save state
 
-State is kept in private/native-trial/profile-state.json. The game must be closed.
+--target/--asset may be repeated in pairs for edits that span several archives
+(an open-world terrain cell and its waypoint tiles). apply refuses candidates
+that fail the offline check unless --force is given. State is kept in
+private/native-trial/profile-state.json. The game must be closed.
 """
 
 import argparse
@@ -18,6 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ddda_mcp.common import digest  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.server import Application  # noqa: E402
+from ddda_mcp.stage_check import preflight  # noqa: E402
 
 STATE = ROOT / "private" / "native-trial" / "profile-state.json"
 
@@ -26,12 +31,20 @@ def saves(app):
     return {str(p): digest(p) for root in app.saves.roots() for p in sorted(root.glob("*.sav"))}
 
 
+def pairs_from(args, parser):
+    targets, assets = args.target or [], args.asset or []
+    if not targets or len(targets) != len(assets):
+        parser.error("give --target and --asset in matching pairs")
+    return list(zip(targets, assets, strict=True))
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["apply", "restore", "status"])
-    parser.add_argument("--target")
-    parser.add_argument("--asset")
+    parser.add_argument("command", choices=["check", "apply", "restore", "status"])
+    parser.add_argument("--target", action="append")
+    parser.add_argument("--asset", action="append")
     parser.add_argument("--label", default="Map editor stage trial")
+    parser.add_argument("--force", action="store_true", help="apply even if the offline check reports problems")
     args = parser.parse_args()
     config = Config.load(ROOT)
     config.require_development()
@@ -40,16 +53,24 @@ def main():
     if args.command == "status":
         print(json.dumps({"profile": app.mods.status(), "saves": app.saves.status(), "save_files": saves(app)}, indent=1))
         return
-    if args.command == "apply":
+    if args.command in ("check", "apply"):
+        pairs = pairs_from(args, parser)
+        ok, reports = preflight(config, app.assets, pairs)
+        if args.command == "check":
+            print(json.dumps({"ok": ok, "archives": reports}, indent=1))
+            raise SystemExit(0 if ok else 1)
+        if not ok and not args.force:
+            print(json.dumps({"ok": ok, "archives": reports}, indent=1))
+            raise SystemExit("offline check failed; nothing was applied (use --force to apply anyway)")
         before = saves(app)
         backup = app.saves.backup()
-        mod = app.mods.register(args.label, [{"target": args.target, "asset_id": args.asset}])
+        mod = app.mods.register(args.label, [{"target": target, "asset_id": asset} for target, asset in pairs])
         profile = app.mods.compose(args.label, [mod["artifact_id"]])
         if profile["conflicts"]:
             raise SystemExit(f"profile conflicts: {profile['conflicts']}")
         applied = app.mods.apply(profile["artifact_id"], owner_id="stage_profile")
         STATE.write_text(json.dumps({"backup_id": backup["backup_id"], "save_before": before, "applied": applied}), encoding="utf-8")
-        print(json.dumps({"applied": applied, "save_backup": backup["backup_id"]}))
+        print(json.dumps({"applied": applied, "save_backup": backup["backup_id"], "check_ok": ok}))
         return
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     result = {"profile_restore": app.mods.restore()}

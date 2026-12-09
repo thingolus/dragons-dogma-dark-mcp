@@ -150,12 +150,18 @@ result still says nothing about whether the engine accepts the file.
 .venv/Scripts/python.exe scripts/native_stage_trial.py --target nativePC/rom/stage/stage200/stage220.arc --asset <repacked archive id>
 ```
 
-The script backs up saves, applies the archive through a journaled profile,
-launches the owned offline game and writes copied world state to
+The script first runs the offline check against the installed archive and
+stops there if the candidate was built from a different file, belongs to
+another path or shows new errors (`--force` overrides). It then backs up
+saves, applies the archive through a journaled profile, launches the owned
+offline game and writes copied world state to
 `private/native-trial/status.json`. Creating `private/native-trial/stop` ends
 the trial; it then always closes the game, restores the original archive and
-restores the save backup. `scripts/stage_profile.py apply|restore|status` does
-the apply and restore steps on their own. Menu navigation and looking at the
+restores the save backup. Repeat `--target`/`--asset` in pairs for an edit
+that spans several archives, such as a terrain cell plus its waypoint tiles.
+`scripts/stage_profile.py check|apply|restore|status` does the check, apply
+and restore steps on their own; `check` changes nothing and never starts the
+game. Menu navigation and looking at the
 result need a person (or an approved game window) — the scripts do not press
 buttons.
 

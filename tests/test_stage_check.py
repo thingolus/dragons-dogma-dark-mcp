@@ -90,3 +90,40 @@ def test_added_and_removed_entries_and_cross_bounds():
     assert validate(base, moved)["diff"]["totals"]["removed"] == 1
     cell = scan_archive(moved, cell_local=True)
     assert all(f["code"] != "placements_outside_collision" for f in cell["findings"])
+
+
+def test_preflight_accepts_a_repack_and_refuses_mismatches(development):
+    from test_stage_edit import LOT_ARCHIVE
+    from test_stage_scene import synthetic_stage
+
+    from ddda_mcp.artifacts import Artifacts
+    from ddda_mcp.assets import Assets
+    from ddda_mcp.game_parameters import GameParameters
+    from ddda_mcp.stage_check import preflight
+    from ddda_mcp.stage_edit import build_move_candidate
+    from ddda_mcp.stage_scene import build_scene
+
+    synthetic_stage(development)
+    assets = Assets(development, Artifacts(development))
+    light = next(p for p in build_scene(development, 100)["placements"] if p["archive"] == LOT_ARCHIVE and p["group"] == "light")
+    move = {"archive": LOT_ARCHIVE, "entry": light["entry"], "record": light["record"], "expected": light["position"], "position": [125.0, 0.0, -40.5]}
+    candidate = build_move_candidate(assets, GameParameters(assets), [move])["archives"][0]["repacked_archive_id"]
+    ok, reports = preflight(development, assets, [(LOT_ARCHIVE, candidate)])
+    assert ok and reports[0]["problems"] == [] and len(reports[0]["changed_entries"]) == 1
+    # the installed archive changes after the candidate was built
+    path = development.game / LOT_ARCHIVE
+    path.write_bytes(path.read_bytes() + b"\0" * 16)
+    ok, reports = preflight(development, assets, [(LOT_ARCHIVE, candidate)])
+    assert not ok and "not the one this candidate was built from" in reports[0]["problems"][0]
+    other = LOT_ARCHIVE.replace("47m35n", "47m36n")
+    (development.game / other).write_bytes(path.read_bytes())
+    ok, reports = preflight(development, assets, [(other, candidate)])
+    assert not ok and reports[0]["problems"][0].startswith("candidate was built for")
+    import pytest
+
+    from ddda_mcp.common import ToolFailure
+
+    with pytest.raises(ToolFailure):
+        preflight(development, assets, [])
+    with pytest.raises(ToolFailure):
+        preflight(development, assets, [(LOT_ARCHIVE, candidate), (LOT_ARCHIVE, candidate)])

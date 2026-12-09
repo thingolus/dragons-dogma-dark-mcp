@@ -1,14 +1,17 @@
 """Owned native trial for a private stage-archive candidate (map editor M5a).
 
-Applies one repacked archive through a journaled mod profile, launches the
-owned offline game, publishes copied world state to a status file while an
-operator drives the menus, then always stops the game, restores the profile
-and restores the save backup. Uses only the project's guarded machinery.
+Checks the candidate archives offline (stage_check.preflight) and refuses to
+go on if that fails, then applies them through a journaled mod profile,
+launches the owned offline game, publishes copied world state to a status
+file while an operator drives the menus, and always stops the game,
+restores the profile and restores the save backup. Uses only the project's
+guarded machinery.
 
 Usage:
   .venv/Scripts/python.exe scripts/native_stage_trial.py \
       --target nativePC/rom/stage/stage200/stage220.arc --asset <artifact id> \
-      [--minutes 20]
+      [--target ... --asset ...] [--minutes 20] [--force]
+--target/--asset repeat in pairs for edits that span several archives.
 Create private/native-trial/stop to end the trial early.
 """
 
@@ -26,6 +29,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ddda_mcp.common import digest  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.server import Application  # noqa: E402
+from ddda_mcp.stage_check import preflight  # noqa: E402
 
 FOLDER = ROOT / "private" / "native-trial"
 
@@ -42,13 +46,21 @@ def publish(state):
     (FOLDER / "status.json").write_text(json.dumps(state, indent=1, default=str), encoding="utf-8")
 
 
-async def main(target, asset, minutes, label):
+async def main(pairs, minutes, label, force=False):
     FOLDER.mkdir(parents=True, exist_ok=True)
     (FOLDER / "stop").unlink(missing_ok=True)
     config = Config.load(ROOT)
     config.require_development()
     app = Application(config)
-    report = {"target": target, "asset": asset, "phase": "preflight"}
+    report = {"archives": [{"target": target, "asset": asset} for target, asset in pairs], "phase": "preflight"}
+    ok, checks = preflight(config, app.assets, pairs)
+    report["offline_check"] = {"ok": ok, "archives": checks}
+    log(f"offline check ok={ok}: " + "; ".join(f"{c['target']}: {c['verdict']} {c['problems']}" for c in checks))
+    if not ok and not force:
+        report["phase"] = "refused"
+        publish(report)
+        log("offline check failed; nothing was applied or launched (use --force to run anyway)")
+        return
     save_roots = app.saves.roots()
     save_before = {str(p): digest(p) for root in save_roots for p in sorted(root.glob("*.sav"))}
     report["save_before"] = save_before
@@ -59,7 +71,7 @@ async def main(target, asset, minutes, label):
     log(f"journaled save backup: {backup_id}")
     applied = False
     try:
-        mod = app.mods.register(label, [{"target": target, "asset_id": asset}])
+        mod = app.mods.register(label, [{"target": target, "asset_id": asset} for target, asset in pairs])
         profile = app.mods.compose(label, [mod["artifact_id"]])
         if profile["conflicts"]:
             raise RuntimeError(f"profile conflicts: {profile['conflicts']}")
@@ -130,9 +142,12 @@ async def main(target, asset, minutes, label):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", required=True)
-    parser.add_argument("--asset", required=True)
+    parser.add_argument("--target", action="append", required=True)
+    parser.add_argument("--asset", action="append", required=True)
+    parser.add_argument("--force", action="store_true", help="run even if the offline check reports problems")
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--label", default="Map editor native stage trial")
     args = parser.parse_args()
-    asyncio.run(main(args.target, args.asset, args.minutes, args.label))
+    if len(args.target) != len(args.asset):
+        parser.error("give --target and --asset in matching pairs")
+    asyncio.run(main(list(zip(args.target, args.asset, strict=True)), args.minutes, args.label, args.force))

@@ -318,6 +318,49 @@ def validate(raw, base_raw=None, cell_local=False):
     return result
 
 
+def preflight(config, assets, pairs):
+    """Validate candidate archives against the installed files they would replace.
+
+    pairs is [(target, archive artifact id)]. Each candidate must belong to
+    its target path, be a repack of exactly the installed archive, and
+    produce no new error. Returns (ok, reports). Reads only.
+    """
+    import hashlib
+
+    from .assets import relative_name
+    from .common import contained
+    from .stages import classify
+
+    if not 1 <= len(pairs) <= 16 or len({target for target, _ in pairs}) != len(pairs):
+        raise ToolFailure("invalid_parameters", "Give 1-16 distinct target archives.")
+    reports, ok = [], True
+    for target, asset_id in pairs:
+        name = relative_name(target)
+        data, raw = assets.read(asset_id, "asset_archive")
+        installed = contained(config.game, config.game / name).read_bytes()
+        problems = []
+        if data.get("game_path") != name:
+            problems.append(f"candidate was built for {data.get('game_path')}, not {name}")
+        if data.get("base_sha256") != hashlib.sha256(installed).hexdigest():
+            problems.append("the installed archive is not the one this candidate was built from")
+        row = classify(name.removeprefix("nativePC/"))
+        result = validate(raw, installed, bool(row and row.get("cell_m") is not None))
+        if result["verdict"] == "errors":
+            problems.append("validation found new errors")
+        ok = ok and not problems
+        reports.append(
+            {
+                "target": name,
+                "asset": asset_id,
+                "problems": problems,
+                "verdict": result["verdict"],
+                "new_findings": [f for f in result["findings"] if not f.get("pre_existing")][:20],
+                "changed_entries": [e["name"] for e in result["diff"]["content_changed"]["entries"]],
+            }
+        )
+    return ok, reports
+
+
 def _content_changes(base_raw, raw):
     import hashlib
 
