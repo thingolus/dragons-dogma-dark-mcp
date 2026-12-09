@@ -45,6 +45,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Repeated regression trials | `create_regression_campaign`, `advance_regression_campaign`, `regression_campaign_status` |
 | Saves | `backup_saves`, `restore_saves`, `save_restore_status`, `recover_save_restore` |
 | Stage graph | `build_stage_graph`, `stage_graph`, `inspect_stage`, `list_stage_cells`, `list_stage_archives`, `stage_format_registry` |
+| Stage layout editing | `inspect_stage_layout`, `edit_stage_layout` |
 
 The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `edit_game_parameter`, `edit_game_text`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
 

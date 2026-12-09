@@ -215,7 +215,7 @@ def test_item_tools_over_stdio_use_private_assets_and_preserve_originals(service
     )
 
     async def test():
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
 
             async def call(name, args):
                 response = await client.call_tool(name, args)

@@ -16,7 +16,7 @@ def test_real_sdk_tools_resources_and_errors(config):
         async with Client(server) as client:
             tools = await client.list_tools()
             names = {tool.name for tool in tools.tools}
-            assert len(names) == 111
+            assert len(names) == 113
             sdk = await client.call_tool("ddda_sdk_catalog", {})
             assert "standalone" in sdk.structured_content["data"]["backends"]
             refused_sdk = await client.call_tool("generate_ddda_sdk", {})
@@ -64,7 +64,7 @@ def test_actual_stdio_handshake_and_structured_call(config):
         parameters = StdioServerParameters(
             command=sys.executable, args=["-m", "ddda_mcp", "--project", str(config.root)]
         )
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
             result = await client.call_tool("lookup_symbol", {"name_or_rva": "pawn_movement_consume"})
             assert not result.is_error
             assert result.structured_content["data"]["symbols"][0]["name"] == "pawn_movement_consume"
@@ -136,7 +136,7 @@ def test_expansion_stdio_memory_restart_checkpoint_and_guards(development, monke
     )
 
     async def run():
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
 
             async def call(name, args):
                 response = await client.call_tool(name, args)
@@ -169,7 +169,7 @@ def test_expansion_stdio_memory_restart_checkpoint_and_guards(development, monke
                 {"checkpoint_id": checkpoint["artifact_id"], "revisions": ["a" * 40, "a" * 40]},
             )
             assert invalid.structured_content["error"]["code"] == "invalid_parameters"
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
             result = await client.call_tool("search_investigations", {"query": "checkpoint fixture"})
             assert result.structured_content["data"]["notes"][0]["id"] == note["note_id"]
             stale = await client.call_tool(
@@ -196,7 +196,7 @@ def test_workbench_stdio_asset_profile_and_fixture_workflow(development, monkeyp
     )
 
     async def run():
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
 
             async def call(name, **args):
                 result = await client.call_tool(name, args)

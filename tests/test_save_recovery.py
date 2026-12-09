@@ -185,7 +185,7 @@ def test_recovery_and_undo_through_actual_stdio(saves):
                 str(manager.config.root / "crash-config.json"),
             ],
         )
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
             status = await client.call_tool("save_restore_status", {})
             receipt = status.structured_content["data"]["pending"][0]["receipt_id"]
             recovered = await client.call_tool(

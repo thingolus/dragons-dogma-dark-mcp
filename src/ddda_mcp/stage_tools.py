@@ -1,10 +1,20 @@
-"""Typed stage graph tools (map editor milestone M1). Copyright (c) 2026 Thingolus. MIT."""
+"""Typed stage graph and layout tools (map editor milestones M1-M2).
+
+Copyright (c) 2026 Thingolus. MIT.
+"""
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StrictInt
 
+from .gameplay_data import Contract
 from .stages import format_registry
+
+
+class LayoutOperation(Contract):
+    op: Literal["clone_record", "remove_record"]
+    record: Annotated[StrictInt, Field(ge=0, le=9999)]
+    new_index: Annotated[StrictInt | None, Field(ge=0, le=2147483647)] = None
 
 
 def register_tools(mcp, app):
@@ -66,3 +76,25 @@ def register_tools(mcp, app):
     async def stage_format_registry(query: Annotated[str, Field(max_length=40)] = "") -> Result:
         """List stage-relevant resource formats with type hashes, provenance and write-path status."""
         return await app.invoke("stage_format_registry", format_registry, query)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_stage_layout(
+        entry_id: str,
+        offset: Annotated[int, Field(ge=0, le=10000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> Result:
+        """Summarize a LOT layout's placements: record, identity, type group, name, position."""
+        return await app.invoke("inspect_stage_layout", app.stage_layouts.inspect, entry_id, offset, limit)
+
+    @mcp.tool(annotations=Write)
+    async def edit_stage_layout(
+        entry_id: str,
+        operations: Annotated[list[LayoutOperation], Field(min_length=1, max_length=20)],
+    ) -> Result:
+        """Clone or remove reviewed LOT records without renumbering identities; field edits stay with edit_game_parameters."""
+        return await app.invoke(
+            "edit_stage_layout",
+            app.stage_layouts.edit,
+            entry_id,
+            [op.model_dump(exclude_none=True) for op in operations],
+        )

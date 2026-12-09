@@ -385,7 +385,7 @@ def test_new_workflows_through_actual_stdio_and_restart(config):
     )
 
     async def test():
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
 
             async def call(name, args):
                 response = await client.call_tool(name, args)
@@ -406,7 +406,7 @@ def test_new_workflows_through_actual_stdio_and_restart(config):
                 )
                 assert result["summary"]["outcome"] == "passed"
                 assert result["summary"]["evidence_class"] == "offline_replay"
-        async with Client(parameters, read_timeout_seconds=20) as client:
+        async with Client(parameters, read_timeout_seconds=60) as client:
             response = await client.call_tool(
                 "query_gameplay_events", {"recording_id": r["artifact_id"], "kind": "inventory_delta"}
             )

@@ -137,9 +137,11 @@ class Application:
         self.game_parameters = GameParameters(self.assets)
         self.asset_atlas = AssetAtlas(self.assets)
         self.textures = Textures(self.assets)
+        from .stage_layout import StageLayouts
         from .stages import StageGraphs
 
         self.stage_graphs = StageGraphs(self.assets)
+        self.stage_layouts = StageLayouts(self.assets)
         from .crashes import Crashes
 
         self.crashes = Crashes(self)

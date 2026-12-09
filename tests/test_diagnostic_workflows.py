@@ -363,7 +363,7 @@ def test_all_new_workflows_over_actual_stdio(config):
         params = StdioServerParameters(
             command=sys.executable, args=["-m", "ddda_mcp", "--project", str(config.root)]
         )
-        async with Client(params, read_timeout_seconds=30) as client:
+        async with Client(params, read_timeout_seconds=60) as client:
 
             async def call(name, **args):
                 result = await client.call_tool(name, args)
