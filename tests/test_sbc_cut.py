@@ -65,9 +65,8 @@ def test_removing_a_part_keeps_the_others_byte_for_byte(gone):
             )
     assert sorted(bvh_leaves(out, after)[-1]) == [0, 1]
     assert soup(out) == [row for row in soup(raw) if row[2] != (0, 7, 9)[gone]]
-    assert out[model["groups_off"] - model["faces_off"] :] != b"" and after["box_min"] == tuple(
-        min(p["box_min"][k] for p in after["parts"]) for k in range(3)
-    )
+    assert out[after["groups_off"] : after["faces_off"]] == raw[model["groups_off"] : model["faces_off"]]
+    assert after["box_min"] == tuple(min(p["box_min"][k] for p in after["parts"]) for k in range(3))
 
 
 def test_append_then_remove_gives_back_the_parts_and_sections():

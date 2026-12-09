@@ -352,7 +352,7 @@ def inset_from_walls(vertices, triangles, walls, distance):
     for v, p in moved.items():
         out[v] = p
     undone = 0
-    for _ in range(4):
+    while moved:  # each pass undoes at least one move, so this ends
         bad = set()
         for v in list(moved):
             for number in touching[v]:

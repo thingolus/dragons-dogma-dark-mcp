@@ -119,6 +119,15 @@ def test_bad_operations_are_refused(operation):
         apply_operations(parse_spn(spn()), [operation], NAMES)
 
 
+def test_a_short_name_list_is_a_refusal_not_a_crash():
+    with pytest.raises(ToolFailure):
+        apply_operations(
+            parse_spn(spn()),
+            [{"op": "set", "record": 0, "expected_position": [100.0, 5.0, -200.0], "name": 200}],
+            NAMES,
+        )
+
+
 def test_the_last_record_cannot_be_removed():
     one = parse_spn(spn(ROWS[:1]))
     with pytest.raises(ToolFailure):

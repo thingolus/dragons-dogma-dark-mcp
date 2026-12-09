@@ -132,6 +132,44 @@ def test_placements_on_the_old_ground_follow_the_new_one(stage, monkeypatch):
     assert replace_stage_ground(assets, config, 900, spec())["placements"] is None
 
 
+def test_only_placements_on_removed_ground_follow(stage, monkeypatch):
+    """A placement on kept geometry stays where it is, even inside the new ground's area."""
+    config, assets, _master = stage
+    import ddda_mcp.terrain as terrain
+
+    seen = []
+
+    def fake_shift(payload, delta):
+        # On the cut floor (y 0 near the centre), and on a kept floor 400 up at the same spot.
+        seen.extend([delta(3.2, 0.0, 3.4), delta(3.2, 400.0, 3.4), delta(0.2, 0.0, 5.8)])
+        return payload, {"placements": 3, "moved": 0, "largest_shift": 0.0}
+
+    rows = arc_table(_master)
+    entries = [(r["name"], r["type_hash"], unpack_entry(_master, r)) for r in rows]
+    placed = lot([light_record(0)])
+    (config.game / MASTER).write_bytes(archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)]))
+    monkeypatch.setattr(terrain, "_shift_layout", fake_shift)
+    replace_stage_ground(assets, config, 900, spec(remove_meshes=[], reseat_placements=True))
+    assert seen[0] != 0.0  # stood on a cut triangle
+    assert seen[1] == 0.0  # far above anything removed
+    assert seen[2] == 0.0  # on floor outside the cut
+
+
+def test_the_new_part_keeps_the_first_parts_group_id_after_a_cut(stage):
+    from test_sbc_cut import three_parts
+
+    config, assets, master = stage
+    rows = arc_table(master)
+    entries = [(r["name"], r["type_hash"], unpack_entry(master, r)) for r in rows]
+    entries[1] = (entries[1][0], SBC, three_parts())  # part group ids 0, 7, 9
+    (config.game / MASTER).write_bytes(archive(entries))
+    report = replace_stage_ground(
+        assets, config, 900, spec(remove_meshes=[], cut_regions=[{"x": 2.0, "z": 2.0, "radius": 1.5}])
+    )
+    assert report["collision"][0]["cut"]["rebuilt_parts"] == [0]
+    assert report["collision"][0]["new_part"]["group"] == 0
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))

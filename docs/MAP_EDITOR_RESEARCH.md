@@ -739,7 +739,13 @@ archive) hold world positions with a place-name index (`NameID`, into
 calibration, and neither the stage 220 archives nor `game_main.arc` hold a
 per-stage map parameter file. The tile-to-world mapping is presumably in
 the executable, which is outside this work; it could instead be fitted by
-aligning a stage's collision walls with its map image.
+aligning a stage's collision walls with its map image. A first attempt
+(`map_fit.py`: wall-triangle centres of stage 220 against the darkest 20%
+of map pixels, searched over scale, offset, flips and an axis swap) did
+not converge: the best score, 54% of wall points on dark pixels, put the
+walls in the most densely drawn corner rather than along the city's
+outline. A fit needs a better similarity measure (edges against wall
+lines, or matched landmarks); the mapping remains open.
 
 ## Zones (`.zon`): ambient sound, not gameplay
 

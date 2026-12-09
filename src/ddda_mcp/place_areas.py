@@ -174,8 +174,8 @@ def _position(value, label):
 def _rename(row, name, names, notes):
     if isinstance(name, bool) or not isinstance(name, int) or not 0 <= name < NAME_COUNT:
         invalid(f"name is an index into the {NAME_COUNT} place names.")
-    if names is not None and not names[name].strip():
-        invalid(f"Place name {name} is blank in the shipped list.")
+    if names is not None and (name >= len(names) or not names[name].strip()):
+        invalid(f"Place name {name} is blank or missing in the shipped list.")
     if row["message_word"] == row["name"] + MESSAGE_OFFSET:
         row["message_word"] = name + MESSAGE_OFFSET
         notes.append("message_word kept at name + 681")
@@ -269,7 +269,8 @@ def edit_place_areas(assets, config, stage, operations, base_archives=()):
     for change in changes:
         for side in ("before", "after"):
             if side in change and names:
-                change[side] = {**change[side], "name_text": names[change[side]["name"]]}
+                number = change[side]["name"]
+                change[side] = {**change[side], "name_text": names[number] if number < len(names) else None}
     return {
         "stage": stage,
         "entry_name": entry_name,

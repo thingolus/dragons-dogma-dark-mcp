@@ -21,13 +21,14 @@ import struct
 from .common import ToolFailure
 
 MOD_TYPE, SBC_TYPE, NAV_TYPE, LOT_TYPE = 0x58A15856, 0x51FC779F, 0x4EF19843, 0x15302EF4
-STANDING = 100.0  # a placement within this height of the old ground counts as standing on it
+STANDING = 100.0  # a placement within this height of removed ground counts as standing on it
 LIMITS = (
     "The new ground is one mesh in the material and vertex format of template_mesh. Collision "
     "parts it adds use single-triangle faces and a generated tree; parts the cut touches are "
     "rebuilt the same way. With reseat_placements, layout placements in the master archive that "
-    "stood on the old ground follow the new one; placements in other archives, enemy group areas, "
-    "place areas, effects and sound zones are not moved. A regenerated navmesh has no off-mesh links or node attributes. Engine acceptance is "
+    "stood on removed ground (a removed mesh or a cut collision triangle) follow the new ground; "
+    "placements on anything kept, placements in other archives, enemy group areas, place areas, "
+    "effects and sound zones are not moved. A regenerated navmesh has no off-mesh links or node attributes. Engine acceptance is "
     "unverified."
 )
 
@@ -121,6 +122,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
 
     # Model: add the new ground while the template mesh still exists, then remove old meshes.
     donor = unpack_entry(base, row_of_model)
+    removed_ground = []  # triangles (three positions) of everything taken away: meshes and cut collision
     before_meshes = parse_mod(donor)["mesh_count"]
     if any(m >= before_meshes for m in remove):
         invalid("remove_meshes must name existing meshes.")
@@ -138,6 +140,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         model = remove_static_mesh(model, mesh)
     after_meshes = parse_mod(model)["mesh_count"]
     new_mesh = after_meshes - 1
+    if remove and spec.get("reseat_placements"):
+        old_vertices, old_triangles, _ = model_triangles(donor, meshes=set(remove))
+        removed_ground += [tuple(old_vertices[i] for i in tri) for tri in old_triangles]
     vertices, triangles, weld_stats = model_triangles(model, meshes=[new_mesh])
 
     # Collision: cut the old floor, then add the new ground to the floor group.
@@ -145,12 +150,19 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     collision_report, physics = [], None
     for name in collision_names:
         raw = unpack_entry(base, collisions[name])
+        ground_part_id = parse_sbc(raw)["parts"][0]["group"]
         cut_stats = None
         if spec.get("cut_regions"):
+            choose = _cutter(spec["cut_regions"], spec.get("cut_touching", False), {floor_flag})
+
+            def drop(part, word, positions, choose=choose):
+                if choose(part, word, positions):
+                    removed_ground.append(tuple(positions))
+                    return True
+                return False
+
             try:
-                raw, cut_stats = cut_collision(
-                    raw, _cutter(spec["cut_regions"], spec.get("cut_touching", False), {floor_flag})
-                )
+                raw, cut_stats = cut_collision(raw, drop)
             except ToolFailure as exc:
                 if exc.code != "collision_unsupported":
                     raise
@@ -159,7 +171,10 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         words = [struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0] for g in range(model_info["group_count"])]
         if floor_flag not in words:
             invalid(f"Collision {name} has no surface group with flag word {floor_flag:#x}.")
-        raw = append_collision_part(raw, vertices, triangles, group_index=words.index(floor_flag))
+        # The part group id of the file's first part as shipped, whatever the cut did to part order.
+        raw = append_collision_part(
+            raw, vertices, triangles, group_index=words.index(floor_flag), part_group_id=ground_part_id
+        )
         replaced[collisions[name]["index"]] = (raw, "ddda_collision_new_ground_v1")
         physics = raw if physics is None else physics
         collision_report.append(
@@ -169,19 +184,25 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     placements = None
     if spec.get("reseat_placements"):
         surface = surface_query(vertices, triangles)
-        before = {t: raw for t, (_id, raw) in bases.items()}
-        cache = {}
+        index_of, old_vertices, old_triangles = {}, [], []
+        for tri in removed_ground:
+            corners = []
+            for p in tri:
+                if p not in index_of:
+                    index_of[p] = len(old_vertices)
+                    old_vertices.append(p)
+                corners.append(index_of[p])
+            old_triangles.append(tuple(corners))
+        old_surface = surface_query(old_vertices, old_triangles) if old_triangles else (lambda x, z: [])
 
         def follow(x, y, z):
+            """Height change for a placement that stood on removed ground; 0 for anything else."""
             new = surface(x, z)
-            if not new:
+            old = old_surface(x, z)
+            if not new or not old:
                 return 0.0
-            try:
-                old = ground_heights(config, stage, x, z, cache, before)["heights"]
-            except ToolFailure:
-                return 0.0
-            under = min(old, key=lambda h: abs(h - y)) if old else None
-            if under is None or abs(y - under) > STANDING:
+            under = min(old, key=lambda h: abs(h - y))
+            if abs(y - under) > STANDING:
                 return 0.0
             return max(new) - under
 
