@@ -96,7 +96,7 @@ PAGE = """<!doctype html>
   <label><input type="checkbox" id="dragmode"> drag selected placement (x/z)</label>
   <div><button id="copyat">copy to next map click</button></div>
  </div>
- <h3>Queued moves <span id="qcount">0</span></h3>
+ <h3>Queued moves and copies <span id="qcount">0</span></h3>
  <div><button id="build">build private candidate</button> <button id="clear">clear</button></div>
  <div id="result" class="k"></div>
  <h3>Terrain brushes <span id="bcount">0</span></h3>
