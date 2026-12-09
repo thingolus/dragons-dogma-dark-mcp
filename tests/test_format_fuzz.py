@@ -34,9 +34,11 @@ from ddda_mcp.sbc import (
     collision_summary,
     collision_triangles,
     collision_vertices,
+    cut_collision,
     deform_collision,
     parse_sbc,
     refit_collision,
+    remove_collision_part,
 )
 from ddda_mcp.stage_layout import apply_operations, overview
 from ddda_mcp.terrain import read_heightmap, terrain_model
@@ -108,11 +110,24 @@ def read_terrain(raw):
     terrain_model(donor_mod(), read_heightmap(raw, 100.0, 500.0))
 
 
+def cut_parts(raw):
+    remove_collision_part(raw, 1)
+    remove_collision_part(raw, 0)
+    cut_collision(raw, lambda part, word, positions: word == 2 or positions[0][0] < 1.0)
+
+
+def two_part_collision():
+    vertices, triangles = grid(3)
+    raw = build_sbc(vertices, triangles, group_flags=[1, 2], triangle_groups=[i % 2 for i in range(len(triangles))])
+    return append_collision_part(raw, [(x + 9.0, y, z) for x, y, z in vertices], triangles, group_index=1)
+
+
 GRID_VERTICES, GRID_TRIANGLES = grid(3)
 CASES = {
     "mod": (static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES), read_model),
     "mod_remove": (three_mesh_model(), remove_meshes),
     "sbc": (build_sbc(GRID_VERTICES, GRID_TRIANGLES, group_flags=[1, 2]), read_collision),
+    "sbc_cut": (two_part_collision(), cut_parts),
     "nav": (build_nav(GRID_VERTICES, GRID_TRIANGLES), read_navigation),
     "gpl": (GPL_SAMPLE, read_groups),
     "lot": (lot([light_record(0), target_record(1)]), read_layout),

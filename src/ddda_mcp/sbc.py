@@ -378,19 +378,23 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
     return raw
 
 
-def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id=None):
+def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id=None, triangle_groups=None):
     """Add one part to an existing collision resource without touching existing parts.
 
     Existing part records, per-part BVH chunks, triangles, vertices, group
     records and face records are copied byte for byte. Only the header
     totals, the new part (record, BVH chunk, triangles, vertices, faces) and
     the top-level tree over parts are written fresh. `group_index` selects an
-    existing surface group for the new faces; `part_group_id` defaults to
-    the id of the first part. Synthetic until a native trial.
+    existing surface group for the new faces, or `triangle_groups` one per
+    triangle; `part_group_id` defaults to the id of the first part.
+    Synthetic until a native trial.
     """
     model = parse_sbc(raw)
-    if not 0 <= group_index < max(model["group_count"], 1):
-        invalid("group_index must name an existing collision group.")
+    groups = [group_index] * len(triangles) if triangle_groups is None else list(triangle_groups)
+    if len(groups) != len(triangles) or not all(
+        type(g) is int and 0 <= g < max(model["group_count"], 1) for g in groups
+    ):
+        invalid("Every new collision triangle needs an existing collision group.")
     if not 1 <= len(triangles) <= 65535 or not 3 <= len(vertices) <= 65535:
         invalid("A collision part supports 1-65535 triangles and 3-65535 vertices.")
     for tri in triangles:
@@ -455,7 +459,7 @@ def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id
         new_triangles += record
     new_vertices = b"".join(struct.pack("<4f", *v, 0.0) for v in vertices)
     new_faces = b"".join(
-        struct.pack("<5H", index, 0xFFFF, 0xFFFF, 0xFFFF, group_index) for index in range(len(triangles))
+        struct.pack("<5H", index, 0xFFFF, 0xFFFF, 0xFFFF, group) for index, group in enumerate(groups)
     )
     result = (
         bytes(header)
@@ -482,6 +486,163 @@ def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id
     ):
         invalid("Appended collision part did not read back consistently.")
     return result
+
+
+def _part_positions(raw, model, skip=None):
+    """Triangles of every part as vertex positions with their surface group, keyed by part."""
+    vertices = collision_vertices(raw, model)
+    group_of = {}
+    for face in collision_faces(raw, model):
+        start = model["parts"][face["part"]]["triangle_start"]
+        for number in face["triangles"]:
+            group_of[start + number] = face["group"]
+    out = {}
+    for tri in collision_triangles(raw, model):
+        if tri["part"] != skip:
+            row = (tuple(vertices[i] for i in tri["indices"]), group_of.get(tri["index"]))
+            out.setdefault(tri["part"], []).append(row)
+    return out
+
+
+def remove_collision_part(raw, part_index):
+    """Take one part out of a collision resource.
+
+    The part's record, tree, triangles, vertices and faces are dropped and
+    the start offsets of later parts move down; every other part's bytes
+    stay as they are. The tree over parts and the file bounds are written
+    fresh from the remaining parts. Later parts are renumbered. Synthetic
+    until a native trial.
+    """
+    model = parse_sbc(raw)
+    count = model["part_count"]
+    if count < 2:
+        invalid("The last part of a collision resource cannot be removed.")
+    if type(part_index) is not int or not 0 <= part_index < count:
+        invalid("The collision part to remove does not exist.")
+    parts = model["parts"]
+    faces = triangles = vertices = 0
+    for part in parts:
+        if (part["face_start"], part["triangle_start"], part["vertex_start"]) != (faces, triangles, vertices):
+            invalid("Collision parts are not stored one after another.")
+        faces += part["face_count"]
+        triangles += part["triangle_count"]
+        vertices += part["vertex_count"]
+    if (faces, triangles, vertices) != (model["face_count"], model["triangle_count"], model["vertex_count"]):
+        invalid("Collision parts do not account for every face, triangle and vertex.")
+    target = parts[part_index]
+    records = bytearray(raw[0x54 : 0x54 + PART_SIZE * count])
+    for part in parts[part_index + 1 :]:
+        at = PART_SIZE * part["part"] + 0x2C
+        struct.pack_into("<I", records, at, part["face_start"] - target["face_count"])
+        struct.pack_into("<I", records, at + 8, part["triangle_start"] - target["triangle_count"])
+        struct.pack_into("<I", records, at + 16, part["vertex_start"] - target["vertex_count"])
+    del records[PART_SIZE * part_index : PART_SIZE * (part_index + 1)]
+    chunks = model["chunks"]
+    kept_chunks, kept_nodes = b"", 0
+    for index in range(count):
+        if index != part_index:
+            kept_chunks += raw[chunks[index]["offset"] : chunks[index + 1]["offset"]]
+            kept_nodes += chunks[index]["nodes"]
+    bounds = [(list(p["box_min"]), list(p["box_max"])) for p in parts if p["part"] != part_index]
+    top_nodes = _build_bvh(bounds)
+    lo, hi = _root_box(bounds)
+
+    def without(start, size, first, number):
+        return raw[start : start + size * first] + raw[start + size * (first + number) : start + size * model_total[size]]
+
+    model_total = {32: model["triangle_count"], 16: model["vertex_count"], 10: model["face_count"]}
+    header = bytearray(raw[:0x54])
+    struct.pack_into("<H", header, 0x10, count - 1)
+    struct.pack_into(
+        "<3I",
+        header,
+        0x14,
+        model["face_count"] - target["face_count"],
+        model["triangle_count"] - target["triangle_count"],
+        model["vertex_count"] - target["vertex_count"],
+    )
+    struct.pack_into("<3f", header, 0x30, *lo)
+    struct.pack_into("<3f", header, 0x40, *hi)
+    struct.pack_into("<I", header, 0x50, NODE_SIZE * (kept_nodes + len(top_nodes)))
+    result = (
+        bytes(header)
+        + bytes(records)
+        + kept_chunks
+        + _pack_chunk(top_nodes, lo, hi)
+        + without(model["triangles_off"], 32, target["triangle_start"], target["triangle_count"])
+        + without(model["vertices_off"], 16, target["vertex_start"], target["vertex_count"])
+        + raw[model["groups_off"] : model["faces_off"]]
+        + without(model["faces_off"], 10, target["face_start"], target["face_count"])
+    )
+    verified = parse_sbc(result)
+    before = _part_positions(raw, model, skip=part_index)
+    after = _part_positions(result, verified)
+    expected = [before.get(p["part"], []) for p in parts if p["part"] != part_index]
+    if sorted(bvh_leaves(result, verified)[-1]) != list(range(count - 1)) or expected != [
+        after.get(index, []) for index in range(count - 1)
+    ]:
+        invalid("Collision did not read back consistently after removing the part.")
+    return result
+
+
+def cut_collision(raw, drop):
+    """Remove the triangles `drop` selects; parts that lose triangles are rebuilt from the rest.
+
+    `drop(part, flag_word, (a, b, c))` gets the part number, the flag word
+    of the triangle's surface group and its three vertex positions. A part
+    that loses triangles is written again from its remaining ones (same
+    surface groups and part group id, single-triangle faces, a fresh tree
+    and edge bytes) and moves to the end of the file; a part that loses all
+    of them disappears; untouched parts keep their bytes. Returns
+    (bytes, stats). Synthetic until a native trial.
+    """
+    model = parse_sbc(raw)
+    words = [struct.unpack_from("<I", raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])]
+    plan, removed = [], 0
+    for part, rows in sorted(_part_positions(raw, model).items()):
+        kept = []
+        for positions, group in rows:
+            if group is None or group >= len(words):
+                invalid("A collision triangle has no usable surface group.")
+            if not drop(part, words[group], positions):
+                kept.append((positions, group))
+        if len(kept) != len(rows):
+            removed += len(rows) - len(kept)
+            plan.append((part, kept))
+    if not plan:
+        raise ToolFailure("collision_unsupported", "No collision triangle matched.")
+    if len(plan) == model["part_count"] and not any(kept for _part, kept in plan):
+        invalid("The cut would leave the collision resource empty.")
+    out, rebuilt, emptied = raw, [], []
+    for part, kept in sorted(plan, reverse=True):
+        if kept:
+            index_of, vertices, triangles = {}, [], []
+            for positions, _group in kept:
+                tri = []
+                for p in positions:
+                    if p not in index_of:
+                        index_of[p] = len(vertices)
+                        vertices.append(p)
+                    tri.append(index_of[p])
+                triangles.append(tuple(tri))
+            out = append_collision_part(
+                out,
+                vertices,
+                triangles,
+                part_group_id=model["parts"][part]["group"],
+                triangle_groups=[group for _positions, group in kept],
+            )
+            rebuilt.append(part)
+        else:
+            emptied.append(part)
+        out = remove_collision_part(out, part)
+    return out, {
+        "removed_triangles": removed,
+        "triangles": [model["triangle_count"], parse_sbc(out)["triangle_count"]],
+        "parts": [model["part_count"], parse_sbc(out)["part_count"]],
+        "rebuilt_parts": sorted(rebuilt),
+        "removed_parts": sorted(emptied),
+    }
 
 
 def _f32(values):

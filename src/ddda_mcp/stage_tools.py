@@ -59,6 +59,14 @@ class StartPointEdit(Contract):
     snap_to_ground: bool = False
 
 
+class CollisionRegion(Contract):
+    x: Coordinate
+    z: Coordinate
+    radius: Annotated[float, Field(gt=0, le=1000000)]
+    min_y: Coordinate | None = None
+    max_y: Coordinate | None = None
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -585,6 +593,73 @@ def register_tools(mcp, app):
             }
 
         return await app.invoke("append_collision_part", run)
+
+    @mcp.tool(annotations=Write)
+    async def remove_collision_triangles(
+        collision_entry_id: str,
+        regions: Annotated[list[CollisionRegion], Field(min_length=1, max_length=16)],
+        parts: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(min_length=1, max_length=256)]
+        | None = None,
+        group_flags: Annotated[
+            list[Annotated[int, Field(ge=0, le=4294967295)]], Field(min_length=1, max_length=32)
+        ]
+        | None = None,
+        touching: bool = False,
+    ) -> Result:
+        """Take triangles out of an SBC collision resource: those with every vertex (or with touching, any vertex) inside one of the vertical cylinders, optionally only in given parts or in surface groups with given flag words (inspect_collision lists both). Parts that lose triangles are rebuilt from the rest and move to the end; untouched parts keep their bytes. Use it to clear old ground or walls before append_collision_part. Synthetic until a native trial."""
+
+        def run():
+            import math
+
+            from .sbc import collision_summary, cut_collision
+
+            app.config.require_development()
+            data, collision = app.assets.read(collision_entry_id, "asset_blob")
+            wanted_parts = None if parts is None else set(parts)
+            wanted_flags = None if group_flags is None else set(group_flags)
+
+            def inside(point):
+                for region in regions:
+                    if (
+                        math.hypot(point[0] - region.x, point[2] - region.z) < region.radius
+                        and (region.min_y is None or point[1] >= region.min_y)
+                        and (region.max_y is None or point[1] <= region.max_y)
+                    ):
+                        return True
+                return False
+
+            def drop(part, word, positions):
+                if wanted_parts is not None and part not in wanted_parts:
+                    return False
+                if wanted_flags is not None and word not in wanted_flags:
+                    return False
+                hits = [inside(p) for p in positions]
+                return any(hits) if touching else all(hits)
+
+            built, stats = cut_collision(collision, drop)
+            stored = app.assets.blob(
+                built,
+                {
+                    "format": "ddda_collision_cut_v1",
+                    "base_id": collision_entry_id,
+                    "base_sha256": data["sha256"],
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            summary = collision_summary(built)
+            return {
+                **stored,
+                "stats": stats,
+                "groups": summary["groups"],
+                "parts": len(summary["parts"]),
+                "native_acceptance": "unverified",
+                "limitations": "Rebuilt parts use single-triangle faces with generated edge bytes and "
+                "a generated tree, and parts are renumbered (rebuilt ones go last), so inspect again "
+                "before naming parts. Surface group records are kept. Engine acceptance is unverified.",
+            }
+
+        return await app.invoke("remove_collision_triangles", run)
 
     @mcp.tool(annotations=Write)
     async def generate_navigation(

@@ -228,6 +228,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "inspect_collision",
             "generate_collision",
             "append_collision_part",
+            "remove_collision_triangles",
             "inspect_navigation",
             "generate_navigation",
             "inspect_waypoints",

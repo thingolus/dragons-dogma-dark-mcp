@@ -500,6 +500,25 @@ same triangle set, vertex count and byte size as the shipped file.
 **None of this is native evidence**: whether the engine accepts generated
 collision, and what the group flag words do, needs the walk-on-it trial.
 
+Taking collision out (`remove_collision_part`, `cut_collision`, tool
+`remove_collision_triangles`; probe `cut_collision_real.py`): parts are
+stored one after another in every section, so a part is removed by
+dropping its record, tree, triangles, vertices and faces and moving the
+start offsets of later parts down; the tree over parts and the file
+bounds are written fresh (the file bounds equal the union of the part
+bounds in 302 of 302 sampled files). A cut removes chosen triangles: each
+part that loses some is written again from the triangles it keeps, with
+their surface groups and its part group id, as a new part at the end, and
+the old part is removed; untouched parts keep their bytes. Checked in
+memory on 302 shipped collision files: 204 part removals leave every
+other part's triangles, positions and groups as they were; appending a
+part and removing it again gives back the part table, trees, triangles,
+vertices, groups and faces byte for byte in 302 of 302; and 115 cylinder
+cuts (60,056 triangles removed) leave exactly the other triangles with
+their flag words and part group ids. A rebuilt part has the same
+limitations as a generated one: single-triangle faces (quads are split),
+generated edge bytes and a generated tree. Not native evidence.
+
 ### Anatomy of a small stage: the Rift (stage 615)
 
 Probes: `stage615_survey.py`, `stage615_detail.py`, `rift_e2e.py`. The
@@ -532,6 +551,13 @@ its riftstone object.
   is added as a part to both collision files in their `0x1` group. The
   archive validates clean and the ground under the entry point is still
   at y 0. Nothing here has been seen in the game.
+- The floor of the physics collision inside the arena is six large
+  triangles that reach from the centre past radius 3,000; the other 122
+  floor triangles lie wholly outside. The `e` file has 4,710 triangles
+  wholly within radius 1,700 (the rocks) and the same six-plus-122 disc at
+  y 31. A third candidate cuts those six (touching radius 900) and those
+  4,710 before adding the new ground, which rebuilds the first part of
+  both files (422 to 416 and 5,061 to 351 triangles before the new part).
 
 ## NAV interior navmesh (M7 read path, partly decoded)
 
@@ -730,9 +756,11 @@ C, D, C2 and T were rebuilt a third time that day so their index buffers
 join strips the way shipped models do, and **R1**, **R2** and **N** were
 added for the Rift (stage 615; see "Anatomy of a small stage"), recorded in
 `private/native-trial/candidate_R1.json`, `candidate_R2.json` and
-`candidate_N.json`. All thirteen pass `scripts/stage_profile.py check`.
+`candidate_N.json`; **R3** (R2 with the old collision cut out first,
+`candidate_R3.json`) followed with the collision cutter. All fourteen pass
+`scripts/stage_profile.py check`.
 
-Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2 and N (a
+Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2, R3 and N (a
 riftstone is enough to reach them), then S, L1, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
