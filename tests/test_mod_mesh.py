@@ -125,3 +125,11 @@ def test_inconsistent_offsets_refused():
     with pytest.raises(ToolFailure) as failure:
         parse_mod(bytes(raw))
     assert failure.value.code == "model_layout"
+
+
+def test_mesh_word_splits_into_group_material_and_lod():
+    raw = bytearray(build_mod([(0x5E7F202C, 28, QUAD, [0, 1, 2, 3])]))
+    mesh_off = struct.unpack_from("<I", raw, 0x30)[0]
+    struct.pack_into("<I", raw, mesh_off + 4, 5 | (0x123 << 12) | (3 << 24))
+    mesh = parse_mod(bytes(raw))["meshes"][0]
+    assert (mesh["group"], mesh["material"], mesh["lod"]) == (5, 0x123, 3)

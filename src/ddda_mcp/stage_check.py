@@ -26,6 +26,7 @@ from .mod_mesh import (
     parse_mod,
     strip_triangles,
 )
+from .mrl import name_hash, parse_mrl
 from .nav import nav_vertices, parse_nav, parse_tree
 from .sbc import bvh_leaves, collision_faces, collision_triangles, collision_vertices, parse_sbc
 from .stage_layout import group_name, record_table
@@ -38,6 +39,7 @@ FORMATS = {
     0x15302EF4: "lot",
     0x2A37242D: "gpl",
     0x5F36B659: "way",
+    0x2749C8A8: "mrl",
     0x671F21DA: "stp",
     0x65B275E5: "sce",
     0x1823137D: "mlm",
@@ -172,6 +174,12 @@ def check_waypoints(raw):
     return {"nodes": len(model["nodes"]), "links": len(links), "refs": model["ref_count"]}, findings, None
 
 
+def check_materials(raw):
+    model = parse_mrl(raw)
+    bound = sum(1 for m in model["materials"] for b in m["bindings"] if b["texture"])
+    return {"materials": len(model["materials"]), "textures": len(model["textures"]), "bound_textures": bound}, [], None
+
+
 def check_parameters(raw):
     meta, fields = parse_parameters(raw)
     return {"fields": len(fields)}, [], None
@@ -184,6 +192,7 @@ CHECKS = {
     "lot": check_layout,
     "gpl": check_groups,
     "way": check_waypoints,
+    "mrl": check_materials,
     "stp": check_parameters,
     "sce": check_parameters,
     "mlm": check_parameters,
@@ -203,6 +212,7 @@ def scan_archive(raw, cell_local=False):
     if len(rows) > MAX_ENTRIES:
         raise ToolFailure("stage_check_limit", "A stage check covers at most 4,096 entries.")
     entries, findings, boxes, checked, unreviewed = {}, [], {}, Counter(), 0
+    model_materials, material_hashes = {}, {}
     for row in rows:
         fmt = FORMATS.get(row["type_hash"])
         key = f"{row['name']}|{row['type_hash']:08x}"
@@ -222,10 +232,30 @@ def scan_archive(raw, cell_local=False):
             continue
         checked[fmt] += 1
         record["stats"] = stats
+        if fmt == "mod":
+            model_materials[row["name"]] = (row["index"], parse_mod(payload)["materials"])
+        elif fmt == "mrl":
+            material_hashes[row["name"]] = {m["name_hash"] for m in parse_mrl(payload)["materials"]}
         if box is not None and fmt in BOX_ROLE:
             boxes[BOX_ROLE[fmt]] = _union(boxes.get(BOX_ROLE[fmt]), box)
         for severity, code, detail in found:
             findings.append({"severity": severity, "code": code, "entry": row["index"], "name": row["name"], "format": fmt, "detail": detail})
+    for name, (index, names) in model_materials.items():
+        hashes = material_hashes.get(name)
+        if hashes is None:
+            continue
+        missing = [material for material in names if name_hash(material) not in hashes]
+        if missing:
+            findings.append(
+                {
+                    "severity": "warning",
+                    "code": "model_material_without_record",
+                    "entry": index,
+                    "name": name,
+                    "format": "mod",
+                    "detail": f"Materials with no record in the same-named material file: {missing[:6]}.",
+                }
+            )
     collision, placements, navigation = boxes.get("collision"), boxes.get("placements"), boxes.get("navigation")
     if collision and placements and not cell_local:
         excess = _outside(placements, collision, axes=(0, 2))

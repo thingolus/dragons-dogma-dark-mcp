@@ -70,7 +70,7 @@ def parse_mod(raw):
     meshes = []
     for i in range(mesh_count):
         at = mesh_off + i * 48
-        flags, vcount, group, mat_lod, unk, stride_mode = struct.unpack_from("<6H", raw, at)
+        flags, vcount, packed, unk, stride_mode = struct.unpack_from("<HHIHH", raw, at)
         vertex_position, vertex_offset, fmt = struct.unpack_from("<3I", raw, at + 12)
         face_position, face_count, face_offset = struct.unpack_from("<3I", raw, at + 24)
         min_vertex, max_vertex = struct.unpack_from("<2H", raw, at + 40)
@@ -87,9 +87,12 @@ def parse_mod(raw):
                 "mesh": i,
                 "flags": flags,
                 "vertex_count": vcount,
-                "group": group,
-                "material": mat_lod & 0xFF,
-                "lod": mat_lod >> 8,
+                # One 32-bit word: group id in bits 0-11, material index in bits
+                # 12-23, LOD mask in bits 24-31. With this split every material
+                # of every surveyed model is used by a mesh.
+                "group": packed & 0xFFF,
+                "material": (packed >> 12) & 0xFFF,
+                "lod": packed >> 24,
                 "stride": stride,
                 "mode": stride_mode >> 8,
                 "vertex_position": vertex_position,

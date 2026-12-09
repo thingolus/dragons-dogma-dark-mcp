@@ -23,6 +23,7 @@ artifacts that a journaled profile can apply and roll back.
 | Change spawn/restart points, door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
+| Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
 | Sculpt terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
@@ -102,6 +103,9 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
    expected_sha256, base_height, height_range)` turns a PGM (or a JSON
    `{"heights": [[...]]}` grid of absolute heights) into a single-mesh
    model. Use the cell's own model as donor so the material stays valid.
+   The new surface takes the material of one donor mesh: the first one in
+   the writable format, or `template_mesh`. `inspect_materials(material
+   entry, model entry)` lists every mesh with its textures so you can pick.
 3. `generate_collision(model, reference_collision_entry_id=<the cell's
    st100h_<m>m<n>n_mrg00 entry>)` makes it walkable and copies the surface
    flags most of the original uses; repack model and collision together,
@@ -172,8 +176,10 @@ buttons.
   registered inside the executable; this work only replaces or extends
   content of stages the game already knows.
 - Mesh writing covers one vertex format (the 28-byte terrain format), one
-  mesh at a time, with the donor's material. One normal byte has unknown
-  meaning. No material (MRL) authoring.
+  mesh at a time, with a material the donor already has (chosen with
+  `template_mesh` from meshes in that format). One normal byte has unknown
+  meaning. Materials can be read (texture bindings only) but not written,
+  so there are no new textures or shaders.
 - Generated collision uses single-triangle faces and a generated edge rule
   (about 97% agreement with shipped data); surface group flag meanings are
   unknown, so reuse a group from nearby geometry.

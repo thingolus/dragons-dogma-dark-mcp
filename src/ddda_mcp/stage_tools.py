@@ -207,6 +207,7 @@ def register_tools(mcp, app):
         origin_z: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
         uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
         flip_rows: bool = False,
+        template_mesh: Annotated[int | None, Field(ge=0, le=4095)] = None,
     ) -> Result:
         """Build a private single-mesh terrain model from a hash-checked heightmap (binary PGM or JSON heights grid) in configured mod_sources, in the donor MOD v212 model's structure and material. Defaults cover one open-world cell (10,000 x 10,000, cell-local). Follow with generate_collision. Synthetic until a native trial."""
 
@@ -229,7 +230,9 @@ def register_tools(mcp, app):
                 raise ToolFailure("model_changed", "Heightmap file type, size or expected hash differs.")
             heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
             data, donor = app.assets.read(donor_entry_id, "asset_blob")
-            built, stats = terrain_model(donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat)
+            built, stats = terrain_model(
+                donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat, template_mesh
+            )
             stored = app.assets.blob(
                 built,
                 {
@@ -311,6 +314,7 @@ def register_tools(mcp, app):
         offset_y: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
         offset_z: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
         double_sided: bool = False,
+        template_mesh: Annotated[int | None, Field(ge=0, le=4095)] = None,
     ) -> Result:
         """Add a hash-checked glTF/GLB from configured mod_sources to an existing MOD v212 model as one new mesh; every existing mesh stays unchanged. Synthetic until a native trial."""
 
@@ -339,6 +343,7 @@ def register_tools(mcp, app):
                 scale=scale,
                 offset=(offset_x, offset_y, offset_z),
                 double_sided=double_sided,
+                template_mesh=template_mesh,
             )
             stored = app.assets.blob(
                 built,
@@ -645,6 +650,31 @@ def register_tools(mcp, app):
             }
 
         return await app.invoke("export_model", run)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_materials(entry_id: str, model_entry_id: str | None = None) -> Result:
+        """List an MRL v32 material file's textures and which textures each material binds. With the matching MOD v212 model entry, materials are named and each mesh's material is listed, so a template_mesh with the wanted texture can be chosen for append_model_mesh_gltf or generate_terrain_model. Read only."""
+
+        def run():
+            from .mod_mesh import model_summary
+            from .mrl import material_summary
+
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            meshes = names = None
+            if model_entry_id:
+                _, model_raw = app.assets.read(model_entry_id, "asset_blob")
+                summary = model_summary(model_raw)
+                names = summary["materials"]
+                meshes = [
+                    {key: m[key] for key in ("mesh", "material", "format", "lod", "vertices")}
+                    for m in summary["meshes"][:200]
+                ]
+            result = {"sha256": data["sha256"], **material_summary(raw, names)}
+            if meshes is not None:
+                result["meshes"] = meshes
+            return result
+
+        return await app.invoke("inspect_materials", run)
 
     @mcp.tool(annotations=Read)
     async def validate_stage_archive(archive_id: str, base_archive_id: str | None = None) -> Result:

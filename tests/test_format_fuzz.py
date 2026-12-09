@@ -7,6 +7,7 @@ import struct
 import pytest
 from test_gpl import SAMPLE as GPL_SAMPLE
 from test_mod_write import QUAD, TRIANGLES, donor_mod, gltf_document
+from test_mrl import SAMPLE as MRL_SAMPLE
 from test_sbc import grid
 from test_stage_layout import light_record, lot, target_record
 from test_way import NODES as WAY_NODES
@@ -17,6 +18,7 @@ from ddda_mcp.game_parameters import parse
 from ddda_mcp.gpl import edit_units, group_overview
 from ddda_mcp.mod_mesh import mesh_positions, mesh_strip, model_summary, model_to_gltf, parse_mod
 from ddda_mcp.mod_write import append_static_mesh, read_gltf, static_mod_from_geometry
+from ddda_mcp.mrl import material_summary
 from ddda_mcp.nav import build_nav, nav_vertices, navigation_summary, parse_nav, parse_tree
 from ddda_mcp.sbc import (
     append_collision_part,
@@ -92,6 +94,7 @@ CASES = {
     "way": (build_way(WAY_NODES), read_waypoints),
     "gltf": (json.dumps(gltf_document(QUAD, [0, 2, 1, 1, 2, 3])[0]).encode(), read_gltf),
     "pgm": (b"P5\n4 3\n65535\n" + bytes(range(24)), read_terrain),
+    "mrl": (MRL_SAMPLE, material_summary),
 }
 
 

@@ -78,7 +78,7 @@ def triangles_to_strip(triangles):
     return strip
 
 
-def build_static_mod(donor_raw, vertex_records, triangles):
+def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
     """Serialize one mesh into a copy of the donor's structure.
 
     vertex_records are 28-byte records in the reviewed format (see
@@ -115,6 +115,10 @@ def build_static_mod(donor_raw, vertex_records, triangles):
     index_total = len(ibuf) // 2
 
     source = next((m for m in donor["meshes"] if m["format"] == FORMAT), donor["meshes"][0])
+    if template_mesh is not None:
+        source = next((m for m in donor["meshes"] if m["mesh"] == template_mesh and m["format"] == FORMAT), None)
+        if source is None:
+            invalid("The requested template mesh does not exist or is not in the writable vertex format.")
     entry = bytearray(donor_raw[mesh_off + 48 * source["mesh"] : mesh_off + 48 * source["mesh"] + 48])
     struct.pack_into("<H", entry, 2, len(vertex_records))
     entry[10] = STRIDE
@@ -444,7 +448,9 @@ def static_mod_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0
     return build_static_mod(donor_raw, records, geometry["triangles"]), geometry
 
 
-def append_mesh_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0), double_sided=False):
+def append_mesh_from_gltf(
+    donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0), double_sided=False, template_mesh=None
+):
     """Append glTF geometry to an existing model as one new mesh (existing meshes untouched)."""
     geometry = read_gltf(gltf_bytes)
     if not (math.isfinite(scale) and scale != 0 and all(math.isfinite(c) for c in offset)):
@@ -456,7 +462,7 @@ def append_mesh_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.
     records = [encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)]
     if double_sided:
         triangles = triangles + [(t[0], t[2], t[1]) for t in triangles]
-    return append_static_mesh(donor_raw, records, triangles), geometry
+    return append_static_mesh(donor_raw, records, triangles, template_mesh), geometry
 
 
 def static_mod_from_geometry(donor_raw, positions, triangles, uvs=None):

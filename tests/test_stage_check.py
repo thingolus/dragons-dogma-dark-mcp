@@ -79,6 +79,25 @@ def test_base_comparison_marks_existing_findings_and_reports_structure_changes()
     assert change["format"] == "lot" and [s["records"] for s in change["stats"]] == [2, 3]
 
 
+def test_material_file_is_checked_and_joined_to_its_model():
+    from test_mrl import build_mrl
+
+    from ddda_mcp.mod_mesh import parse_mod
+
+    model = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    names = parse_mod(model)["materials"]
+    good = build_mrl(["scr\\st900\\tex\\a_BM"], [(name, [(3, 1, 0xCD06F347)]) for name in names])
+    lacking = build_mrl(["scr\\st900\\tex\\a_BM"], [("some_other_material", [(3, 1, 0xCD06F347)])])
+    mrl_entry = ("scr\\st900\\model\\st900_md00", 0x2749C8A8)
+    clean = validate(stage(extra=[(*mrl_entry, good)]))
+    assert clean["checked"]["mrl"] == 1 and clean["verdict"] == "clean"
+    result = validate(stage(extra=[(*mrl_entry, lacking)]))
+    assert result["verdict"] == "warnings"
+    assert result["findings"][0]["code"] == "model_material_without_record"
+    broken = validate(stage(extra=[(*mrl_entry, good[:40])]))
+    assert broken["verdict"] == "errors" and broken["findings"][0]["format"] == "mrl"
+
+
 def test_added_and_removed_entries_and_cross_bounds():
     base = stage()
     far = [(x + 90000.0, y, z) for x, y, z in VERTICES]

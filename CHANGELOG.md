@@ -13,6 +13,9 @@
   - Heightfield terrain: `generate_terrain_model` builds a single-mesh terrain model from a PGM or JSON heightmap, and `export_terrain_heightmap` samples an existing model into a 16-bit PGM. A shipped open-world cell exported at 65x65 and regenerated differs by a median of 0 and at most 203 units.
   - `drape_waypoints` re-seats open-world waypoints on an edited terrain collision; `generate_collision` can copy surface flags, part group id and kind from a reference collision entry.
   - `validate_stage_archive` (read-only): offline consistency check and diff of a private stage archive. All 37,766 reviewed entries in the 1,543 shipped stage archives pass without a refusal.
+  - `inspect_materials` (read-only): MRL v32 texture tables and per-material texture bindings, joined to a model's meshes by material name hash; all 28,152 shipped material files parse. `append_model_mesh_gltf` and `generate_terrain_model` take `template_mesh` to choose which existing material new geometry uses, and `validate_stage_archive` now parses material files and warns when a model names a material its material file lacks.
+  - Fixed: the MOD reader split the mesh group/material/LOD word wrongly and reported material 0 for most meshes. Group id is bits 0-11, material index bits 12-23, LOD bits 24-31 (checked on 39,272 meshes). The single-mesh writer therefore also failed to refit the group bounding sphere for templates whose material index was not a multiple of 16.
+  - `scripts/stage_profile.py check` and `--candidate <name>` on both trial scripts; trials refuse candidates that fail the offline check. `docs/MAP_EDITOR_TRIALS.md` is the runbook for the first game trials.
   - Stdio test client handshake timeouts raised to 60 s; cold starts exceeded 20 s on a loaded machine.
 
 - Workflow registry in `workflows.py`: every registered tool belongs to exactly one workflow, and tests check the README tool table against it.

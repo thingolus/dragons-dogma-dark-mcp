@@ -202,3 +202,20 @@ def test_gltf_refuses_external_buffers_and_garbage():
         read_gltf(json.dumps(document).encode())
     with pytest.raises(ToolFailure):
         read_gltf(b"not a gltf file at all....")
+
+
+def test_group_sphere_is_refitted_when_the_template_uses_a_later_material():
+    from ddda_mcp.mod_write import build_static_mod
+
+    donor = bytearray(donor_mod())
+    mesh_off = 0x84 + 32 + 128
+    struct.pack_into("<I", donor, mesh_off + 4, 47 | (1 << 12) | (0xFF << 24))
+    raw = static_mod_from_geometry(bytes(donor), QUAD, TRIANGLES)
+    mesh = parse_mod(raw)["meshes"][0]
+    assert (mesh["group"], mesh["material"], mesh["lod"]) == (47, 1, 0xFF)
+    centre_and_radius = struct.unpack_from("<4f", raw, 0x84 + 16)
+    assert centre_and_radius[:3] == pytest.approx((5.0, 1.0, 5.0)) and centre_and_radius[3] > 7.0
+    records = [encode_vertex(p, (0.0, 1.0, 0.0)) for p in QUAD]
+    assert parse_mod(build_static_mod(bytes(donor), records, TRIANGLES, template_mesh=0))["mesh_count"] == 1
+    with pytest.raises(ToolFailure):
+        build_static_mod(bytes(donor), records, TRIANGLES, template_mesh=3)

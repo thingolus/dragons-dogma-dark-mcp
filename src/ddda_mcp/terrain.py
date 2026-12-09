@@ -108,14 +108,16 @@ def heightfield_geometry(heights, size_x=CELL_SIZE, size_z=CELL_SIZE, origin=(0.
     return positions, triangles, uvs
 
 
-def terrain_model(donor_raw, heights, size_x=CELL_SIZE, size_z=CELL_SIZE, origin=(0.0, 0.0), uv_repeat=1.0):
+def terrain_model(
+    donor_raw, heights, size_x=CELL_SIZE, size_z=CELL_SIZE, origin=(0.0, 0.0), uv_repeat=1.0, template_mesh=None
+):
     """A single-mesh model of the heightfield in the donor's structure and material."""
     positions, triangles, uvs = heightfield_geometry(heights, size_x, size_z, origin, uv_repeat)
     normals = smooth_normals(positions, triangles)
     if any(n[1] <= 0 for n in normals):
         invalid("Terrain normals do not face upward; the grid is degenerate.")
     records = [encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)]
-    raw = build_static_mod(donor_raw, records, triangles)
+    raw = build_static_mod(donor_raw, records, triangles, template_mesh)
     lows = [min(row) for row in heights]
     highs = [max(row) for row in heights]
     return raw, {

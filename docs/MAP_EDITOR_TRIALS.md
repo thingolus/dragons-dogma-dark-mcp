@@ -33,7 +33,8 @@ is file-side until these run. Candidate archive ids live in
 ```
 
 `check` changes nothing and never starts the game; all eight candidates
-passed it when they were built.
+pass it. D, C2, C and T were rebuilt on 9 December 2026 after a reader
+correction (see the research notes), so their ids differ from earlier notes.
 
 ## The candidates, in order
 
@@ -43,12 +44,12 @@ Load the inn save each time. "Spawn" is where that save puts you.
 | --- | --- | --- | --- | --- |
 | A | Three copies of a nearby prop (`om8530`) added to one layout with new identities | 120, 240 and 360 units along +x from the spawn, 150 units toward +z, on the floor | Three extra props stand there | Layout cloning or new identities are not accepted as written |
 | D2 | One existing mesh (713 vertices) raised by 120 units; no structural change | About 1,040 units from the spawn (x 6143, z -3835); may be out of sight from inside | A piece of scenery sits 1.2 m too high; game otherwise normal | In-place vertex edits already break rendering — the model reader is missing something basic |
-| D | A new ramp and platform mesh appended to the area model; no collision | About 340 units from the spawn: ramp foot at z -2837, platform to z -3337, x 5487-5737, top at y 670 (1.2 m above the floor) | The ramp and platform are visible (texture may look wrong); you walk through them | Appended meshes are not rendered: check D2's result to see whether any mesh edit works |
+| D | A new ramp and platform mesh appended to the area model; no collision | About 340 units from the spawn: ramp foot at z -2837, platform to z -3337, x 5487-5737, top at y 670 (1.2 m above the floor) | The ramp and platform are visible in the same stone as the floor you stand on (its texture will look stretched); you walk through them | Appended meshes are not rendered: check D2's result to see whether any mesh edit works |
 | E | The same ramp/platform added to collision only, as a new part | Same place | An invisible ramp you can walk up | Appending a collision part is not accepted (crash, or you fall through / nothing there) |
 | C2 | D and E together | Same place | A visible ramp you can walk up | — (follows from D and E) |
 | B | The whole area collision regenerated as one part from its own triangles | Everywhere in the stage | You can walk around normally, stairs and walls behave | The from-scratch collision writer is not accepted; appended parts (E) remain the usable path |
 | C | New mesh plus fully regenerated collision | Same place as D | Visible, walkable ramp and a normal stage | See B |
-| T | Open world: terrain cell 49m47n rebuilt from a 65 by 65 heightmap with a 400-unit mound in its middle, new collision, waypoints re-seated (4 archives) | Cell 49m47n spans world x -30000 to -20000, z -10000 to 0 | The cell shows a smooth hill, you can walk on it, and nothing crashes on approach | Whole-model replacement of a terrain cell is not accepted, or loses too much (the cell's other meshes are dropped by design) |
+| T | Open world: terrain cell 49m47n rebuilt from a 65 by 65 heightmap with a 400-unit mound in its middle, new collision, waypoints re-seated (4 archives) | Cell 49m47n spans world x -30000 to -20000, z -10000 to 0 | The cell shows a smooth rock-textured hill, you can walk on it, and nothing crashes on approach | Whole-model replacement of a terrain cell is not accepted, or loses too much (the cell's other meshes are dropped by design) |
 
 T needs you to travel to that cell, so run it last and only if the stage
 220 trials went well. Its cell was picked as a worked example, not for

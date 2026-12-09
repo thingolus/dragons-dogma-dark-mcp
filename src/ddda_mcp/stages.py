@@ -33,7 +33,7 @@ STAGE_FORMATS: tuple[dict, ...] = (
     {"type_hash": 0x15302EF4, "extension": "lot", "class_name": "rLayout", "role": "placement layout", "name_source": "gibbed_config", "write_path": "reviewed_fields_editable"},
     {"type_hash": 0x2A37242D, "extension": "gpl", "class_name": "rLayoutGroupParamList", "role": "layout group residency", "name_source": "gibbed_config", "write_path": "named_fields_and_unit_edit"},
     {"type_hash": 0x58A15856, "extension": "mod", "class_name": "rModel", "role": "geometry", "name_source": "gibbed_config", "write_path": "static_mesh_writer_one_vertex_format"},
-    {"type_hash": 0x2749C8A8, "extension": "mrl", "class_name": "rMaterial", "role": "materials", "name_source": "gibbed_config", "write_path": "none_reference_converters_exist"},
+    {"type_hash": 0x2749C8A8, "extension": "mrl", "class_name": "rMaterial", "role": "materials", "name_source": "gibbed_config", "write_path": "none_texture_bindings_readable"},
     {"type_hash": 0x241F5DEB, "extension": "tex", "class_name": "rTexture", "role": "textures and minimap tiles", "name_source": "gibbed_config", "write_path": "tex99_dds_round_trip"},
     {"type_hash": 0x51FC779F, "extension": "sbc", "class_name": "rCollision", "role": "stage collision", "name_source": "gibbed_config", "write_path": "generate_and_append_part"},
     {"type_hash": 0x4EF19843, "extension": "nav", "class_name": "rNavigationMesh", "role": "interior navmesh", "name_source": "gibbed_config", "write_path": "generate_from_collision"},

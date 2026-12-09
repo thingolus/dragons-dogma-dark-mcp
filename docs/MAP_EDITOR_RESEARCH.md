@@ -77,10 +77,17 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   0x20, section offsets at 0x28 (groups, 128-byte material names, 48-byte
   mesh entries, vertex buffer, u16 index buffer, end), bounding sphere 0x40,
   bbox min/max 0x50/0x60.
-- Mesh entry (48 B): flags, vertex count, group id, u8 material + u8 LOD
-  (0xFF = all), u8 stride + u8 mode, vertex base, vertex byte offset,
+- Mesh entry (48 B): flags, vertex count, one 32-bit word holding the
+  group id (bits 0-11), material index (bits 12-23) and LOD mask (bits
+  24-31, 0xFF = all), u8 stride + u8 mode, vertex base, vertex byte offset,
   vertex-declaration hash, strip start, strip length, strip offset,
-  min/max strip-index values. Vertex bytes of index i live at
+  min/max strip-index values. The reader first split that word as a 16-bit
+  group and an 8-bit material, which reported material 0 for nearly every
+  mesh; corrected on 9 December 2026. Evidence (`mesh_bits.py`, 5,194
+  models, 39,272 meshes): with the 12/12/8 split every material of every
+  model is used by some mesh (2,148 of 2,148 models with several materials,
+  against 0 of 2,148 before) and every group id is present in the model's
+  group table. Vertex bytes of index i live at
   vertex_offset + i*stride in the shared buffer (verified to the byte on
   multi-mesh models); strips use degenerate stitching, not restart indices.
 - Position encodings, decided by a dual-hypothesis bbox survey over 3,146
@@ -118,6 +125,43 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
 - Not native evidence: whether the engine renders a written model is
   untested. Multi-mesh output, LODs, other vertex formats and MRL material
   authoring are not implemented.
+- A written or appended mesh takes its material from a template mesh of the
+  donor (`template_mesh`, which must be in the writable format; default the
+  first such mesh). `build_static_mod` refits the bounding sphere of the
+  template's group; before the bit-split correction it looked the group up
+  with the wrong id and left the donor's sphere in place whenever the
+  material index was not a multiple of 16.
+
+## MRL v32 materials (read only)
+
+Probe: `mrl_probe.py`, `mrl_probe2.py`, `mrl_validate.py` (scratch).
+Reader: `src/ddda_mcp/mrl.py`, tool `inspect_materials`.
+
+- Header: `MRL\0`, u32 version 32, material count, texture count, a hash,
+  texture table offset (28), material table offset.
+- Texture entry, 76 bytes: resource type hash, 8 bytes, 64-byte path
+  without extension.
+- Material record, 60 bytes: type hash, name hash, block size, three state
+  hashes, a packed word whose low 12 bits count the commands in the block,
+  and at +52 the block's offset.
+- The name hash is the bitwise complement of CRC-32 over the material name
+  stored in the model. That joins the two files: all 67,469 material names
+  of the models that sit next to a material file have a record in it.
+- Block: 12-byte commands {info, value, object hash}; the low nibble of
+  info is a kind, and kind 3 binds texture `value` (1-based table index, 0
+  for none) to the slot named by the object hash. Constants follow.
+- Coverage: 28,152 of 28,152 material files in 8,460 archives parse
+  (73,066 materials, 179,409 texture bindings, 525 of them empty). 26,728
+  files end exactly at the last block; the rest carry trailing bytes that
+  are not interpreted.
+- Slot hashes are not named, but the texture suffixes they receive are
+  consistent: `cd06f347` gets `_BM`/`_NUKI` (71,109 bindings, base colour;
+  NUKI textures are the cut-out ones), `2266034a` gets `_NM`/`_HQ` (45,071,
+  normal maps), `0ed1b35a` gets `_CMM`/`_MM` (22,128), `64c43356` gets
+  `_CM` (17,734, cube maps).
+- Not decoded: render states, constants, the other command kinds. Nothing
+  writes MRL files, so a custom mesh can only reuse a material the donor
+  model already has.
 
 ## Open-world terrain cells and the heightfield generator
 
@@ -150,6 +194,10 @@ Probe: `terrain_survey.py`, `cell_anatomy.py`, `terrain_real.py` (scratch).
   within a median 9.5 units of the shipped `h` collision's top surface.
   `build_static_mod` now takes material and entry words from the donor's
   first terrain-format mesh rather than its first mesh.
+- Cell 49m47n has nine meshes with nine materials (rock, grass and grave
+  base textures, four with normal maps); only three meshes are in the
+  writable format, all rock. A regenerated cell is therefore one rock
+  texture throughout until other vertex formats can be written.
 
 ## SBC collision (M6 read path, decoded)
 
@@ -314,13 +362,13 @@ registered stage) does not depend on it.
 ## Offline validator base rates (9 December 2026)
 
 `stage_check.scan_archive` over all 1,543 archives under `rom/stage`
-(593 s): 16,711 MOD, 7,518 LOT, 6,808 SBC, 3,250 MLM, 2,646 FSM, 309 WAY,
+(593 s; repeated with material files included): 16,711 MOD, 16,711 MRL, 7,518 LOT, 6,808 SBC, 3,250 MLM, 2,646 FSM, 309 WAY,
 216 SCE, 197 GPL, 58 STP and 53 NAV entries checked, **0 refused**. Findings:
 one layout with a repeated record identity (`st100_66m46n_t09`, identity
 86), one navmesh with a single one-way link (`st200_nav`). No model has
 float-position vertices outside its bounding box, every collision part's
 tree covers its faces exactly once, and every waypoint link has a return
-link. (Open-world cell archives also report placements outside the
+link, and no model names a material that its material file lacks. (Open-world cell archives also report placements outside the
 collision footprint, because their collision is cell-local; the tool skips
 that comparison for cell archives.)
 
@@ -347,9 +395,14 @@ about (5836.7, 550.1, -2837.5) per the registered checkpoint trace.
   over 250 units) and a 250 x 250 platform on a clear strip about 340 units
   from the spawn, found with an occupancy grid over the decoded collision.
   The mesh is appended to `scr\st220\model\st220_md35` (59 -> 60 meshes,
-  existing meshes unchanged, both windings emitted, template material
-  `XfB_0__m00_1204`) by `append_static_mesh`; the structure's triangles are
-  added to the regenerated collision with the floor's surface group.
+  existing meshes unchanged, both windings emitted) by `append_static_mesh`;
+  the structure's triangles are added to the regenerated collision with the
+  floor's surface group. The new mesh copies mesh 56, the stone floor under
+  the spawn: material `XfB_N_0__m00_89` (`st220_stone27` base and normal
+  textures), group 0, all LODs, and it lies inside that group's bounding
+  sphere. The first build copied mesh 3 instead, a roof-tile material with a
+  cut-out texture (the note here that named `XfB_0__m00_1204` came from the
+  wrong bit split); C, D and C2 were rebuilt on 9 December 2026.
 - **D — custom geometry, mesh only**: the same model change without
   touching collision, to separate rendering from collision acceptance.
 
@@ -370,7 +423,13 @@ the natively recorded player height at that checkpoint is 550.11.
   by `offset_mesh`. No structure changes at all, only vertex positions and
   bounds — the fallback that separates "any geometry edit works" from "a
   new mesh works" if D does not render. It may be out of sight from the
-  spawn.
+  spawn. Its material is `XfB_0__m00_1160` (`st220_etc07` cut-out texture).
+- **T - open-world terrain cell**: cell 49m47n regenerated from a 65 x 65
+  heightmap with a 400-unit mound, collision regenerated with the shipped
+  dominant surface, and three waypoint tiles draped with a 500-unit shift
+  limit (11 nodes held). Rebuilt on 9 December 2026 so that the model's
+  group sphere is refitted. Four archives; details in
+  `private/native-trial/open_world_terrain_candidate.json`.
 
 Suggested trial order: A, D2, D, E, C2, B, C.
 
