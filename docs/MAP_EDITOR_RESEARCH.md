@@ -729,6 +729,18 @@ folder at all. How a tile maps to world coordinates is not decoded, so
 maps cannot yet be redrawn for new ground; the TEX round trip
 (`export_texture` / `import_texture_dds`) can already exchange a tile image.
 
+Further checks (`map_tex.py`, `map_png.py`, `mlm_peek.py`): map-screen
+tiles are 512 by 512 BC1, minimap tiles 256 by 256; stitched by RR (rows,
+top to bottom) and CC (columns, left to right) the 32 tiles of stage 220
+form the Gran Soren map. Landmark files (`rMapLndMarkPos`, `.mlm`, plain
+XFS; for example `scr\st100\etc\st100` in `gui\GUIuGUIMap.arc` and the stage
+archive) hold world positions with a place-name index (`NameID`, into
+`map_placelist`), a target stage, an icon and a floor, but no map-pixel
+calibration, and neither the stage 220 archives nor `game_main.arc` hold a
+per-stage map parameter file. The tile-to-world mapping is presumably in
+the executable, which is outside this work; it could instead be fitted by
+aligning a stage's collision walls with its map image.
+
 ## Zones (`.zon`): ambient sound, not gameplay
 
 Probes `zon_survey.py`, `zon_dump.py`. All 523 distinct `rZone` files in the
