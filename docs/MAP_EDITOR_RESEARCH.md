@@ -91,6 +91,37 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   LOT placements (verified visually in the stage viewer for st700);
   st100 split-cell terrain is cell-local with the lot-grid calibration.
 
+## SBC collision (M6 read path, decoded)
+
+Derived from data files only, starting from the collision of a 10-vertex
+terrain patch whose geometry was already decoded. Reader:
+`src/ddda_mcp/sbc.py`. Validation: **3,532 of 3,532** collision resources
+under `rom/stage` parse with exact extent accounting (3,041,653 triangles,
+2,057,012 vertices); sampled triangle vertices always fall inside their
+part bounds, confirming part-relative vertex indices.
+
+- Header: `SBC\xff`; 0x10 u16 part count, u16 group count; 0x14 u32 face
+  count, triangle count, vertex count; 0x20 u32 kind (observed 0, 1, 3 —
+  st100 ships `h`=0 and `e`=1 variants of the same cell with identical
+  geometry); 0x30/0x40 bounds; 0x50 u32 total BVH node bytes. Several words
+  are serialized pointer residue.
+- Part table at 0x54, 80 bytes each: bounds, then at +0x2C face
+  start/count, triangle start/count, vertex start/count, group id (the same
+  id space as the MOD group id of the matching terrain cell).
+- `parts + 1` `BVHC` chunks: 0x40 header (bounds, node count at +0x30) and
+  112-byte nodes of a 4-way tree (4 child type bytes, 4 u16 child indices,
+  then six 4-float arrays: min x/y/z and max x/y/z per child).
+- Triangles: 32 bytes — f32 normal, three u16 part-relative vertex indices,
+  four attribute bytes. Vertices: 16 bytes (xyz + pad). Then 32-byte group
+  records and 10-byte per-face records.
+- st100 cell collision is cell-local like the terrain; interiors are in
+  world coordinates.
+
+Not yet interpreted: attribute bytes, group records, face records, node
+type codes, and the difference between the face and triangle counts.
+Writing collision (the walkable-geometry gate) additionally needs a 4-way
+BVH builder and a native trial; nothing here is native evidence.
+
 ## Stage registration (M5b) — status
 
 The executable keeps archive paths in a data table of `{path, id}` records

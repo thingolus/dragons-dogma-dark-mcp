@@ -98,6 +98,18 @@ def register_tools(mcp, app):
 
         return await app.invoke("inspect_model", run)
 
+    @mcp.tool(annotations=Read)
+    async def inspect_collision(entry_id: str) -> Result:
+        """Summarize an SBC stage collision resource: parts, triangle/vertex counts, groups, BVH chunk sizes, bounds."""
+
+        def run():
+            from .sbc import collision_summary
+
+            _, raw = app.assets.read(entry_id, "asset_blob")
+            return collision_summary(raw)
+
+        return await app.invoke("inspect_collision", run)
+
     @mcp.tool(annotations=Write)
     async def export_model(
         entry_id: str,

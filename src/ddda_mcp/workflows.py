@@ -210,7 +210,14 @@ WORKFLOWS: tuple[Workflow, ...] = (
     Workflow(
         "stage_layout",
         "Stage layout editing",
-        ("inspect_stage_layout", "edit_stage_layout", "export_stage_scene", "inspect_model", "export_model"),
+        (
+            "inspect_stage_layout",
+            "edit_stage_layout",
+            "export_stage_scene",
+            "inspect_model",
+            "export_model",
+            "inspect_collision",
+        ),
     ),
 )
 

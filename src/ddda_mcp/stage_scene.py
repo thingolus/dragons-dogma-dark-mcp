@@ -217,6 +217,63 @@ def stage_geometry(config, stage, max_models=48, max_triangles=150000):
     }
 
 
+def stage_collision(config, stage, max_triangles=200000):
+    """Top-down collision triangle footprints (x,z) for a stage, decimated to a budget.
+
+    Interiors read collision entries from the master archive in world
+    coordinates. st100 reads the per-cell kind-0 resources, which are
+    cell-local, and translates them with the measured grid calibration.
+    """
+    import re
+
+    from .sbc import collision_triangles, collision_vertices, parse_sbc
+
+    cell_name = re.compile(r"st\d{3}[a-z]_(\d{1,3})m(\d{1,3})n_")
+    payloads = []
+    for path, row in stage_archive_rows(config, stage):
+        if row["layer"] not in {"master", "split"}:
+            continue
+        raw = path.read_bytes()
+        for _entry, name, kind, offset, packed, size in iter_arc(raw):
+            if kind != 0x51FC779F or size > MAX_ENTRY:
+                continue
+            payloads.append((name, zlib.decompress(raw[offset : offset + packed]), row))
+    total_estimate = sum(struct.unpack_from("<I", p[1], 0x18)[0] for p in payloads if len(p[1]) > 0x20)
+    step = max(1, total_estimate // max_triangles + (1 if total_estimate > max_triangles else 0))
+    coords, used, skipped = [], 0, 0
+    for name, payload, row in payloads:
+        try:
+            model = parse_sbc(payload)
+            if stage == 100 and model["kind"] != 0:
+                continue
+            vertices = collision_vertices(payload, model)
+            triangles = collision_triangles(payload, model)
+        except ToolFailure:
+            skipped += 1
+            continue
+        dx = dz = 0.0
+        match = cell_name.search(name)
+        if row["layer"] == "split" and match:
+            dz = GRID_SCALE * (int(match.group(1)) - GRID_BASE)
+            dx = GRID_SCALE * (int(match.group(2)) - GRID_BASE)
+        for tri in triangles[::step]:
+            for index in tri["indices"]:
+                p = vertices[index]
+                coords.append(round(p[0] + dx, 1))
+                coords.append(round(p[2] + dz, 1))
+            used += 1
+    return {
+        "stage": stage,
+        "xz": coords,
+        "triangles": used,
+        "resources": len(payloads),
+        "skipped": skipped,
+        "decimation": step,
+        "limitations": "Decimated top-down collision footprints from serialized resources; "
+        "attributes and engine collision behavior are not interpreted.",
+    }
+
+
 def minimap_tile(config, stage, m, n):
     """Decode one split_way minimap TEX to (width, height, rgba)."""
     from .textures import decode
