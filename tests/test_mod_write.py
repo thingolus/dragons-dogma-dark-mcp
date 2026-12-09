@@ -89,6 +89,30 @@ def test_writer_refuses_bad_input():
         build_static_mod(donor[:-4], records, TRIANGLES)
 
 
+def test_append_mesh_keeps_existing_meshes_and_reads_back():
+    from ddda_mcp.mod_write import append_static_mesh
+
+    donor = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    shifted = [(x + 100.0, y + 5.0, z) for x, y, z in QUAD]
+    records = [encode_vertex(p, (0.0, 1.0, 0.0)) for p in shifted]
+    raw = append_static_mesh(donor, records, TRIANGLES)
+    again = append_static_mesh(raw, records, [TRIANGLES[0]])
+    model = parse_mod(again)
+    assert model["mesh_count"] == 3
+    assert struct.unpack_from("<I", again, 0x80)[0] == 3
+    assert struct.unpack_from("<I", again, 0x14)[0] == 5
+    first, second, third = model["meshes"]
+    assert [mesh_positions(again, model, first)[i] for i in range(4)] == QUAD
+    assert [mesh_positions(again, model, second)[i] for i in range(4)] == shifted
+    assert strip_triangles(mesh_strip(again, model, first)) == TRIANGLES
+    assert strip_triangles(mesh_strip(again, model, second)) == TRIANGLES
+    assert strip_triangles(mesh_strip(again, model, third)) == [TRIANGLES[0]]
+    assert second["vertex_offset"] == 4 * 28 and third["vertex_offset"] == 8 * 28
+    assert tuple(model["box_max"]) == (110.0, 7.0, 10.0)
+    with pytest.raises(ToolFailure):
+        append_static_mesh(donor, records, TRIANGLES, template_mesh=7)
+
+
 def gltf_document(positions, indices):
     blob = struct.pack(f"<{len(positions) * 3}f", *[c for p in positions for c in p])
     index_at = len(blob)

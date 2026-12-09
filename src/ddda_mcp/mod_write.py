@@ -164,6 +164,121 @@ def build_static_mod(donor_raw, vertex_records, triangles):
     return raw
 
 
+def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None):
+    """Add one mesh to a multi-mesh model, leaving every existing mesh's bytes unchanged.
+
+    The new mesh copies material, group, LOD and unexplained entry words from
+    a template mesh (default: the first mesh already in the writable format)
+    and gets its own vertex-buffer region and strip appended at the end.
+    Shipped models separate strips by two index slots; that spacing is kept.
+    """
+    donor = parse_mod(donor_raw)
+    count = donor["mesh_count"]
+    groups_off, materials_off, mesh_off, vbuf_off, ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
+    if groups_off != 0x84 or vbuf_off != mesh_off + 192 * count or len(donor_raw) != end_off + 4:
+        invalid("Donor model does not use the reviewed static layout.")
+    if struct.unpack_from("<I", donor_raw, 0x80)[0] != count:
+        invalid("Donor header mesh count word differs from its mesh table.")
+    candidates = [m for m in donor["meshes"] if m["format"] == FORMAT]
+    if template_mesh is not None:
+        candidates = [m for m in donor["meshes"] if m["mesh"] == template_mesh and m["format"] == FORMAT]
+    if not candidates:
+        invalid("No template mesh in the writable vertex format.")
+    template = candidates[0]
+    if not 3 <= len(vertex_records) <= 65535 or not 1 <= len(triangles) <= 300000:
+        invalid("Static meshes support 3-65535 vertices and 1-300000 triangles.")
+    if any(len(record) != STRIDE for record in vertex_records):
+        invalid("Vertex records must be 28 bytes in the reviewed format.")
+    for tri in triangles:
+        if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertex_records) for i in tri):
+            invalid("Triangles need three distinct in-range vertex indices.")
+    positions = [struct.unpack_from("<3f", record) for record in vertex_records]
+    if not all(math.isfinite(c) for p in positions for c in p):
+        invalid("Vertex positions must be finite.")
+    lo = [min(p[k] for p in positions) for k in range(3)]
+    hi = [max(p[k] for p in positions) for k in range(3)]
+    center = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    radius = max(math.dist(center, p) for p in positions)
+    half = [(hi[k] - lo[k]) / 2 for k in range(3)]
+
+    old_vbuf = donor_raw[vbuf_off:ibuf_off]
+    old_ibuf = donor_raw[ibuf_off:end_off]
+    strip = triangles_to_strip(triangles)
+    face_position = len(old_ibuf) // 2 + 2
+    new_ibuf = old_ibuf + b"\0" * 4 + struct.pack(f"<{len(strip)}H", *strip)
+    new_ibuf += b"\0" * (-len(new_ibuf) % 4)
+    new_vbuf = old_vbuf + b"".join(vertex_records)
+
+    entry = bytearray(donor_raw[mesh_off + 48 * template["mesh"] : mesh_off + 48 * template["mesh"] + 48])
+    struct.pack_into("<H", entry, 2, len(vertex_records))
+    entry[10] = STRIDE
+    struct.pack_into("<3I", entry, 12, 0, len(old_vbuf), FORMAT)
+    struct.pack_into("<3I", entry, 24, face_position, len(strip), 0)
+    entry[38] = min(count + 1, 255)
+    struct.pack_into("<2H", entry, 40, 0, len(vertex_records) - 1)
+
+    envelope = bytearray(144)
+    struct.pack_into("<I", envelope, 0, 0xFF)
+    envelope[4:16] = b"\xcd" * 12
+    struct.pack_into("<4f", envelope, 16, *center, radius)
+    struct.pack_into("<4f", envelope, 32, *lo, 0.0)
+    struct.pack_into("<4f", envelope, 48, *hi, 0.0)
+    struct.pack_into("<4f", envelope, 64, 1.0, 0.0, 0.0, 0.0)
+    struct.pack_into("<4f", envelope, 80, 0.0, 1.0, 0.0, 0.0)
+    struct.pack_into("<4f", envelope, 96, 0.0, 0.0, 1.0, 0.0)
+    struct.pack_into("<4f", envelope, 112, *center, 1.0)
+    struct.pack_into("<4f", envelope, 128, *half, 0.0)
+
+    entries = donor_raw[mesh_off : mesh_off + 48 * count] + bytes(entry)
+    envelopes = donor_raw[mesh_off + 48 * count : vbuf_off] + bytes(envelope)
+    header = bytearray(donor_raw[:0x84])
+    new_vbuf_off = mesh_off + len(entries) + len(envelopes)
+    new_ibuf_off = new_vbuf_off + len(new_vbuf)
+    new_end_off = new_ibuf_off + len(new_ibuf)
+    old_tris = struct.unpack_from("<I", donor_raw, 0x14)[0]
+    struct.pack_into("<H", header, 8, count + 1)
+    struct.pack_into(
+        "<4I",
+        header,
+        12,
+        donor["vertex_total"] + len(vertex_records),
+        len(new_ibuf) // 2,
+        old_tris + len(triangles),
+        len(new_vbuf),
+    )
+    struct.pack_into("<3I", header, 0x34, new_vbuf_off, new_ibuf_off, new_end_off)
+    box_min = [min(donor["box_min"][k], lo[k]) for k in range(3)]
+    box_max = [max(donor["box_max"][k], hi[k]) for k in range(3)]
+    box_center = [(box_min[k] + box_max[k]) / 2 for k in range(3)]
+    box_radius = math.dist(box_center, box_max)
+    struct.pack_into("<4f", header, 0x40, *box_center, box_radius)
+    struct.pack_into("<3f", header, 0x50, *box_min)
+    struct.pack_into("<3f", header, 0x60, *box_max)
+    struct.pack_into("<I", header, 0x80, count + 1)
+    raw = (
+        bytes(header)
+        + donor_raw[groups_off:mesh_off]
+        + entries
+        + envelopes
+        + new_vbuf
+        + new_ibuf
+        + b"\0" * 4
+    )
+
+    verified = parse_mod(raw)
+    if verified["mesh_count"] != count + 1:
+        invalid("Appended model did not read back with one more mesh.")
+    for before, after in zip(donor["meshes"], verified["meshes"], strict=False):
+        if mesh_strip(donor_raw, donor, before) != mesh_strip(raw, verified, after) or before["format"] != after["format"]:
+            invalid("An existing mesh changed while appending.")
+    added = verified["meshes"][-1]
+    if strip_triangles(mesh_strip(raw, verified, added)) != [tuple(t) for t in triangles]:
+        invalid("Appended mesh does not read back to the same triangles.")
+    if len(mesh_positions(raw, verified, added)) != len(vertex_records):
+        invalid("Appended mesh does not read back to the same vertices.")
+    return raw
+
+
 COMPONENT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 MAX_GLTF = 64 * 1024 * 1024
