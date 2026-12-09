@@ -353,3 +353,41 @@ def waypoint_summary(raw):
         "limitations": "Nodes, edges, neighbour-tile references and the bucket tree are decoded; "
         "flag bits are not interpreted, and engine pathfinding is unverified.",
     }
+
+
+def shift_waypoints(raw, delta):
+    """Apply a height change delta(x, y, z) directly to a WAY tile's nodes (world coordinates).
+
+    Ids, links and references stay; costs of links that touch a moved node
+    are recomputed. A change that reaches no node returns the input bytes.
+    """
+    model = parse_way(raw)
+    nodes = [
+        {"position": n["position"], "flags": n["flags"], "edges": [dict(e) for e in n["edges"]], "refs": list(n["refs"])}
+        for n in model["nodes"]
+    ]
+    moved, largest = set(), 0.0
+    for index, node in enumerate(nodes):
+        x, y, z = node["position"]
+        shift = float(delta(x, y, z))
+        if not math.isfinite(shift):
+            invalid("Height change is not finite.")
+        target = struct.unpack("<f", struct.pack("<f", y + shift))[0]
+        if target == y:
+            continue
+        if not 0.0 <= target <= 300000.0:
+            invalid("A moved waypoint would leave the tile's height bounds.")
+        node["position"] = (x, target, z)
+        moved.add(index)
+        largest = max(largest, abs(target - y))
+    stats = {"nodes": len(nodes), "moved": len(moved), "largest_shift": largest}
+    if not moved:
+        return raw, stats
+    for index in moved:
+        for edge in nodes[index]["edges"]:
+            cost = edge_cost(nodes[index]["position"], nodes[edge["target"]]["position"])
+            edge["cost"] = cost
+            for back in nodes[edge["target"]]["edges"]:
+                if back["target"] == index:
+                    back["cost"] = cost
+    return build_way(nodes, model["bounds"], model["levels"]), stats

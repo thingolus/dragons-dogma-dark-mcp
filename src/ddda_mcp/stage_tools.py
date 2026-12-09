@@ -33,6 +33,16 @@ class WaypointOperation(Contract):
     flags: Annotated[StrictInt | None, Field(ge=0, le=65535)] = None
 
 
+class TerrainBrush(Contract):
+    x: Coordinate
+    z: Coordinate
+    radius: Annotated[float, Field(gt=0, le=1000000)]
+    height: Annotated[float, Field(ge=-100000, le=100000)]
+    inner_radius: Annotated[float, Field(ge=0, le=1000000)] = 0.0
+    min_y: Coordinate | None = None
+    max_y: Coordinate | None = None
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -254,6 +264,56 @@ def register_tools(mcp, app):
             }
 
         return await app.invoke("generate_terrain_model", run)
+
+    @mcp.tool(annotations=Write)
+    async def sculpt_terrain(
+        stage: Annotated[int, Field(ge=0, le=999)],
+        brushes: Annotated[list[TerrainBrush], Field(min_length=1, max_length=32)],
+    ) -> Result:
+        """Raise or lower part of a stage in place with round brushes in world coordinates (x, z, radius, height; optional inner_radius plateau and min_y/max_y limits). Existing vertices of the stage's models and collision files, waypoint nodes and LOT placements under a brush move by the same height; every mesh, material, collision part and surface group is kept. Finds the affected archives itself and returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Synthetic until a native trial."""
+
+        def run():
+            from .stage_check import validate
+            from .stages import classify
+            from .terrain import sculpt_stage
+
+            app.config.require_development()
+            result = sculpt_stage(
+                app.assets, app.config, stage, [b.model_dump(exclude_none=True) for b in brushes]
+            )
+            moved_vertices = 0
+            for archive in result["archives"]:
+                base = (app.config.game / archive["target"]).read_bytes()
+                _, raw = app.assets.read(archive["repacked_archive_id"], "asset_archive")
+                row = classify(archive["target"].split("nativePC/", 1)[-1])
+                cell_local = bool(row and row["cell_m"] is not None and row["layer"] == "split")
+                check = validate(raw, base, cell_local=cell_local)
+                archive["verdict"] = check["verdict"]
+                archive["new_findings"] = [f for f in check["findings"] if not f.get("pre_existing")][:10]
+                moved_vertices += sum(e["moved"] for e in archive["changed"] if e["format"] == "mod")
+            warnings = []
+            if moved_vertices < 8:
+                warnings.append(
+                    "Fewer than 8 model vertices lie under the brushes. Sculpting moves existing "
+                    "vertices only, so large flat polygons cannot be shaped without adding geometry."
+                )
+            if result["geometry_in_unknown_coordinates"]:
+                warnings.append(
+                    "Some models or collision files in the affected archives use coordinates that are "
+                    "not established (water planes, backdrops) and were left as they are."
+                )
+            return {
+                **result,
+                "warnings": warnings,
+                "next_step": "Check with scripts/stage_profile.py check, giving every archive as a "
+                "--target <target> --asset <repacked_archive_id> pair; apply them together.",
+                "limitations": "Only heights of existing vertices change. Normals are adjusted for the "
+                "28-byte terrain vertex format only. Quest-specific layouts, effects, sounds, zones, "
+                "water and far-distance models are not moved, and neighbouring archives are edited "
+                "only where a brush reaches them.",
+            }
+
+        return await app.invoke("sculpt_terrain", run)
 
     @mcp.tool(annotations=Write)
     async def export_terrain_heightmap(

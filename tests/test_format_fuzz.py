@@ -17,7 +17,7 @@ from ddda_mcp.common import ToolFailure
 from ddda_mcp.game_parameters import parse
 from ddda_mcp.gpl import edit_units, group_overview
 from ddda_mcp.mod_mesh import mesh_positions, mesh_strip, model_summary, model_to_gltf, parse_mod
-from ddda_mcp.mod_write import append_static_mesh, read_gltf, static_mod_from_geometry
+from ddda_mcp.mod_write import append_static_mesh, deform_heights, read_gltf, static_mod_from_geometry
 from ddda_mcp.mrl import material_summary
 from ddda_mcp.nav import build_nav, nav_vertices, navigation_summary, parse_nav, parse_tree
 from ddda_mcp.sbc import (
@@ -28,11 +28,13 @@ from ddda_mcp.sbc import (
     collision_summary,
     collision_triangles,
     collision_vertices,
+    deform_collision,
     parse_sbc,
+    refit_collision,
 )
 from ddda_mcp.stage_layout import apply_operations, overview
 from ddda_mcp.terrain import read_heightmap, terrain_model
-from ddda_mcp.way import edit_waypoints, parse_way, waypoint_summary
+from ddda_mcp.way import edit_waypoints, parse_way, shift_waypoints, waypoint_summary
 
 
 def read_model(raw):
@@ -43,6 +45,7 @@ def read_model(raw):
     model_summary(raw)
     model_to_gltf(raw)
     append_static_mesh(raw, [raw[0:28]] * 3, [(0, 1, 2)])
+    deform_heights(raw, lambda x, y, z: 0.25 * x + 1.0)
 
 
 def read_collision(raw):
@@ -53,6 +56,8 @@ def read_collision(raw):
     bvh_leaves(raw, model)
     collision_summary(raw)
     append_collision_part(raw, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)], [(0, 2, 1)])
+    refit_collision(raw, rewrite_all=True)
+    deform_collision(raw, lambda x, y, z: 0.25 * x + 1.0)
 
 
 def read_navigation(raw):
@@ -78,6 +83,7 @@ def read_waypoints(raw):
     parse_way(raw)
     waypoint_summary(raw)
     edit_waypoints(raw, [{"op": "add_node", "position": [50.0, 10.0, 50.0]}, {"op": "add_link", "a": 0, "b": 2}])
+    shift_waypoints(raw, lambda x, y, z: 2.0)
 
 
 def read_terrain(raw):

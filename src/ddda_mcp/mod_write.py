@@ -226,6 +226,142 @@ def offset_mesh(raw, mesh_index, offset):
     return result
 
 
+def deform_heights(raw, delta, gradient_step=4.0):
+    """Shift vertex heights of a static-layout model in place by delta(x, y, z).
+
+    Every mesh, material, strip, UV and vertex format is kept; only the y of
+    vertices where delta is non-zero changes. Meshes in the 28-byte reviewed
+    format also get their normal and tangent bytes sheared to match (their
+    stored length is kept); other float-position formats keep their stored
+    normals, whose layout is not decoded. Bounds are refitted only for
+    meshes, groups and the model when a vertex moved, so a delta that is
+    zero everywhere returns the input unchanged. Returns (bytes, stats).
+    Synthetic until a native trial.
+    """
+    from .mod_mesh import F32_POSITION_FORMATS
+
+    model = parse_mod(raw)
+    count = model["mesh_count"]
+    groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, _end_off = struct.unpack_from("<6I", raw, 0x28)
+    if (
+        groups_off != 0x84
+        or groups_off + 32 * model["group_count"] > materials_off
+        or vbuf_off != mesh_off + 192 * count
+        or struct.unpack_from("<I", raw, 0x80)[0] != count
+        or len(model["meshes"]) != count
+        or any(m["stride"] < 12 for m in model["meshes"])
+    ):
+        raise ToolFailure("model_unsupported", "Model does not use the reviewed static layout.")
+    if any(m["format"] not in F32_POSITION_FORMATS for m in model["meshes"]):
+        raise ToolFailure("model_unsupported", "Model has meshes without float positions.")
+    out = bytearray(raw)
+    done = {}
+    stats = {"vertices": 0, "moved": 0, "largest_raise": 0.0, "largest_drop": 0.0}
+    changed_meshes, stale_normals, sheared = [], 0, 0
+    old_lo, old_hi = [math.inf] * 3, [-math.inf] * 3
+    new_lo, new_hi = [math.inf] * 3, [-math.inf] * 3
+    mesh_points = {}
+    for mesh in model["meshes"]:
+        base = vbuf_off + mesh["vertex_offset"]
+        points, touched = [], False
+        for index in range(mesh["min_vertex"], mesh["max_vertex"] + 1):
+            at = base + index * mesh["stride"]
+            if at not in done:
+                x, y, z = struct.unpack_from("<3f", raw, at)
+                if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                    invalid("Nonfinite vertex position.")
+                shift = float(delta(x, y, z))
+                if not math.isfinite(shift) or abs(shift) > 1e6 or abs(y + shift) > 1e7:
+                    invalid("Height change is not a finite, bounded number.")
+                moved = shift != 0.0 and struct.pack("<f", y + shift) != struct.pack("<f", y)
+                if moved:
+                    struct.pack_into("<f", out, at + 4, y + shift)
+                    stats["moved"] += 1
+                    stats["largest_raise"] = max(stats["largest_raise"], shift)
+                    stats["largest_drop"] = max(stats["largest_drop"], -shift)
+                    if mesh["format"] == FORMAT and mesh["stride"] == STRIDE:
+                        gx = (delta(x + gradient_step, y, z) - delta(x - gradient_step, y, z)) / (
+                            2 * gradient_step
+                        )
+                        gz = (delta(x, y, z + gradient_step) - delta(x, y, z - gradient_step)) / (
+                            2 * gradient_step
+                        )
+                        normal = [(raw[at + 12 + k] - 127.0) / 127.0 for k in range(3)]
+                        tangent = [(raw[at + 16 + k] - 127.0) / 127.0 for k in range(3)]
+                        new_normal = [normal[0] - gx * normal[1], normal[1], normal[2] - gz * normal[1]]
+                        new_tangent = [tangent[0], tangent[1] + gx * tangent[0] + gz * tangent[2], tangent[2]]
+                        for offset, old, new in ((12, normal, new_normal), (16, tangent, new_tangent)):
+                            old_length = math.sqrt(sum(c * c for c in old))
+                            new_length = math.sqrt(sum(c * c for c in new))
+                            if old_length > 1e-6 and new_length > 1e-6:
+                                for k in range(3):
+                                    out[at + offset + k] = _byte(new[k] * old_length / new_length)
+                        sheared += 1
+                    else:
+                        stale_normals += 1
+                done[at] = ((x, y, z), struct.unpack_from("<3f", out, at), moved)
+                stats["vertices"] += 1
+            before, after, moved = done[at]
+            touched = touched or moved
+            points.append(after)
+            for k in range(3):
+                old_lo[k], old_hi[k] = min(old_lo[k], before[k]), max(old_hi[k], before[k])
+                new_lo[k], new_hi[k] = min(new_lo[k], after[k]), max(new_hi[k], after[k])
+        mesh_points[mesh["mesh"]] = points
+        if touched:
+            changed_meshes.append(mesh)
+    for mesh in changed_meshes:
+        points = mesh_points[mesh["mesh"]]
+        lo = [min(p[k] for p in points) for k in range(3)]
+        hi = [max(p[k] for p in points) for k in range(3)]
+        center = [(lo[k] + hi[k]) / 2 for k in range(3)]
+        envelope = mesh_off + 48 * count + 144 * mesh["mesh"]
+        struct.pack_into("<4f", out, envelope + 16, *center, max(math.dist(center, p) for p in points))
+        struct.pack_into("<3f", out, envelope + 32, *lo)
+        struct.pack_into("<3f", out, envelope + 48, *hi)
+        struct.pack_into("<4f", out, envelope + 64, 1.0, 0.0, 0.0, 0.0)
+        struct.pack_into("<4f", out, envelope + 80, 0.0, 1.0, 0.0, 0.0)
+        struct.pack_into("<4f", out, envelope + 96, 0.0, 0.0, 1.0, 0.0)
+        struct.pack_into("<4f", out, envelope + 112, *center, 1.0)
+        struct.pack_into("<3f", out, envelope + 128, *((hi[k] - lo[k]) / 2 for k in range(3)))
+    if changed_meshes:
+        for index in range(model["group_count"]):
+            at = groups_off + 32 * index
+            group = struct.unpack_from("<I", raw, at)[0]
+            if not any(m["group"] == group for m in changed_meshes):
+                continue
+            points = [p for m in model["meshes"] if m["group"] == group for p in mesh_points[m["mesh"]]]
+            sphere = struct.unpack_from("<4f", raw, at + 16)
+            if any(math.dist(sphere[:3], p) > sphere[3] for p in points):
+                lo = [min(p[k] for p in points) for k in range(3)]
+                hi = [max(p[k] for p in points) for k in range(3)]
+                center = [(lo[k] + hi[k]) / 2 for k in range(3)]
+                struct.pack_into("<4f", out, at + 16, *center, max(math.dist(center, p) for p in points))
+        tight = all(
+            abs(model["box_min"][k] - old_lo[k]) <= 0.05 and abs(model["box_max"][k] - old_hi[k]) <= 0.05
+            for k in range(3)
+        )
+        box_min = new_lo if tight else [min(model["box_min"][k], new_lo[k]) for k in range(3)]
+        box_max = new_hi if tight else [max(model["box_max"][k], new_hi[k]) for k in range(3)]
+        struct.pack_into("<3f", out, 0x50, *box_min)
+        struct.pack_into("<3f", out, 0x60, *box_max)
+        everything = [p for points in mesh_points.values() for p in points]
+        sphere = model["sphere"]
+        if any(math.dist(sphere[:3], p) > sphere[3] for p in everything):
+            center = [(box_min[k] + box_max[k]) / 2 for k in range(3)]
+            struct.pack_into("<4f", out, 0x40, *center, max(math.dist(center, p) for p in everything))
+    result = bytes(out)
+    verified = parse_mod(result)
+    for before, after in zip(model["meshes"], verified["meshes"], strict=True):
+        if mesh_strip(raw, model, before) != mesh_strip(result, verified, after):
+            invalid("Index data changed while moving vertices.")
+    stats["meshes"] = count
+    stats["meshes_changed"] = len(changed_meshes)
+    stats["normals_sheared"] = sheared
+    stats["moved_with_stale_normals"] = stale_normals
+    return result, stats
+
+
 def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None):
     """Add one mesh to a multi-mesh model, leaving every existing mesh's bytes unchanged.
 

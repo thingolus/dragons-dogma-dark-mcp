@@ -24,7 +24,8 @@ artifacts that a journaled profile can apply and roll back.
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
-| Sculpt terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
+| Raise or lower existing ground | `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
+| Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
 | Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
@@ -131,6 +132,37 @@ materials, overhangs), uses one material for the whole cell, does not
 match neighbouring cells' edges for you (the result lists edge heights for
 grids up to 33 by 33), and leaves the cell's second collision file
 (`st100e_...`, a different kind) and its waypoints untouched.
+
+## Sculpting terrain in place
+
+`sculpt_terrain(stage, brushes)` is the lighter way to reshape ground. A
+brush is a circle in world coordinates (the ones the viewer shows):
+
+```json
+{"x": -25000, "z": -5000, "radius": 3000, "height": 400}
+```
+
+`height` is the change at the centre (negative digs), falling off smoothly
+to nothing at `radius`. `inner_radius` gives a flat-topped plateau, and
+`min_y`/`max_y` restrict a brush to vertices between two heights, which is
+how you shape a floor without lifting the roof above it. Several brushes
+add up.
+
+The tool finds every archive of the stage a brush reaches and, in each,
+moves what is already there: model vertices, collision vertices (both
+collision files of an open-world cell), waypoint nodes and LOT placements
+such as props and enemies. Nothing is added or removed, so every mesh,
+material, collision surface type and link survives. It returns one private
+archive per changed game archive with an offline check verdict; give them
+all to `scripts/stage_profile.py` as `--target`/`--asset` pairs.
+
+Compared with the heightmap route above: sculpting keeps everything the
+cell had and cannot make shapes finer than the existing vertices allow;
+the heightmap route makes a clean new surface at any resolution but
+replaces the cell's model with one mesh and one texture. Sculpting does
+not move quest-specific layouts, effects, sounds, water or far-distance
+models, and it warns when a brush finds almost no vertices (large flat
+polygons, as in most interiors).
 
 ## Checking a candidate offline
 

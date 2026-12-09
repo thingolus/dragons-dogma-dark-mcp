@@ -275,6 +275,14 @@ def _build_bvh(boxes):
     return nodes
 
 
+def _root_box(boxes):
+    """Union of leaf boxes: what shipped files store in a chunk header (32,425 of 32,425 parts)."""
+    return (
+        [min(b[0][k] for b in boxes) for k in range(3)],
+        [max(b[1][k] for b in boxes) for k in range(3)],
+    )
+
+
 def _pack_chunk(nodes, lo, hi):
     header = bytearray(CHUNK_HEADER)
     header[:4] = b"BVHC"
@@ -355,7 +363,13 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
         body += group
     for index, group_index in enumerate(assigned):
         body += struct.pack("<5H", index, 0xFFFF, 0xFFFF, 0xFFFF, group_index)
-    raw = bytes(header) + bytes(part) + _pack_chunk(nodes, lo, hi) + _pack_chunk(top, lo, hi) + bytes(body)
+    raw = (
+        bytes(header)
+        + bytes(part)
+        + _pack_chunk(nodes, *_root_box(face_boxes))
+        + _pack_chunk(top, lo, hi)
+        + bytes(body)
+    )
     verified = parse_sbc(raw)
     leaves = bvh_leaves(raw, verified)
     if sorted(leaves[0]) != list(range(len(triangles))) or leaves[1] != [0]:
@@ -447,7 +461,7 @@ def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id
         + raw[0x54:parts_end]
         + bytes(part)
         + old_chunks
-        + _pack_chunk(part_nodes, lo, hi)
+        + _pack_chunk(part_nodes, *_root_box(face_boxes))
         + _pack_chunk(top_nodes, all_lo, all_hi)
         + raw[model["triangles_off"] : model["vertices_off"]]
         + bytes(new_triangles)
@@ -467,6 +481,210 @@ def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id
     ):
         invalid("Appended collision part did not read back consistently.")
     return result
+
+
+def _f32(values):
+    return struct.unpack(f"<{len(values)}f", struct.pack(f"<{len(values)}f", *values))
+
+
+def _slot_box(raw, at, slot):
+    lo = [struct.unpack_from("<f", raw, at + 16 + 16 * axis + 4 * slot)[0] for axis in range(3)]
+    hi = [struct.unpack_from("<f", raw, at + 64 + 16 * axis + 4 * slot)[0] for axis in range(3)]
+    return lo, hi
+
+
+def _same_box(a, b):
+    return _f32(a[0]) == _f32(b[0]) and _f32(a[1]) == _f32(b[1])
+
+
+def _refit_chunk(out, chunk, leaf_count, leaf_box, leaf_dirty, rewrite_all, stats):
+    """Refit one BVHC chunk bottom-up, keeping its shape. Returns (root box, dirty)."""
+    count = chunk["nodes"]
+    boxes, dirty = [None] * count, [False] * count
+    for node in reversed(range(count)):
+        at = chunk["offset"] + CHUNK_HEADER + NODE_SIZE * node
+        mask = out[at]
+        children = struct.unpack_from("<4H", out, at + 4)
+        used = []
+        for slot in range(4):
+            if mask & (0x10 << slot):
+                if children[slot] >= leaf_count:
+                    invalid("BVH leaf references a face or part that does not exist.")
+                box, changed, label = leaf_box(children[slot]), leaf_dirty(children[slot]), "leaf_slots"
+            elif mask & (1 << slot):
+                if not node < children[slot] < count:
+                    invalid("BVH child node reference is out of order.")
+                box, changed, label = boxes[children[slot]], dirty[children[slot]], "node_slots"
+            else:
+                continue
+            if box is None:
+                invalid("BVH node references an empty child.")
+            stats[label] += 1
+            stats[label + "_as_stored"] += _same_box(box, _slot_box(out, at, slot))
+            if changed or rewrite_all:
+                for axis in range(3):
+                    struct.pack_into("<f", out, at + 16 + 16 * axis + 4 * slot, box[0][axis])
+                    struct.pack_into("<f", out, at + 64 + 16 * axis + 4 * slot, box[1][axis])
+            used.append(box)
+            dirty[node] = dirty[node] or changed
+        if used:
+            boxes[node] = (
+                [min(b[0][k] for b in used) for k in range(3)],
+                [max(b[1][k] for b in used) for k in range(3)],
+            )
+    return (boxes[0], dirty[0]) if count else (None, False)
+
+
+def refit_collision(raw, new_positions=None, rewrite_all=False):
+    """Move vertices of an existing collision resource and refit what depends on them.
+
+    `new_positions` maps global vertex indices to (x, y, z). Parts, tree
+    shapes, triangle indices and attribute bytes, surface groups and faces
+    are kept. For every triangle that touches a moved vertex the normal is
+    recomputed, and the bounding boxes along its path are refitted: leaf
+    slot, ancestor slots, chunk header, part record, the tree over parts and
+    the file bounds. Everything else keeps its bytes, so a call that moves
+    nothing returns the input unchanged. `rewrite_all` rewrites every box
+    from the rules instead and exists to measure those rules against shipped
+    files. Returns (bytes, stats). Synthetic until a native trial.
+    """
+    from collections import Counter
+
+    model = parse_sbc(raw)
+    out = bytearray(raw)
+    vertices = collision_vertices(raw, model)
+    moved = set()
+    for index, position in (new_positions or {}).items():
+        if type(index) is not int or not 0 <= index < len(vertices):
+            invalid("new_positions names a vertex that does not exist.")
+        if len(position) != 3 or not all(math.isfinite(c) and abs(c) < 1e7 for c in position):
+            invalid("Collision vertices need three finite coordinates.")
+        packed = _f32(position)
+        if packed != vertices[index]:
+            vertices[index] = packed
+            moved.add(index)
+            struct.pack_into("<3f", out, model["vertices_off"] + 16 * index, *packed)
+    stats = Counter()
+    part_boxes, part_dirty = [], []
+    for part, chunk in zip(model["parts"], model["chunks"], strict=False):
+        base = part["vertex_start"]
+        triangles, triangle_dirty = [], []
+        for t in range(part["triangle_count"]):
+            at = model["triangles_off"] + 32 * (part["triangle_start"] + t)
+            a, b, c = struct.unpack_from("<3H", out, at + 12)
+            if max(a, b, c) >= part["vertex_count"]:
+                invalid("Collision triangle references a vertex outside its part.")
+            indices = (base + a, base + b, base + c)
+            changed = any(i in moved for i in indices)
+            triangles.append(indices)
+            triangle_dirty.append(changed)
+            if changed or rewrite_all:
+                pts = [vertices[i] for i in indices]
+                normal = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
+                length = math.sqrt(_dot(normal, normal))
+                if length < 1e-9:
+                    if changed:
+                        invalid("The move collapses a collision triangle.")
+                    stats["degenerate_stored_triangles"] += 1
+                    continue
+                unit = [c / length for c in normal]
+                stored = struct.unpack_from("<3f", out, at)
+                stats["normals"] += 1
+                stats["normals_within_1e-3"] += max(abs(unit[k] - stored[k]) for k in range(3)) < 1e-3
+                if changed:
+                    struct.pack_into("<3f", out, at, *unit)
+        faces = []
+        for f in range(part["face_count"]):
+            first, second = struct.unpack_from("<2H", out, model["faces_off"] + 10 * (part["face_start"] + f))
+            members = [first] if second == 0xFFFF else [first, second]
+            if max(members) >= part["triangle_count"]:
+                invalid("Collision face references a triangle outside its part.")
+            faces.append(members)
+
+        def leaf_box(face, faces=faces, triangles=triangles):
+            return _padded(*_box([vertices[i] for t in faces[face] for i in triangles[t]]))
+
+        def leaf_dirty(face, faces=faces, triangle_dirty=triangle_dirty):
+            return any(triangle_dirty[t] for t in faces[face])
+
+        root, dirty = _refit_chunk(out, chunk, len(faces), leaf_box, leaf_dirty, rewrite_all, stats)
+        record = 0x54 + PART_SIZE * part["part"]
+        stored = (list(part["box_min"]), list(part["box_max"]))
+        box = stored
+        if part["vertex_count"]:
+            fitted = _box(vertices[base : base + part["vertex_count"]])
+            stats["part_boxes"] += 1
+            stats["part_boxes_equal_vertex_box"] += _same_box(fitted, stored)
+            stats["part_boxes_equal_tree_root"] += root is not None and _same_box(root, stored)
+            if dirty or rewrite_all:
+                box = fitted
+                struct.pack_into("<3f", out, record, *box[0])
+                struct.pack_into("<3f", out, record + 16, *box[1])
+        if chunk["nodes"]:
+            header = chunk["offset"]
+            stored_header = (
+                list(struct.unpack_from("<3f", out, header + 0x10)),
+                list(struct.unpack_from("<3f", out, header + 0x20)),
+            )
+            stats["chunk_headers"] += 1
+            stats["chunk_headers_equal_part_box"] += _same_box(box, stored_header)
+            stats["chunk_headers_equal_tree_root"] += root is not None and _same_box(root, stored_header)
+            if (dirty or rewrite_all) and root is not None:
+                # The chunk header holds the tree's own root box (leaf padding
+                # included), which is not always the part's vertex box.
+                struct.pack_into("<3f", out, header + 0x10, *root[0])
+                struct.pack_into("<3f", out, header + 0x20, *root[1])
+        part_boxes.append(box)
+        part_dirty.append(dirty)
+    top = model["chunks"][-1]
+    _root, dirty = _refit_chunk(
+        out, top, len(part_boxes), lambda p: part_boxes[p], lambda p: part_dirty[p], rewrite_all, stats
+    )
+    whole = (
+        [min(b[0][k] for b in part_boxes) for k in range(3)],
+        [max(b[1][k] for b in part_boxes) for k in range(3)],
+    )
+    stored_whole = (list(model["box_min"]), list(model["box_max"]))
+    stored_top = (
+        list(struct.unpack_from("<3f", out, top["offset"] + 0x10)),
+        list(struct.unpack_from("<3f", out, top["offset"] + 0x20)),
+    )
+    stats["file_box_equal_parts_union"] += _same_box(whole, stored_whole)
+    stats["top_header_equal_parts_union"] += _same_box(whole, stored_top)
+    if dirty or rewrite_all:
+        struct.pack_into("<3f", out, 0x30, *whole[0])
+        struct.pack_into("<3f", out, 0x40, *whole[1])
+        struct.pack_into("<3f", out, top["offset"] + 0x10, *whole[0])
+        struct.pack_into("<3f", out, top["offset"] + 0x20, *whole[1])
+    result = bytes(out)
+    verified = parse_sbc(result)
+    if bvh_leaves(result, verified) != bvh_leaves(raw, model):
+        invalid("Refitted collision did not keep its tree shape.")
+    stats["moved_vertices"] = len(moved)
+    stats["vertices"] = len(vertices)
+    return result, dict(stats)
+
+
+def deform_collision(raw, delta):
+    """Shift collision vertex heights in place by delta(x, y, z); see refit_collision."""
+    model = parse_sbc(raw)
+    moves = {}
+    largest_raise = largest_drop = 0.0
+    for index, (x, y, z) in enumerate(collision_vertices(raw, model)):
+        shift = float(delta(x, y, z))
+        if not math.isfinite(shift) or abs(shift) > 1e6:
+            invalid("Height change is not a finite, bounded number.")
+        if shift:
+            moves[index] = (x, y + shift, z)
+            largest_raise, largest_drop = max(largest_raise, shift), max(largest_drop, -shift)
+    result, stats = refit_collision(raw, moves)
+    return result, {
+        "vertices": stats["vertices"],
+        "moved": stats["moved_vertices"],
+        "largest_raise": largest_raise,
+        "largest_drop": largest_drop,
+        "parts": model["part_count"],
+    }
 
 
 def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):

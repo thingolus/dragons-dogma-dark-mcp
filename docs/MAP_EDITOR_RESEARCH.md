@@ -199,6 +199,65 @@ Probe: `terrain_survey.py`, `cell_anatomy.py`, `terrain_real.py` (scratch).
   writable format, all rock. A regenerated cell is therefore one rock
   texture throughout until other vertex formats can be written.
 
+## Sculpting in place (models, collision, waypoints, placements)
+
+Probes: `sbc_refit_survey.py`, `mod_bounds_survey.py`,
+`cell_geometry_names.py`, `sculpt_stage_e2e.py` (scratch). Code:
+`sbc.refit_collision` / `deform_collision`, `mod_write.deform_heights`,
+`way.shift_waypoints`, `terrain.sculpt_archive` / `sculpt_stage`, tool
+`sculpt_terrain`.
+
+Instead of regenerating a cell, the existing vertices are moved and only
+what depends on them is rewritten. A change that reaches nothing returns
+the input bytes.
+
+- **Collision box rules**, measured by rewriting every box of all 7,362
+  shipped SBC entries from the rules and comparing bytes:
+  - leaf slot = box of the face's one or two triangles, a zero-extent axis
+    widened by one unit each way: 3,144,477 of 3,144,599 slots identical;
+  - inner slot = union of the child node's used slots: 1,522,319 of
+    1,522,354;
+  - chunk header box = the tree's root box, padding included: 32,425 of
+    32,425 parts (it equals the part's vertex box on only 23,456);
+  - part box = box of the part's vertices: 32,305 of 32,425;
+  - file box and the header of the tree over parts = union of part boxes:
+    7,326 of 7,362;
+  - recomputed unit normals are within 0.001 of the stored ones on
+    3,280,801 of 3,280,803 triangles.
+  7,282 files (98.9%) come back byte-identical from a full rewrite, and a
+  refit that moves nothing is the identity on all 7,362. `build_sbc` and
+  `append_collision_part` used to put the vertex box in the chunk header;
+  they now store the root box like shipped files.
+- **Model bounds**, sampled on every eighth stage archive (2,242 models):
+  1,703 use the static layout (one 144-byte envelope per mesh) and 1,702 of
+  those store only float positions (none is quantized). Envelope i's box
+  equals mesh i's vertex box on 7,170 of 7,521 meshes, the model box equals
+  the vertex box on 1,696 of 1,702 models, and the model sphere is tighter
+  than the box (it contains the box corners on only 134 models), so the
+  deformer keeps a sphere unless a vertex leaves it.
+- **Normals**: for a height change d(x, z) the surface shears, so a normal
+  becomes (nx - gx*ny, ny, nz - gz*ny) and a tangent (tx, ty + gx*tx +
+  gz*tz, tz) with gx, gz the slopes of d. That is applied to the 28-byte
+  terrain format, keeping each vector's stored length; other float formats
+  keep their stored normals because their layout is not decoded.
+- **Coordinate spaces** seen in cell 49m47n's archives: the cell-named
+  model and both collision files are cell-local; the water models in the
+  same archive have extents of tens of thousands of units in other places
+  (shared resources); `split_sub` object models are object-local; the
+  open-world master holds `st100_all00` (extent about -1.49M to 1.45M) and
+  the sea in other spaces. Only cell-named geometry is edited in the open
+  world; in a stage without cells the master's `scr\stNNN\model` and
+  `\collision` entries are taken as world coordinates.
+- **Run on cell 49m47n** (brush at world (-25000, -5000), radius 3000,
+  height 400): 75 archives considered in 7 s, 4 changed. Model: 302 of
+  1,297 vertices moved in 7 of 9 meshes, 164 normals sheared, 138 moved
+  vertices in formats whose normals stay as stored. Collision `h`: 186 of
+  825 vertices; collision `e`: 1,094 of 2,723. 14 placements in 5 layouts
+  and 48 waypoint nodes in 2 tiles moved. Every archive validates clean
+  with no entry changing size or structure.
+- **Limit**: only existing vertices move. The same brush on the Gran Soren
+  inn floor moved one vertex, because that floor is a few large polygons.
+
 ## SBC collision (M6 read path, decoded)
 
 Derived from data files only, starting from the collision of a 10-vertex
@@ -431,7 +490,17 @@ the natively recorded player height at that checkpoint is 550.11.
   group sphere is refitted. Four archives; details in
   `private/native-trial/open_world_terrain_candidate.json`.
 
-Suggested trial order: A, D2, D, E, C2, B, C.
+- **S - open-world cell sculpted in place**: `sculpt_terrain` with one
+  brush (world (-25000, -5000), radius 3000, height 400) on stage 100: the
+  cell archive (model and both collision files), its `split_sub` layouts
+  and two waypoint tiles. No entry changes size or structure. Recorded in
+  `private/native-trial/sculpt_S.json`.
+
+B, C, E, C2 and T were rebuilt once more on 9 December 2026 after the
+collision builders were changed to store the tree root box in chunk
+headers.
+
+Suggested trial order: A, D2, D, E, C2, B, C, S, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline

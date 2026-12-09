@@ -404,6 +404,10 @@ def named_candidate(folder, key):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,7}", key):
         raise ToolFailure("invalid_parameters", "Candidate keys are short names such as A, D2 or T.")
     try:
+        sculpt = folder / f"sculpt_{key}.json"
+        if sculpt.is_file():
+            data = json.loads(sculpt.read_text(encoding="utf-8-sig"))
+            return [(row["target"], row["asset"]) for row in data["archives"]]
         if key.upper() == "T":
             data = json.loads((folder / "open_world_terrain_candidate.json").read_text(encoding="utf-8-sig"))
             rows = [data["split"], *data["waypoints"]]

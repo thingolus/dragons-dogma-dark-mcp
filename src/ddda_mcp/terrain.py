@@ -241,3 +241,249 @@ def surface_query(vertices, triangles, buckets=32):
         return out
 
     return heights
+
+
+def brush_delta(brushes):
+    """Height change delta(x, y, z) from round raise/lower brushes.
+
+    Each brush is {x, z, radius, height, inner_radius=0, min_y=None,
+    max_y=None}: the full height inside inner_radius, a cosine falloff to
+    zero at radius, and no effect on points whose current y is outside
+    [min_y, max_y]. Coordinates are those of the file being edited
+    (cell-local for open-world cells). Brushes add up.
+    """
+    checked = []
+    if not 1 <= len(brushes) <= 64:
+        invalid("Give 1-64 brushes.")
+    for brush in brushes:
+        try:
+            x, z, radius, height = (float(brush[key]) for key in ("x", "z", "radius", "height"))
+            inner = float(brush.get("inner_radius") or 0.0)
+            low, high = brush.get("min_y"), brush.get("max_y")
+            low = -math.inf if low is None else float(low)
+            high = math.inf if high is None else float(high)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolFailure("invalid_parameters", "Brushes need x, z, radius and height.") from exc
+        if (
+            not all(math.isfinite(v) for v in (x, z, radius, height, inner))
+            or not 0 < radius <= 1e6
+            or not 0 < abs(height) <= 1e5
+            or not 0 <= inner < radius
+            or math.isnan(low)
+            or math.isnan(high)
+            or low > high
+        ):
+            invalid("Brush radius, height, inner_radius or y range is out of bounds.")
+        checked.append((x, z, radius, height, inner, low, high))
+
+    def delta(x, y, z):
+        total = 0.0
+        for bx, bz, radius, height, inner, low, high in checked:
+            if not low <= y <= high:
+                continue
+            distance = math.hypot(x - bx, z - bz)
+            if distance >= radius:
+                continue
+            if distance <= inner:
+                total += height
+            else:
+                total += height * 0.5 * (1.0 + math.cos(math.pi * (distance - inner) / (radius - inner)))
+        return total
+
+    return delta
+
+
+MODEL_TYPE, COLLISION_TYPE, WAY_TYPE, LAYOUT_TYPE = 0x58A15856, 0x51FC779F, 0x5F36B659, 0x15302EF4
+CELL_NAME = re.compile(r"st\d{3}[a-z]?_(\d{1,3})m(\d{1,3})n")
+STAGE_GEOMETRY = re.compile(r"^scr\\st\d{3}\\(model|collision)\\", re.IGNORECASE)
+SCULPT_FORMAT = "ddda_sculpt_v1"
+
+
+def _shift_layout(payload, delta):
+    """Shift LOT placement heights through the named-field patcher. Returns (bytes, stats)."""
+    from .encounters import encounter_fields
+    from .game_parameters import patch
+
+    _meta, fields = encounter_fields(payload)
+    positions = {}
+    for field in fields:
+        parts = field.path.split("/")
+        if len(parts) == 4 and parts[2] == "mPosition":
+            positions.setdefault(int(parts[1]), {})[int(parts[3])] = field.value
+    edits, largest = [], 0.0
+    for record, position in sorted(positions.items()):
+        if set(position) != {0, 1, 2}:
+            continue
+        shift = float(delta(position[0], position[1], position[2]))
+        target = struct.unpack("<f", struct.pack("<f", position[1] + shift))[0]
+        if target != position[1]:
+            edits.append({"path": f"$/{record}/mPosition/1", "expected": position[1], "value": target})
+            largest = max(largest, abs(target - position[1]))
+    result = payload
+    for start in range(0, len(edits), 100):
+        result, _changed = patch(result, edits[start : start + 100])
+    return result, {"placements": len(positions), "moved": len(edits), "largest_shift": largest}
+
+
+def sculpt_archive(assets, archive_id, delta, master=True):
+    """Apply one world-space height change to an archive's geometry, waypoints and placements.
+
+    delta(x, y, z) is in world coordinates. Stage models and collision files
+    (entries under scr\\stNNN\\model or \\collision) are deformed in place:
+    cell-named entries are cell-local and are converted with the cell's
+    origin; other such entries are taken as world coordinates, but only
+    when `master` says the archive is a stage's master archive. WAY nodes
+    and LOT placements are world coordinates. Entries the change does not
+    reach stay byte-identical. Returns None when nothing in the archive
+    moves, otherwise the repacked archive id with per-entry statistics.
+    """
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import mesh_positions, parse_mod
+    from .mod_write import deform_heights
+    from .sbc import deform_collision
+    from .way import shift_waypoints
+
+    _, raw = assets.read(archive_id, "asset_archive")
+    replacements, changed, not_editable, unknown_space, untouched = [], [], [], 0, 0
+    for row in arc_table(raw):
+        kind = row["type_hash"]
+        if kind not in (MODEL_TYPE, COLLISION_TYPE, WAY_TYPE, LAYOUT_TYPE):
+            continue
+        local = delta
+        if kind in (MODEL_TYPE, COLLISION_TYPE):
+            if STAGE_GEOMETRY.match(row["name"]) is None:
+                continue
+            cell = CELL_NAME.search(row["name"].rsplit("\\", 1)[-1])
+            if cell is not None:
+                ox = CELL_SIZE * (int(cell.group(2)) - 50)
+                oz = CELL_SIZE * (int(cell.group(1)) - 50)
+
+                def local(x, y, z, ox=ox, oz=oz):
+                    return delta(x + ox, y, z + oz)
+
+            elif not master:
+                unknown_space += 1
+                continue
+        payload = unpack_entry(raw, row)
+        label = {MODEL_TYPE: "mod", COLLISION_TYPE: "sbc", WAY_TYPE: "way", LAYOUT_TYPE: "lot"}[kind]
+        try:
+            if kind == MODEL_TYPE:
+                new, stats = deform_heights(payload, local)
+            elif kind == COLLISION_TYPE:
+                new, stats = deform_collision(payload, local)
+            elif kind == WAY_TYPE:
+                new, stats = shift_waypoints(payload, local)
+            else:
+                new, stats = _shift_layout(payload, local)
+        except ToolFailure as exc:
+            left = None
+            if kind == MODEL_TYPE:
+                try:
+                    model = parse_mod(payload)
+                    left = 0
+                    for mesh in model["meshes"]:
+                        try:
+                            positions = mesh_positions(payload, model, mesh)
+                        except ToolFailure:
+                            continue
+                        left += sum(1 for p in positions.values() if local(*p))
+                except ToolFailure:
+                    left = None
+            if left != 0:
+                not_editable.append(
+                    {
+                        "entry": row["index"],
+                        "name": row["name"],
+                        "format": label,
+                        "reason": str(exc)[:160],
+                        "vertices_left_in_place": left,
+                    }
+                )
+            continue
+        if new == payload:
+            untouched += 1
+            continue
+        extracted = assets.extract(archive_id, row["index"])
+        blob = assets.blob(new, {"format": SCULPT_FORMAT, "source_entry": extracted["artifact_id"]})
+        replacements.append(
+            {
+                "index": row["index"],
+                "artifact_id": blob["artifact_id"],
+                "expected_sha256": extracted["content_sha256"],
+            }
+        )
+        changed.append({"entry": row["index"], "name": row["name"], "format": label, **stats})
+    if not replacements:
+        return None
+    repacked = assets.repack(archive_id, replacements)
+    return {
+        "repacked_archive_id": repacked["artifact_id"],
+        "changed": changed,
+        "unchanged_entries": untouched,
+        "not_editable": not_editable,
+        "geometry_in_unknown_coordinates": unknown_space,
+    }
+
+
+def sculpt_stage(assets, config, stage, brushes, max_archives=600):
+    """Sculpt a stage: find its archives near the brushes and apply sculpt_archive to each.
+
+    Open-world cell archives are considered when their cell lies within one
+    cell of a brush; archives without a cell (interior masters, layouts)
+    are always considered. Nothing is deployed: the result lists private
+    repacked archives with the game paths they would replace.
+    """
+    from .stage_scene import stage_archive_rows
+
+    delta = brush_delta(brushes)
+    lo_x = min(float(b["x"]) - float(b["radius"]) for b in brushes) - CELL_SIZE
+    hi_x = max(float(b["x"]) + float(b["radius"]) for b in brushes) + CELL_SIZE
+    lo_z = min(float(b["z"]) - float(b["radius"]) for b in brushes) - CELL_SIZE
+    hi_z = max(float(b["z"]) + float(b["radius"]) for b in brushes) + CELL_SIZE
+    selected = []
+    rows = stage_archive_rows(config, stage)
+    # In a stage with cell archives the master holds backdrop models (sea, far
+    # terrain) in other coordinate spaces, so only cell-named geometry is edited.
+    open_world = any(row["cell_m"] is not None for _path, row in rows)
+    for path, row in rows:
+        if row["cell_m"] is not None:
+            x0 = CELL_SIZE * (row["cell_n"] - 50)
+            z0 = CELL_SIZE * (row["cell_m"] - 50)
+            if x0 + CELL_SIZE < lo_x or x0 > hi_x or z0 + CELL_SIZE < lo_z or z0 > hi_z:
+                continue
+        selected.append((path, row))
+    if len(selected) > max_archives:
+        raise ToolFailure("scene_limit", f"The brushes touch more than {max_archives} archives.")
+    archives, problems, totals = [], [], {"mod": 0, "sbc": 0, "way": 0, "lot": 0}
+    unknown_space = 0
+    for path, row in selected:
+        relative = path.relative_to(config.game).as_posix()
+        opened = assets.open(relative)
+        result = sculpt_archive(
+            assets, opened["artifact_id"], delta, master=row["layer"] == "master" and not open_world
+        )
+        if result is None:
+            continue
+        for entry in result["changed"]:
+            totals[entry["format"]] += 1
+        unknown_space += result["geometry_in_unknown_coordinates"]
+        problems += [{"archive": relative, **p} for p in result["not_editable"]]
+        archives.append(
+            {
+                "target": relative,
+                "layer": row["layer"],
+                "repacked_archive_id": result["repacked_archive_id"],
+                "changed": result["changed"],
+            }
+        )
+    if not archives:
+        raise ToolFailure("invalid_parameters", "The brushes move nothing in this stage.")
+    return {
+        "stage": stage,
+        "archives_considered": len(selected),
+        "archives": archives,
+        "changed_entries": totals,
+        "not_editable": problems[:50],
+        "geometry_in_unknown_coordinates": unknown_space,
+        "native_acceptance": "unverified",
+    }

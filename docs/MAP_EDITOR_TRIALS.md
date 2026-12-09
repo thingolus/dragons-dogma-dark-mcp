@@ -32,9 +32,10 @@ is file-side until these run. Candidate archive ids live in
 .venv/Scripts/python.exe scripts/native_stage_trial.py --candidate A --minutes 20
 ```
 
-`check` changes nothing and never starts the game; all eight candidates
-pass it. D, C2, C and T were rebuilt on 9 December 2026 after a reader
-correction (see the research notes), so their ids differ from earlier notes.
+`check` changes nothing and never starts the game; all nine candidates
+pass it. Everything except A and D2 was rebuilt on 9 December 2026 after
+two corrections found file-side (see the research notes), so ids differ
+from earlier notes; `--candidate` always resolves the current ones.
 
 ## The candidates, in order
 
@@ -49,11 +50,12 @@ Load the inn save each time. "Spawn" is where that save puts you.
 | C2 | D and E together | Same place | A visible ramp you can walk up | — (follows from D and E) |
 | B | The whole area collision regenerated as one part from its own triangles | Everywhere in the stage | You can walk around normally, stairs and walls behave | The from-scratch collision writer is not accepted; appended parts (E) remain the usable path |
 | C | New mesh plus fully regenerated collision | Same place as D | Visible, walkable ramp and a normal stage | See B |
+| S | Open world: cell 49m47n sculpted in place — a 400-unit rise of radius 3,000 around world x -25000, z -5000. Existing vertices of the model and both collision files, 14 placements and 48 waypoint nodes move; nothing is added or removed (4 archives) | Cell 49m47n spans world x -30000 to -20000, z -10000 to 0 | The ground bulges into a hill with its original textures, props and enemies stand on it, you can walk on it | In-place vertex edits of a terrain cell or its collision are not accepted; compare with D2, which is the same kind of edit on one mesh |
 | T | Open world: terrain cell 49m47n rebuilt from a 65 by 65 heightmap with a 400-unit mound in its middle, new collision, waypoints re-seated (4 archives) | Cell 49m47n spans world x -30000 to -20000, z -10000 to 0 | The cell shows a smooth rock-textured hill, you can walk on it, and nothing crashes on approach | Whole-model replacement of a terrain cell is not accepted, or loses too much (the cell's other meshes are dropped by design) |
 
-T needs you to travel to that cell, so run it last and only if the stage
-220 trials went well. Its cell was picked as a worked example, not for
-being near anything.
+S and T need you to travel to that cell, so run them last and only if the
+stage 220 trials went well; S before T, because it changes far less. The
+cell was picked as a worked example, not for being near anything.
 
 ## What to write down
 
@@ -75,5 +77,6 @@ result too: note what was on screen and keep the crash report for
   existing stages.
 - If B works too: collision can be generated from scratch, so a stage's
   geometry can be replaced outright.
-- If T works: the heightmap workflow is usable for reshaping the open world.
+- If S works: `sculpt_terrain` is usable for reshaping existing ground.
+- If T works: the heightmap workflow is usable for replacing a cell's ground.
 - New stage numbers remain a separate, unstarted question (M5b in the plan).
