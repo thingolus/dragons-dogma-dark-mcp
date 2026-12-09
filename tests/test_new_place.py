@@ -170,6 +170,39 @@ def test_the_new_part_keeps_the_first_parts_group_id_after_a_cut(stage):
     assert report["collision"][0]["new_part"]["group"] == 0
 
 
+def test_start_positions_over_the_new_ground_move_onto_it(stage, monkeypatch):
+    from test_sculpt import _fake_start_file
+
+    config, assets, master = stage
+    table = {
+        "$/0:mQuality": 2,
+        "$/1:InfoList/1:mpArray/0/0:Pos/0": 3.0,
+        "$/1:InfoList/1:mpArray/0/0:Pos/1": 5.0,
+        "$/1:InfoList/1:mpArray/0/0:Pos/2": 3.0,
+        "$/1:InfoList/1:mpArray/0/0:Pos/3": 0.0,
+        "$/1:InfoList/1:mpArray/0/1:Ang": 0.5,
+        "$/1:InfoList/1:mpArray/1/0:Pos/0": 50.0,
+        "$/1:InfoList/1:mpArray/1/0:Pos/1": 0.0,
+        "$/1:InfoList/1:mpArray/1/0:Pos/2": 50.0,
+        "$/1:InfoList/1:mpArray/1/0:Pos/3": 0.0,
+        "$/1:InfoList/1:mpArray/1/1:Ang": 0.0,
+    }
+    restart = _fake_start_file(monkeypatch, table)
+    rows = arc_table(master)
+    entries = [(r["name"], r["type_hash"], unpack_entry(master, r)) for r in rows]
+    entries.append(("scr\\st900\\etc\\st900_HG_restart", 0x671F21DA, restart))
+    (config.game / MASTER).write_bytes(archive(entries))
+    report = replace_stage_ground(assets, config, 900, spec(snap_start_points=True))
+    (moved,) = report["start_points_moved"]["points"]
+    assert (moved["role"], moved["record"]) == ("restart", 0)
+    assert moved["after"]["position"][1] == pytest.approx(30.0, abs=0.5)  # onto the plateau of HEIGHTS
+    assert [a["target"] for a in report["archives"]] == [MASTER]
+    assert report["archives"][0]["verdict"] == "clean"
+    assert 30.0 in [round(h) for h in report["start_positions"][0]["ground"]]
+    assert len(report["warnings"]) == 1 and "restart position 1" in report["warnings"][0]  # outside the stage
+    assert replace_stage_ground(assets, config, 900, spec())["start_points_moved"] is None
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))

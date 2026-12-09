@@ -329,9 +329,10 @@ def register_tools(mcp, app):
         regenerate_navigation: bool = False,
         wall_inset: Annotated[float, Field(ge=0, le=1000)] = 0.0,
         reseat_placements: bool = False,
+        snap_start_points: bool = False,
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Replace the ground of an existing stage in one step: add a heightfield (hash-checked PGM or JSON in mod_sources) to the stage model (model_name, e.g. st615_md00) in the material and vertex format of template_mesh, remove remove_meshes (numbered as the model is now; template_mesh may be among them), cut floor triangles (surface flag floor_flag) inside cut_regions out of each named collision entry, add the new ground to them as a part in their floor group, optionally regenerate the navmesh from the walkable floor of the first named collision entry and move layout placements of the master archive that stood on the old ground onto the new one (reseat_placements), and report the ground under every start position. Returns private repacked archives with offline check verdicts; nothing is deployed. Engine acceptance is unverified."""
+        """Replace the ground of an existing stage in one step: add a heightfield (hash-checked PGM or JSON in mod_sources) to the stage model (model_name, e.g. st615_md00) in the material and vertex format of template_mesh, remove remove_meshes (numbered as the model is now; template_mesh may be among them), cut floor triangles (surface flag floor_flag) inside cut_regions out of each named collision entry, add the new ground to them as a part in their floor group, optionally regenerate the navmesh from the walkable floor of the first named collision entry and move layout placements of the master archive that stood on the old ground onto the new one (reseat_placements), move start positions over the new ground onto it (snap_start_points; entry points live in the shared game_main.arc, which then becomes part of the result), and report the ground under every start position. Returns private repacked archives with offline check verdicts; nothing is deployed. Engine acceptance is unverified."""
 
         def run():
             from .assets import relative_name
@@ -372,6 +373,7 @@ def register_tools(mcp, app):
                     "navigation": regenerate_navigation,
                     "wall_inset": wall_inset,
                     "reseat_placements": reseat_placements,
+                    "snap_start_points": snap_start_points,
                 },
                 [(b.target, b.archive_id) for b in base_archives or []],
             )

@@ -99,7 +99,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     parts), cut_regions ([{x, z, radius} or {x_min, x_max, z_min, z_max}, each
     with optional min_y / max_y]), cut_touching,
     floor_flag, navigation (bool; built from the first collision entry),
-    wall_inset, reseat_placements (bool).
+    wall_inset, reseat_placements (bool), snap_start_points (bool: start positions
+    over the new ground move onto it; entry points change game_main.arc).
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import parse_mod
@@ -289,8 +290,48 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         }
         archives.append(repack(nav_target, nav_opened, nav_base, {nav_rows[0]["index"]: (nav_raw, "ddda_generated_navigation_v1")}))
 
-    # Ground under the stage's start positions, read from the new archives.
+    # Start positions over the new ground move onto it (entry points live in game_main.arc).
     overrides = {t: raw for t, (_id, raw) in bases.items()} | built
+    snapped = None
+    if spec.get("snap_start_points"):
+        from .start_points import edit_start_points
+
+        new_surface = surface_query(vertices, triangles)
+        edits = []
+        for point in stage_start_points(config, stage, overrides):
+            if not point["used"]:
+                continue
+            x, y, z = point["position"]
+            heights = new_surface(x, z)
+            if heights and abs(max(heights) - y) > 1.0:
+                edits.append(
+                    {
+                        "role": point["role"],
+                        "record": point["record"],
+                        "expected_position": list(point["position"]),
+                        "position": [x, max(heights), z],
+                        "snap_to_ground": True,
+                    }
+                )
+        if edits:
+            ours = {a["target"]: a["repacked_archive_id"] for a in archives}
+            pairs = list(ours.items()) + [(t, i) for t, (i, _raw) in bases.items() if t not in ours]
+            snapped = edit_start_points(assets, config, stage, edits, pairs)
+            by_target = {a["target"]: a for a in archives}
+            for moved in snapped["archives"]:
+                by_target[moved["target"]] = {
+                    "target": moved["target"],
+                    "repacked_archive_id": moved["repacked_archive_id"],
+                    "continued_from": moved["continued_from"],
+                    "entries_changed": len(moved["changed"]) + by_target.get(moved["target"], {}).get("entries_changed", 0),
+                    "verdict": moved["verdict"],
+                    "new_findings": moved["new_findings"],
+                }
+                _, overrides[moved["target"]] = assets.read(moved["repacked_archive_id"], "asset_archive")
+            archives = list(by_target.values())
+            snapped = {"points": snapped["points"], "warnings": snapped["warnings"]}
+
+    # Ground under the stage's start positions, read from the new archives.
     starts, warnings, cache = [], [], {}
     for point in stage_start_points(config, stage, overrides):
         if not point["used"]:
@@ -319,6 +360,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         },
         "collision": collision_report,
         "placements": placements,
+        "start_points_moved": snapped,
         "navigation": navigation,
         "archives": archives,
         "start_positions": starts,

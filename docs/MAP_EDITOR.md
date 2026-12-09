@@ -266,7 +266,8 @@ replace_stage_ground(stage=615, model_name="st615_md00", template_mesh=12,
   size_x=3400, size_z=3400, origin_x=-1700, origin_z=-1700,
   base_height=-40, height_range=560, uv_repeat=5.3,
   cut_regions=[{"x": 0, "z": 0, "radius": 900}], cut_touching=true,
-  regenerate_navigation=true, wall_inset=30, reseat_placements=true)
+  regenerate_navigation=true, wall_inset=30, reseat_placements=true,
+  snap_start_points=true)
 ```
 
 It returns the repacked master archive (and navigation archive), their
@@ -277,7 +278,11 @@ takes its material before it goes. With `reseat_placements`, layout
 placements of the master archive that stood on removed ground (within 100
 units of a removed mesh or a cut collision triangle) are raised or lowered
 onto the new ground; placements on anything kept, and placements in other
-archives, stay where they are. The steps it runs, for doing them one
+archives, stay where they are. With `snap_start_points`, start positions
+over the new ground are moved onto it through `edit_start_points`; an
+entry point lives in the shared `game_main.arc`, so that archive then
+joins the result and must be applied with the others. In the viewer both
+are ticked by default. The steps it runs, for doing them one
 by one:
 
 1. Look at the stage model: `inspect_model` lists its meshes,

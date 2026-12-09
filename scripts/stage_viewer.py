@@ -128,6 +128,7 @@ PAGE = """<!doctype html>
  <label><input type="checkbox" id="gtouch"> also floor triangles that only reach into it (large floors)</label>
  <label><input type="checkbox" id="gnav"> regenerate navmesh, wall inset <input id="ginset" size="4" value="30"></label>
  <label><input type="checkbox" id="greseat" checked> move placements onto the new ground</label>
+ <label><input type="checkbox" id="gsnap" checked> move start positions onto the new ground</label>
  <div>name <input id="gname" size="9" placeholder="optional"></div>
  <div><button id="gbuild">build new ground candidate</button> <button id="gclear">clear</button></div>
  <div id="gresult" class="k"></div>
@@ -599,7 +600,7 @@ document.getElementById('gbuild').onclick = async () => {
     heights: groundHeights(), size_x: sizeX, size_z: sizeZ, origin: [ground.rect.x0, ground.rect.z0],
     uv_repeat: uv ?? Math.max(sizeX, sizeZ) / 640, cut: document.getElementById('gcut').checked, cut_touching: document.getElementById('gtouch').checked,
     navigation: document.getElementById('gnav').checked && !document.getElementById('gnav').disabled,
-    wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked,
+    wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked, snap: document.getElementById('gsnap').checked,
     name: document.getElementById('gname').value.trim() || null,
   };
   out.textContent = 'building… (can take a minute)';
@@ -611,6 +612,7 @@ document.getElementById('gbuild').onclick = async () => {
     res.collision.map(c => `<div>${esc(c.entry)}: cut ${c.cut ? c.cut.removed_triangles : 0}, ` +
       `added ${c.new_part.triangles} triangles</div>`).join('') +
     (res.placements ? `<div>placements moved: ${res.placements.moved}</div>` : '') +
+    (res.start_points_moved ? `<div>start positions moved: ${res.start_points_moved.points.length}</div>` : '') +
     (res.navigation ? `<div>navmesh ${res.navigation.generated.nodes} nodes (was ${res.navigation.shipped.nodes})</div>` : '') +
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}<br>` +
       `candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
@@ -727,6 +729,7 @@ def new_ground(body):
         "navigation": bool(body.get("navigation")),
         "wall_inset": body["wall_inset"],
         "reseat_placements": bool(body.get("reseat")),
+        "snap_start_points": bool(body.get("snap")),
     }
     if not isinstance(spec["model"], str) or not isinstance(spec["template_mesh"], int):
         raise ToolFailure("invalid_parameters", "Choose a model and a material mesh.")
