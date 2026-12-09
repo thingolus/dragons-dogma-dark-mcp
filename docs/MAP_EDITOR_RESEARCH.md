@@ -385,8 +385,12 @@ approval given at the desktop app.
 
 ## Open probes queued
 
-- Unidentified frequent entry type `0x73850d05` in st100 cell archives
-  (6,414 entries) — likely collision-adjacent; sample names needed.
-- `.way` (rAIWayPoint) and `.nav` (rNavigationMesh) internals — Ghidra DTI.
+- Resolved since first written: entry type `0x73850d05` is an `ARCS`
+  archive reference, and WAY and NAV are decoded (sections above).
+- Fields of the `ARCS` reference records; `.zon` beyond its XFS wrapper
+  (all 471 files use XFS types or trailing data the reviewed reader
+  refuses); `.sdl`, `.sap`, `.qct`, `.spn`, `.wfp`; node flag bits in WAY;
+  surface group flag bits in SBC; the fourth normal byte and the UV
+  convention of terrain-format vertices.
 - Whether `index` collisions inside one LOT are tolerated by the engine —
   needs a native trial (M5 scope).

@@ -5,6 +5,7 @@
   restore                                                     restore profile, then the save backup
   status                                                      show profile/save state
 
+--candidate A (or D2, D, E, C2, B, C, T) names a prepared candidate instead.
 --target/--asset may be repeated in pairs for edits that span several archives
 (an open-world terrain cell and its waypoint tiles). apply refuses candidates
 that fail the offline check unless --force is given. State is kept in
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ddda_mcp.common import digest  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.server import Application  # noqa: E402
-from ddda_mcp.stage_check import preflight  # noqa: E402
+from ddda_mcp.stage_check import named_candidate, preflight  # noqa: E402
 
 STATE = ROOT / "private" / "native-trial" / "profile-state.json"
 
@@ -32,9 +33,11 @@ def saves(app):
 
 
 def pairs_from(args, parser):
+    if args.candidate:
+        return named_candidate(STATE.parent, args.candidate)
     targets, assets = args.target or [], args.asset or []
     if not targets or len(targets) != len(assets):
-        parser.error("give --target and --asset in matching pairs")
+        parser.error("give --candidate, or --target and --asset in matching pairs")
     return list(zip(targets, assets, strict=True))
 
 
@@ -43,6 +46,7 @@ def main():
     parser.add_argument("command", choices=["check", "apply", "restore", "status"])
     parser.add_argument("--target", action="append")
     parser.add_argument("--asset", action="append")
+    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, E, C2, B, C or T)")
     parser.add_argument("--label", default="Map editor stage trial")
     parser.add_argument("--force", action="store_true", help="apply even if the offline check reports problems")
     args = parser.parse_args()

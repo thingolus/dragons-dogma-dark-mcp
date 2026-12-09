@@ -38,7 +38,9 @@ No in-game observation exists for any map-editor change. The game window
 could not be viewed or controlled in the sessions so far (that approval has
 to be given at the desktop app), so every trial stopped at the title screen.
 
-Next, with the owner at the PC: run the prepared trials in the order
+Next, with the owner at the PC: follow `docs/MAP_EDITOR_TRIALS.md` (one
+command per candidate, `--candidate A` and so on; an eighth candidate T
+covers an open-world terrain cell). In short, run the prepared trials in the order
 A (layout), D2 (existing mesh moved), D (new mesh), E (appended collision
 part), C2 (mesh + appended part), B (regenerated collision), C (mesh +
 regenerated collision) using `scripts/native_stage_trial.py`; candidate ids

@@ -2,7 +2,8 @@
 
 Created by **Thingolus**, MIT licensed. Branch `map-editor`; plan and status in
 [MAP_EDITOR_PLAN.md](../MAP_EDITOR_PLAN.md), format findings in
-[MAP_EDITOR_RESEARCH.md](MAP_EDITOR_RESEARCH.md).
+[MAP_EDITOR_RESEARCH.md](MAP_EDITOR_RESEARCH.md), and the runbook for the
+first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 
 **Read this first.** Everything here works on files. None of it has been
 observed in the running game yet: every writer below produces output that the

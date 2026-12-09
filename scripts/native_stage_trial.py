@@ -11,7 +11,8 @@ Usage:
   .venv/Scripts/python.exe scripts/native_stage_trial.py \
       --target nativePC/rom/stage/stage200/stage220.arc --asset <artifact id> \
       [--target ... --asset ...] [--minutes 20] [--force]
---target/--asset repeat in pairs for edits that span several archives.
+--target/--asset repeat in pairs for edits that span several archives;
+--candidate A (or D2, D, E, C2, B, C, T) names a prepared candidate instead.
 Create private/native-trial/stop to end the trial early.
 """
 
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ddda_mcp.common import digest  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.server import Application  # noqa: E402
-from ddda_mcp.stage_check import preflight  # noqa: E402
+from ddda_mcp.stage_check import named_candidate, preflight  # noqa: E402
 
 FOLDER = ROOT / "private" / "native-trial"
 
@@ -142,12 +143,17 @@ async def main(pairs, minutes, label, force=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--target", action="append", required=True)
-    parser.add_argument("--asset", action="append", required=True)
+    parser.add_argument("--target", action="append", default=[])
+    parser.add_argument("--asset", action="append", default=[])
+    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, E, C2, B, C or T)")
     parser.add_argument("--force", action="store_true", help="run even if the offline check reports problems")
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--label", default="Map editor native stage trial")
     args = parser.parse_args()
-    if len(args.target) != len(args.asset):
-        parser.error("give --target and --asset in matching pairs")
-    asyncio.run(main(list(zip(args.target, args.asset, strict=True)), args.minutes, args.label, args.force))
+    if args.candidate:
+        chosen = named_candidate(FOLDER, args.candidate)
+    elif args.target and len(args.target) == len(args.asset):
+        chosen = list(zip(args.target, args.asset, strict=True))
+    else:
+        parser.error("give --candidate, or --target and --asset in matching pairs")
+    asyncio.run(main(chosen, args.minutes, args.label, args.force))

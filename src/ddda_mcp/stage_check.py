@@ -361,6 +361,32 @@ def preflight(config, assets, pairs):
     return ok, reports
 
 
+def named_candidate(folder, key):
+    """Resolve a prepared trial candidate (A, D2, C2, ... or T) to [(target, archive id)].
+
+    Reads the private notes the preparation scripts wrote: candidates.json
+    for the single-archive stage candidates, whose entries are named
+    "<key>_<description>", and open_world_terrain_candidate.json for T.
+    """
+    import json
+    import re
+
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,7}", key):
+        raise ToolFailure("invalid_parameters", "Candidate keys are short names such as A, D2 or T.")
+    try:
+        if key.upper() == "T":
+            data = json.loads((folder / "open_world_terrain_candidate.json").read_text(encoding="utf-8-sig"))
+            rows = [data["split"], *data["waypoints"]]
+            return [(row["target"], row["asset"]) for row in rows]
+        data = json.loads((folder / "candidates.json").read_text(encoding="utf-8-sig"))
+        matches = [value for name, value in data.items() if name.split("_", 1)[0].upper() == key.upper() and isinstance(value, str)]
+        if len(matches) != 1:
+            raise ToolFailure("invalid_parameters", f"No single prepared candidate is named {key}.")
+        return [(data["target"], matches[0])]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ToolFailure("invalid_parameters", "Prepared candidate notes are missing or unreadable.") from exc
+
+
 def _content_changes(base_raw, raw):
     import hashlib
 
