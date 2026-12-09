@@ -549,3 +549,22 @@ def test_sculpt_stage_moves_start_points_and_touches_only_this_stage_in_the_shar
     # away from every start point the shared archive is not part of the result
     away = sculpt_report(assets, development, 100, [{"x": 20005.0, "z": 10005.0, "radius": 1.5, "height": 2.0}])
     assert "shared" not in {a["layer"] for a in away["archives"]}
+
+
+@pytest.mark.parametrize(("vertex_format", "has_tangent"), [(0xD8297028, True), (0xA7D7D036, False)])
+def test_normals_follow_in_every_float_format_and_uv_bytes_are_left_alone(vertex_format, has_tangent):
+    raw = bytearray(static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES))
+    mesh_off, vbuf = struct.unpack_from("<2I", raw, 0x30)
+    struct.pack_into("<I", raw, mesh_off + 20, vertex_format)
+    raw = bytes(raw)
+    slope = brush_delta([{"x": 0.0, "z": 0.0, "radius": 400.0, "height": 300.0}])
+    moved, stats = deform_heights(raw, slope)
+    assert stats["moved"] == stats["normals_sheared"] >= 3 and stats["moved_with_stale_normals"] == 0
+    changed_normal = changed_tangent = 0
+    for vertex in range(4):
+        at = vbuf + 28 * vertex
+        changed_normal += moved[at + 12 : at + 15] != raw[at + 12 : at + 15]
+        changed_tangent += moved[at + 16 : at + 19] != raw[at + 16 : at + 19]
+        assert moved[at + 15] == raw[at + 15] and moved[at + 19 : at + 28] == raw[at + 19 : at + 28]
+    assert changed_normal >= 3
+    assert (changed_tangent >= 1) if has_tangent else (changed_tangent == 0)

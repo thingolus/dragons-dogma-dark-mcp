@@ -251,9 +251,37 @@ the input bytes.
   uses an affected model.
 - **Normals**: for a height change d(x, z) the surface shears, so a normal
   becomes (nx - gx*ny, ny, nz - gz*ny) and a tangent (tx, ty + gx*tx +
-  gz*tz, tz) with gx, gz the slopes of d. That is applied to the 28-byte
-  terrain format, keeping each vector's stored length; other float formats
-  keep their stored normals because their layout is not decoded.
+  gz*tz, tz) with gx, gz the slopes of d, keeping each vector's stored
+  length. Where d also depends on height (level brushes) the horizontal
+  normal components and the tangent's height are first scaled by 1 + dd/dy.
+- **Normal and tangent bytes in all nine float formats**
+  (`vertex_format_normals.py`, `vertex_format_tangents.py`; 1,237 distinct
+  stage models, 22,476 meshes, 18,956,065 vertices, up to 60,000 vertices
+  tested per format): three bytes at +12 decode as (b - 127) / 127 to a
+  vector within 37 degrees of the smooth normal computed from the mesh's
+  own triangles on 87% to 100% of tested vertices in every format, and no
+  other offset exceeds 22%. Seven formats (5e7f202c, d8297028, 49b4f029,
+  afa6302d, 9399c033, 926fd02e, 747d1031) hold a second vector of the same
+  encoding at +16 whose fourth byte is 254 or 0 on every tested vertex (a
+  tangent with a side flag); it has unit length about as often as the
+  normal does. a7d7d036 (20 bytes) and 207d6037 (24 bytes) have UV data
+  there instead and their byte 15 is always 255. Shares of stage vertices:
+  5e7f202c 59%, a7d7d036 32%, d8297028 8%, the rest 1% together. A sculpt
+  now adjusts normals in all nine and tangents in the seven; before, only
+  5e7f202c was handled and about 39% of moved vertices kept old normals.
+  The meaning of byte 15 in the tangent formats is not known and it is
+  left as it is.
+- **Check of the adjusted normals** (`normal_agreement_any.py`, in memory):
+  every stage model of the stage 200, 220 and 320 master archives was
+  deformed by four steep hills sized to the model, and the stored normal
+  of each moved vertex compared with the smooth normal of the deformed
+  triangles. Share within 37 degrees before the edit / after it / had the
+  bytes been left alone: 5e7f202c 95.5% / 95.4% / 72.5% (1,456,972
+  vertices), a7d7d036 99.2% / 98.0% / 77.8% (782,096), d8297028 98.7% /
+  98.1% / 72.4% (104,563), 926fd02e 98.0% / 97.5% / 24.0%, 747d1031 97.2% /
+  96.7% / 38.1%, 49b4f029 98.9% / 96.2% / 43.3%, 207d6037 100% / 97.8% /
+  22.1%, 9399c033 100% / 100% / 4.5%, afa6302d 91.0% / 91.0% / 43.7%. The
+  adjustment keeps the normals as good as they were in every format.
 - **Coordinate spaces** seen in cell 49m47n's archives: the cell-named
   model and both collision files are cell-local; the water models in the
   same archive have extents of tens of thousands of units in other places

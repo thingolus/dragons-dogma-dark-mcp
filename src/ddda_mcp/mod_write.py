@@ -19,6 +19,22 @@ from .mod_mesh import mesh_positions, mesh_strip, parse_mod, strip_triangles
 
 FORMAT = 0x5E7F202C
 STRIDE = 28
+# Float-position vertex formats: the normal is three bytes at +12 as
+# (b - 127) / 127 in all nine; True where a tangent in the same encoding
+# follows at +16 (byte 19 is a handedness flag, 254 or 0), False where UVs
+# start there. From a local survey of stored bytes against normals computed
+# from the triangles (docs/MAP_EDITOR_RESEARCH.md).
+NORMAL_FORMATS = {
+    0x5E7F202C: True,
+    0xD8297028: True,
+    0x49B4F029: True,
+    0xAFA6302D: True,
+    0x9399C033: True,
+    0x926FD02E: True,
+    0x747D1031: True,
+    0xA7D7D036: False,
+    0x207D6037: False,
+}
 
 
 def invalid(message):
@@ -230,10 +246,9 @@ def deform_heights(raw, delta, gradient_step=4.0):
     """Shift vertex heights of a static-layout model in place by delta(x, y, z).
 
     Every mesh, material, strip, UV and vertex format is kept; only the y of
-    vertices where delta is non-zero changes. Meshes in the 28-byte reviewed
-    format also get their normal and tangent bytes sheared to match (their
-    stored length is kept); other float-position formats keep their stored
-    normals, whose layout is not decoded. Bounds are refitted only for
+    vertices where delta is non-zero changes. Moved vertices also get their
+    normal bytes, and tangent bytes where the format has them, sheared to
+    match (their stored length is kept). Bounds are refitted only for
     meshes, groups and the model when a vertex moved, so a delta that is
     zero everywhere returns the input unchanged. Returns (bytes, stats).
     Synthetic until a native trial.
@@ -279,7 +294,8 @@ def deform_heights(raw, delta, gradient_step=4.0):
                     stats["moved"] += 1
                     stats["largest_raise"] = max(stats["largest_raise"], shift)
                     stats["largest_drop"] = max(stats["largest_drop"], -shift)
-                    if mesh["format"] == FORMAT and mesh["stride"] == STRIDE:
+                    has_tangent = NORMAL_FORMATS.get(mesh["format"])
+                    if has_tangent is not None and mesh["stride"] >= (20 if has_tangent else 16):
                         gx = (delta(x + gradient_step, y, z) - delta(x - gradient_step, y, z)) / (
                             2 * gradient_step
                         )
@@ -293,18 +309,21 @@ def deform_heights(raw, delta, gradient_step=4.0):
                         ) / (2 * gradient_step)
                         keep = max(0.0, min(2.0, keep))
                         normal = [(raw[at + 12 + k] - 127.0) / 127.0 for k in range(3)]
-                        tangent = [(raw[at + 16 + k] - 127.0) / 127.0 for k in range(3)]
                         new_normal = [
                             keep * normal[0] - gx * normal[1],
                             normal[1],
                             keep * normal[2] - gz * normal[1],
                         ]
-                        new_tangent = [
-                            tangent[0],
-                            keep * tangent[1] + gx * tangent[0] + gz * tangent[2],
-                            tangent[2],
-                        ]
-                        for offset, old, new in ((12, normal, new_normal), (16, tangent, new_tangent)):
+                        vectors = [(12, normal, new_normal)]
+                        if has_tangent:
+                            tangent = [(raw[at + 16 + k] - 127.0) / 127.0 for k in range(3)]
+                            new_tangent = [
+                                tangent[0],
+                                keep * tangent[1] + gx * tangent[0] + gz * tangent[2],
+                                tangent[2],
+                            ]
+                            vectors.append((16, tangent, new_tangent))
+                        for offset, old, new in vectors:
                             old_length = math.sqrt(sum(c * c for c in old))
                             new_length = math.sqrt(sum(c * c for c in new))
                             if old_length > 1e-6 and new_length > 1e-6:
