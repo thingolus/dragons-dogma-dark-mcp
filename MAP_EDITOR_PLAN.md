@@ -104,7 +104,7 @@ Type hashes are `CRC32(resourceClassName) & 0x7FFFFFFF`, verified against [Gibbe
 | `.way` rAIWayPoint | 0x5F36B659 | open-world AI waypoint graph per cell (~309 in st100) | none public | no; M7 research |
 | `.sdl` rScheduler | 0x4C0DB839 | time-of-day/weather/water scheduling | shared MT format, no DD editor | no; M8 candidate (XFS test) |
 | `.wfp`/`.wep`/`.sky`/`.stc` | 0x0525AEE2 / 0x6186627D / 0x5EA7A3E9 / 0x3E356F93 | fog, weather effects, sky, stars | XFS-candidates, untested | probe with XFS editor in M2 |
-| `.zon` rZone | 0x1B520B68 | zones/triggers | unknown | M8 research |
+| `.zon` rZone | 0x1B520B68 | ambient sound zones: all 523 shipped files sit under `sound\se\stage\` and name class `SoundGenerator` or `SoundTrigger` in their header | magic `zon `, then a class name; body not decoded | M8 research (sound) |
 | `.stp` rStartPos | 0x671F21DA | entry/spawn/autosave/restart points | unknown, small | M5 prerequisite; likely XFS |
 | `.sce` rScenario | 0x65B275E5 | flag/door/gsf logic | unknown | M8 |
 | `.sap` rAIStageActionParameter | 0x089BEF2C | AI stage actions | full (dd-tools sap2xml) [SRC] | convertible; adopt in M2 |

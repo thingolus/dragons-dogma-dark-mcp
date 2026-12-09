@@ -1,3 +1,4 @@
+import math
 import struct
 
 import pytest
@@ -91,6 +92,50 @@ def test_navigation_from_collision_keeps_walkable_triangles():
     assert stats["skipped_triangles"] >= 1
     assert model["node_count"] == stats["nodes"]
     assert all(len(node["links"]) >= 1 for node in model["nodes"])
+
+
+def walled_floor():
+    """A 40 by 40 floor of unit-10 quads with a wall standing along its x = 0 side."""
+    vertices = [(10.0 * x, 0.0, 10.0 * z) for z in range(5) for x in range(5)]
+    triangles = []
+    for z in range(4):
+        for x in range(4):
+            a = z * 5 + x
+            triangles += [(a, a + 5, a + 1), (a + 1, a + 5, a + 6)]
+    base = len(vertices)
+    vertices += [(-1.0, -5.0, -10.0), (-1.0, 300.0, -10.0), (-1.0, -5.0, 50.0), (-1.0, 300.0, 50.0)]
+    triangles += [(base, base + 1, base + 2), (base + 2, base + 1, base + 3)]
+    return build_sbc(vertices, triangles)
+
+
+def test_wall_inset_moves_only_border_vertices_near_walls():
+    collision = walled_floor()
+    plain, _ = navigation_from_collision(collision)
+    inset, stats = navigation_from_collision(collision, wall_inset=4.0)
+    before = nav_vertices(plain, parse_nav(plain))
+    after = nav_vertices(inset, parse_nav(inset))
+    assert stats["wall_inset"]["moved_vertices"] == 5 and stats["wall_inset"]["undone_moves"] == 0
+    changed = [(b, a) for b, a in zip(before, after, strict=True) if b != a]
+    assert len(changed) == 5
+    for b, a in changed:
+        assert b[0] == 0.0 and a[0] == pytest.approx(3.0) and a[1:] == b[1:]
+    assert navigation_from_collision(collision, wall_inset=0.0)[0] == plain
+
+
+def test_wall_inset_is_limited_and_never_folds_a_triangle():
+    collision = walled_floor()
+    deep, stats = navigation_from_collision(collision, wall_inset=200.0)
+    after = nav_vertices(deep, parse_nav(deep))
+    before = nav_vertices(*(lambda raw: (raw, parse_nav(raw)))(navigation_from_collision(collision)[0]))
+    assert stats["wall_inset"]["border_vertices"] == 16
+    assert stats["wall_inset"]["moved_vertices"] + stats["wall_inset"]["undone_moves"] == 16
+    shifts = [math.dist(b, a) for b, a in zip(before, after, strict=True)]
+    assert max(shifts) <= 5.0 + 1e-4 and sum(1 for s in shifts if s > 0) == stats["wall_inset"]["moved_vertices"]
+    for node in parse_nav(deep)["nodes"]:
+        a, b, c = (after[i] for i in node["vertices"])
+        assert (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]) != 0
+    with pytest.raises(ToolFailure):
+        navigation_from_collision(collision, wall_inset=-1.0)
 
 
 def test_navigation_can_be_limited_to_surface_groups():

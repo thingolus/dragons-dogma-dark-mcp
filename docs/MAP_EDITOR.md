@@ -266,8 +266,11 @@ the ground of a stage the game already has. The steps, in order:
    The second, more detailed collision file (`st<N>e_...`) follows the
    visible surface in most stages; add the new mesh there the same way.
 5. `generate_navigation(collision, group_flags=[1])` builds a navmesh from
-   the walkable floor only. This is the least tested piece; leave the
-   shipped navmesh in place for a first trial unless it no longer fits.
+   the walkable floor only; `wall_inset=30` pulls its border back from
+   walls, as shipped navmeshes are (a median of 29 units). Only border
+   vertices move, so a wall standing in the middle of a floor does not cut
+   a hole. This is the least tested piece; leave the shipped navmesh in
+   place for a first trial unless it no longer fits.
 6. Check where the stage's start positions are (`export_stage_scene`), and
    keep the ground there or move them with `edit_start_points`
    (`snap_to_ground`, with the new archive in `base_archives`).

@@ -598,6 +598,20 @@ links, the node attribute bytes (nonzero on ~7% of nodes) and the shipped
 bounds padding. **Not native evidence**: engine pathfinding on a generated
 navmesh is untested.
 
+Distance from walls (`nav_inset_probe.py`): for the 67,641 border edges of
+the 51 shipped navmeshes whose stage master archive has collision walls
+(|normal y| < 0.3) within reach, the horizontal distance from the edge
+midpoint to the nearest wall reaching from 30 below to 200 above it is
+p10 6.8, p25 15, median 29, p75 59, p90 114 units. Per stage the median
+runs from 13 (stage 405) to 118 (stage 502); the Rift's border lies on its
+outer wall (0). The margin is authored, not a fixed agent radius.
+`navigation_from_collision(wall_inset=d)` moves every border vertex whose
+gap is below d straight away from the nearest wall point (or along its
+border's inward normal when it touches the wall), by at most half its
+shortest border edge, and undoes moves that would fold a triangle in plan
+view. On stage 220's floor with d = 30 it moves 4,090 of 4,861 border
+vertices and undoes 162; on stage 420 1,566 of 1,965 and 8.
+
 ## WAY open-world waypoint graphs (decoded, read path)
 
 Reader: `src/ddda_mcp/way.py`. **309 of 309** st100 waypoint files (in the
@@ -701,6 +715,17 @@ Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
   entry 10, is not referenced by any area), and which of the two archives
   holding the name list is read. Candidate G marks entries 10 and 27 in
   every language in both archives to find out where the names surface.
+
+## Zones (`.zon`): ambient sound, not gameplay
+
+Probes `zon_survey.py`, `zon_dump.py`. All 523 distinct `rZone` files in the
+stage archives are named `sound\se\stage\st<N>\...` (`seg_bg_*`, `tri_bg_*`)
+and start with `zon `, a version-like word and a class name, `SoundGenerator`
+(with a following `1`) or `SoundTrigger`. The named-field reader refuses them;
+sizes run from 195 bytes to 488 KB. They place ambient sound generators and
+triggers. A place built inside an existing stage keeps that stage's
+ambience until these are decoded; nothing else in the map-editor route
+depends on them.
 
 ## Stage registration (M5b) — status
 

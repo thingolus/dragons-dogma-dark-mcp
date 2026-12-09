@@ -713,6 +713,7 @@ def register_tools(mcp, app):
             list[Annotated[int, Field(ge=0, le=4294967295)]], Field(min_length=1, max_length=32)
         ]
         | None = None,
+        wall_inset: Annotated[float, Field(ge=0, le=1000)] = 0.0,
     ) -> Result:
         """Generate a private NAV v33 navmesh from the upward-facing triangles of an SBC collision resource (edge links, quadtree). group_flags keeps only surface groups with those flag words (inspect_collision lists them; 1 is the usual walkable floor). Synthetic until a native trial."""
 
@@ -721,7 +722,9 @@ def register_tools(mcp, app):
 
             app.config.require_development()
             _, raw = app.assets.read(collision_entry_id, "asset_blob")
-            generated, stats = navigation_from_collision(raw, min_up=min_up, group_flags=group_flags)
+            generated, stats = navigation_from_collision(
+                raw, min_up=min_up, group_flags=group_flags, wall_inset=wall_inset
+            )
             stored = app.assets.blob(
                 generated, {"format": "ddda_generated_navigation_v1", "source_entry": collision_entry_id}
             )
@@ -731,7 +734,8 @@ def register_tools(mcp, app):
                 "summary": navigation_summary(generated),
                 "native_acceptance": "unverified",
                 "limitations": "Triangle nodes with shared-edge links only; no off-mesh links, node "
-                "attributes, simplification or wall inset. Engine pathfinding is unverified.",
+                "attributes or simplification. wall_inset moves border vertices only, so a narrow "
+                "gap is not closed. Engine pathfinding is unverified.",
             }
 
         return await app.invoke("generate_navigation", run)
