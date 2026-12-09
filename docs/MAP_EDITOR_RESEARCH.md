@@ -716,6 +716,19 @@ Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
   holding the name list is read. Candidate G marks entries 10 and 27 in
   every language in both archives to find out where the names surface.
 
+## Interior maps (M8, read-only survey)
+
+Probe `map_survey.py`. Interior stage maps are textures in their own
+archives under `nativePC\rom\map\st<N>\` (52 stage folders plus
+`mmap_BKmap_ID.arc`): `map<N>_<RRCC>_ID.arc` for the map screen and
+`mm<N>_<RRCC>_ID.arc` for the minimap, one rTexture each (32,788 bytes
+decompressed in the files sampled). RRCC reads as a row and column of a
+tile grid (stage 220 runs 0001 to 0506); `d<NN>` variants exist for some
+tiles (perhaps door or discovery states). The Rift (stage 615) has no map
+folder at all. How a tile maps to world coordinates is not decoded, so
+maps cannot yet be redrawn for new ground; the TEX round trip
+(`export_texture` / `import_texture_dds`) can already exchange a tile image.
+
 ## Zones (`.zon`): ambient sound, not gameplay
 
 Probes `zon_survey.py`, `zon_dump.py`. All 523 distinct `rZone` files in the

@@ -74,7 +74,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     (indices in the model as it is now; may include template_mesh, since the
     new mesh has taken its material and format by then), collision (entry names or last
     parts), cut_regions ([{x, z, radius, min_y?, max_y?}]), cut_touching,
-    floor_flag, navigation (bool), wall_inset, reseat_placements (bool).
+    floor_flag, navigation (bool; built from the first collision entry),
+    wall_inset, reseat_placements (bool).
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import parse_mod
