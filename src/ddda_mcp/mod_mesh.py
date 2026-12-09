@@ -122,13 +122,26 @@ def parse_mod(raw):
 
 def mesh_strip(raw, model, mesh):
     at = model["ibuf_off"] + 2 * mesh["face_position"]
-    return struct.unpack_from(f"<{mesh['face_count']}H", raw, at)
+    try:
+        strip = struct.unpack_from(f"<{mesh['face_count']}H", raw, at)
+    except struct.error as exc:
+        raise ToolFailure("model_layout", "Mesh strip exceeds the index buffer.") from exc
+    if strip and not (mesh["min_vertex"] <= min(strip) and max(strip) <= mesh["max_vertex"]):
+        invalid(f"Mesh {mesh['mesh']} strip references a vertex outside its range.")
+    return strip
 
 
 def mesh_positions(raw, model, mesh):
     """Decode positions for the strip-index range of one mesh (f32 or s16-dequant)."""
     base = model["vbuf_off"] + mesh["vertex_offset"]
     positions = {}
+    needed = 12 if mesh["format"] in F32_POSITION_FORMATS else 8
+    if mesh["stride"] < needed or mesh["max_vertex"] - mesh["min_vertex"] > 65535:
+        invalid(f"Mesh {mesh['mesh']} stride or vertex range is inconsistent with its format.")
+    if mesh["format"] in QUANTIZED_POSITION_FORMATS and not all(
+        math.isfinite(c) for c in (*model["box_min"], *model["box_max"])
+    ):
+        invalid("Model bounds are not finite.")
     if mesh["format"] in F32_POSITION_FORMATS:
         for index in range(mesh["min_vertex"], mesh["max_vertex"] + 1):
             x, y, z = struct.unpack_from("<3f", raw, base + index * mesh["stride"])

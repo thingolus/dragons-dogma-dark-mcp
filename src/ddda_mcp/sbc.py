@@ -48,7 +48,11 @@ def parse_sbc(raw):
         face_start, faces, tri_start, tris, vertex_start, vertices, group = struct.unpack_from(
             "<7I", raw, at + 0x2C
         )
-        if tri_start + tris > tri_count or vertex_start + vertices > vertex_count:
+        if (
+            tri_start + tris > tri_count
+            or vertex_start + vertices > vertex_count
+            or face_start + faces > face_count
+        ):
             invalid(f"Collision part {index} ranges exceed the file totals.")
         parts.append(
             {
@@ -65,6 +69,8 @@ def parse_sbc(raw):
             }
         )
     pos += PART_SIZE * part_count
+    if face_count > 4_000_000 or group_count > 4096:
+        invalid("Collision counts are out of bounds.")
     chunks, total_nodes = [], 0
     for _ in range(part_count + 1):
         if raw[pos : pos + 4] != b"BVHC" or pos + CHUNK_HEADER > len(raw):
