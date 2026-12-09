@@ -720,7 +720,7 @@ Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
 
 Probes `zon_survey.py`, `zon_dump.py`. All 523 distinct `rZone` files in the
 stage archives are named `sound\se\stage\st<N>\...` (`seg_bg_*`, `tri_bg_*`)
-and start with `zon `, a version-like word and a class name, `SoundGenerator`
+and start with `zon\0`, a version-like word and a class name, `SoundGenerator`
 (with a following `1`) or `SoundTrigger`. The named-field reader refuses them;
 sizes run from 195 bytes to 488 KB. They place ambient sound generators and
 triggers. A place built inside an existing stage keeps that stage's
