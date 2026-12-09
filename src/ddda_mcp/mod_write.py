@@ -50,8 +50,48 @@ def _byte(component):
     return max(0, min(254, round(component * 127.0 + 127.0)))
 
 
-def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF):
-    """One 28-byte vertex record. `extra` is the fourth normal byte, whose meaning is unknown."""
+# Vertex formats the writers can emit, with their record size. All start with
+# a float position and four normal bytes; 5e7f202c continues with a tangent
+# and the UV pair twice, d8297028 with a tangent and one UV pair, a7d7d036
+# with one UV pair only (docs/MAP_EDITOR_RESEARCH.md, vertex format surveys).
+WRITABLE = {FORMAT: STRIDE, 0xD8297028: 24, 0xA7D7D036: 20}
+
+
+def _template(donor, template_mesh, fallback=False):
+    """Mesh that supplies material and entry words for new geometry, and the format to write."""
+
+    def usable(mesh):
+        return WRITABLE.get(mesh["format"]) == mesh["stride"]
+
+    meshes = donor["meshes"]
+    if template_mesh is not None:
+        chosen = next((m for m in meshes if m["mesh"] == template_mesh and usable(m)), None)
+        if chosen is None:
+            invalid("The requested template mesh does not exist or is not in a writable vertex format.")
+        return chosen, chosen["format"]
+    for wanted in WRITABLE:
+        chosen = next((m for m in meshes if m["format"] == wanted and usable(m)), None)
+        if chosen is not None:
+            return chosen, wanted
+    if fallback and meshes:
+        return meshes[0], FORMAT
+    invalid("No template mesh in a writable vertex format.")
+
+
+def writable_format(donor_raw, template_mesh=None, fallback=True):
+    """Vertex format new geometry gets in this donor: the template mesh's own format.
+
+    Without a template the first mesh in the 28-byte format is used, then the
+    first in another writable format. `fallback` allows a donor without any
+    writable mesh (the 28-byte format with its first mesh's material).
+    """
+    return _template(parse_mod(donor_raw), template_mesh, fallback)[1]
+
+
+def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF, vertex_format=FORMAT):
+    """One vertex record in a writable format. `extra` is the fourth normal byte, whose meaning is unknown."""
+    if vertex_format not in WRITABLE:
+        invalid("Vertex format is not writable.")
     normal = _unit(normal)
     if tangent is None:
         axis = (1.0, 0.0, 0.0) if abs(normal[0]) < 0.9 else (0.0, 0.0, 1.0)
@@ -62,12 +102,11 @@ def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF):
         packed_position = struct.pack("<3f", *position)
     except (OverflowError, struct.error) as exc:
         raise ToolFailure("model_layout", "Vertex position or UV is out of range.") from exc
-    return (
-        packed_position
-        + bytes([_byte(normal[0]), _byte(normal[1]), _byte(normal[2]), extra])
-        + bytes([_byte(tangent[0]), _byte(tangent[1]), _byte(tangent[2]), 0xFE])
-        + packed_uv * 2
-    )
+    packed_normal = bytes([_byte(normal[0]), _byte(normal[1]), _byte(normal[2]), extra])
+    if vertex_format == 0xA7D7D036:
+        return packed_position + packed_normal + packed_uv
+    packed_tangent = bytes([_byte(tangent[0]), _byte(tangent[1]), _byte(tangent[2]), 0xFE])
+    return packed_position + packed_normal + packed_tangent + packed_uv * (2 if vertex_format == FORMAT else 1)
 
 
 def smooth_normals(positions, triangles):
@@ -94,14 +133,33 @@ def triangles_to_strip(triangles):
     return strip
 
 
+def stitched_strips(strips):
+    """One index buffer from several strips, joined the way shipped models join them.
+
+    After each strip its last index is repeated (twice after an odd-length
+    strip, so every strip starts on an even slot), followed by the first
+    index of the next strip, or zero after the last one. No mesh draws
+    these joining slots. Returns the packed buffer and each strip's first
+    slot.
+    """
+    out, starts = [], []
+    for number, strip in enumerate(strips):
+        starts.append(len(out))
+        out += strip
+        out += [strip[-1]] * (2 if len(strip) % 2 else 1)
+        out.append(strips[number + 1][0] if number + 1 < len(strips) else 0)
+    return struct.pack(f"<{len(out)}H", *out), starts
+
+
 def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
     """Serialize one mesh into a copy of the donor's structure.
 
-    vertex_records are 28-byte records in the reviewed format (see
-    encode_vertex). The donor's first mesh in that vertex format (or its
-    first mesh when it has none) supplies material, group, LOD and the
-    unexplained mesh-entry words, so the material's shader already expects
-    this vertex layout where the donor allows it.
+    vertex_records are records in the template mesh's vertex format (see
+    writable_format and encode_vertex). The template mesh supplies
+    material, group, LOD and the unexplained mesh-entry words, so the
+    material's shader already expects this vertex layout. A donor without
+    any mesh in a writable format gets the 28-byte format with its first
+    mesh's material, which may not render correctly.
     """
     donor = parse_mod(donor_raw)
     groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
@@ -111,8 +169,10 @@ def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
         invalid("Donor model has no usable mesh.")
     if not 3 <= len(vertex_records) <= 65535 or not 1 <= len(triangles) <= 300000:
         invalid("Static models support 3-65535 vertices and 1-300000 triangles.")
-    if any(len(record) != STRIDE for record in vertex_records):
-        invalid("Vertex records must be 28 bytes in the reviewed format.")
+    source, vertex_format = _template(donor, template_mesh, fallback=True)
+    stride = WRITABLE[vertex_format]
+    if any(len(record) != stride for record in vertex_records):
+        invalid(f"Vertex records must be {stride} bytes for the template mesh's vertex format.")
     for tri in triangles:
         if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertex_records) for i in tri):
             invalid("Triangles need three distinct in-range vertex indices.")
@@ -126,19 +186,13 @@ def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
     half = [(hi[k] - lo[k]) / 2 for k in range(3)]
     strip = triangles_to_strip(triangles)
     vbuf = b"".join(vertex_records)
-    ibuf = struct.pack(f"<{len(strip)}H", *strip)
-    ibuf += b"\0" * (-len(ibuf) % 4)
+    ibuf, _starts = stitched_strips([strip])
     index_total = len(ibuf) // 2
 
-    source = next((m for m in donor["meshes"] if m["format"] == FORMAT), donor["meshes"][0])
-    if template_mesh is not None:
-        source = next((m for m in donor["meshes"] if m["mesh"] == template_mesh and m["format"] == FORMAT), None)
-        if source is None:
-            invalid("The requested template mesh does not exist or is not in the writable vertex format.")
     entry = bytearray(donor_raw[mesh_off + 48 * source["mesh"] : mesh_off + 48 * source["mesh"] + 48])
     struct.pack_into("<H", entry, 2, len(vertex_records))
-    entry[10] = STRIDE
-    struct.pack_into("<3I", entry, 12, 0, 0, FORMAT)
+    entry[10] = stride
+    struct.pack_into("<3I", entry, 12, 0, 0, vertex_format)
     struct.pack_into("<3I", entry, 24, 0, len(strip), 0)
     entry[36:40] = b"\x00\x01\x01\x00"
     struct.pack_into("<2H", entry, 40, 0, len(vertex_records) - 1)
@@ -399,9 +453,12 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
     """Add one mesh to a multi-mesh model, leaving every existing mesh's bytes unchanged.
 
     The new mesh copies material, group, LOD and unexplained entry words from
-    a template mesh (default: the first mesh already in the writable format)
-    and gets its own vertex-buffer region and strip appended at the end.
-    Shipped models separate strips by two index slots; that spacing is kept.
+    a template mesh (default: the first mesh already in a writable format)
+    and is written in that mesh's vertex format, with its own vertex-buffer
+    region and strip appended at the end.
+    The strip is joined to the previous one as in shipped models (see
+    stitched_strips); only the joining slots after the donor's last strip
+    are rewritten.
     """
     donor = parse_mod(donor_raw)
     count = donor["mesh_count"]
@@ -410,16 +467,12 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
         invalid("Donor model does not use the reviewed static layout.")
     if struct.unpack_from("<I", donor_raw, 0x80)[0] != count:
         invalid("Donor header mesh count word differs from its mesh table.")
-    candidates = [m for m in donor["meshes"] if m["format"] == FORMAT]
-    if template_mesh is not None:
-        candidates = [m for m in donor["meshes"] if m["mesh"] == template_mesh and m["format"] == FORMAT]
-    if not candidates:
-        invalid("No template mesh in the writable vertex format.")
-    template = candidates[0]
+    template, vertex_format = _template(donor, template_mesh)
+    stride = WRITABLE[vertex_format]
     if not 3 <= len(vertex_records) <= 65535 or not 1 <= len(triangles) <= 300000:
         invalid("Static meshes support 3-65535 vertices and 1-300000 triangles.")
-    if any(len(record) != STRIDE for record in vertex_records):
-        invalid("Vertex records must be 28 bytes in the reviewed format.")
+    if any(len(record) != stride for record in vertex_records):
+        invalid(f"Vertex records must be {stride} bytes for the template mesh's vertex format.")
     for tri in triangles:
         if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertex_records) for i in tri):
             invalid("Triangles need three distinct in-range vertex indices.")
@@ -435,15 +488,22 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
     old_vbuf = donor_raw[vbuf_off:ibuf_off]
     old_ibuf = donor_raw[ibuf_off:end_off]
     strip = triangles_to_strip(triangles)
-    face_position = len(old_ibuf) // 2 + 2
-    new_ibuf = old_ibuf + b"\0" * 4 + struct.pack(f"<{len(strip)}H", *strip)
-    new_ibuf += b"\0" * (-len(new_ibuf) % 4)
+    used = len(old_ibuf) // 2
+    if len(donor["meshes"]) == count:
+        used = max(m["face_position"] + m["face_count"] for m in donor["meshes"])
+    if used < 1:
+        invalid("Donor model has no strip to join the new mesh to.")
+    last = struct.unpack_from("<H", old_ibuf, 2 * (used - 1))[0]
+    joint = [last] * (2 if used % 2 else 1) + [strip[0]]
+    face_position = used + len(joint)
+    tail, _starts = stitched_strips([strip])
+    new_ibuf = old_ibuf[: 2 * used] + struct.pack(f"<{len(joint)}H", *joint) + tail
     new_vbuf = old_vbuf + b"".join(vertex_records)
 
     entry = bytearray(donor_raw[mesh_off + 48 * template["mesh"] : mesh_off + 48 * template["mesh"] + 48])
     struct.pack_into("<H", entry, 2, len(vertex_records))
-    entry[10] = STRIDE
-    struct.pack_into("<3I", entry, 12, 0, len(old_vbuf), FORMAT)
+    entry[10] = stride
+    struct.pack_into("<3I", entry, 12, 0, len(old_vbuf), vertex_format)
     struct.pack_into("<3I", entry, 24, face_position, len(strip), 0)
     entry[38] = min(count + 1, 255)
     struct.pack_into("<2H", entry, 40, 0, len(vertex_records) - 1)
@@ -513,6 +573,121 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
 COMPONENT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 MAX_GLTF = 64 * 1024 * 1024
+
+
+def remove_static_mesh(raw, mesh_index):
+    """Drop one mesh from a multi-mesh model: its entry, bounds record, vertices and strip.
+
+    Shipped static models store each mesh's vertices as one run, in mesh
+    order; meshes of one format share a block and index into it. The
+    vertex buffer is closed up, later meshes of the same block are
+    re-indexed, later blocks move down, and the index buffer is rebuilt
+    from the remaining strips, so every remaining mesh decodes to the same
+    vertices and triangles as before. Group and material tables and the
+    model bounds are left as they are (quantized vertex formats depend on
+    the bounds), also where nothing uses an entry any more.
+    """
+    model = parse_mod(raw)
+    count = model["mesh_count"]
+    groups_off, _materials_off, mesh_off, vbuf_off, ibuf_off, end_off = struct.unpack_from("<6I", raw, 0x28)
+    if groups_off != 0x84 or vbuf_off != mesh_off + 192 * count or len(raw) != end_off + 4:
+        invalid("Model does not use the reviewed static layout.")
+    if struct.unpack_from("<I", raw, 0x80)[0] != count:
+        invalid("Header mesh count word differs from the mesh table.")
+    meshes = model["meshes"]
+    if len(meshes) != count or any(m["vertex_base"] for m in meshes):
+        invalid("Models with empty mesh entries or more than 65,536 vertices per block are not supported.")
+    if count < 2:
+        invalid("The last mesh of a model cannot be removed.")
+    target = next((m for m in meshes if m["mesh"] == mesh_index), None)
+    if target is None:
+        invalid("The mesh to remove does not exist.")
+
+    def span(mesh):
+        first = mesh["vertex_start"] + mesh["min_vertex"] * mesh["stride"]
+        return first, mesh["vertex_start"] + (mesh["max_vertex"] + 1) * mesh["stride"]
+
+    cut_from, cut_to = span(target)
+    cut = cut_to - cut_from
+    dropped = target["vertex_count"]
+    if cut != dropped * target["stride"] or dropped > model["vertex_total"]:
+        invalid("The mesh's vertex count differs from its index range or the model's total.")
+    entries = bytearray(raw[mesh_off : mesh_off + 48 * count])
+    kept, strips, before = [], [], {}
+    for mesh in meshes:
+        if mesh is target:
+            continue
+        first, last = span(mesh)
+        strip = list(mesh_strip(raw, model, mesh))
+        if not strip:
+            invalid("A mesh without a strip cannot be carried over.")
+        before[mesh["mesh"]] = (raw[vbuf_off + first : vbuf_off + last], tuple(strip))
+        at = 48 * mesh["mesh"]
+        if last <= cut_from:
+            pass
+        elif first < cut_to:
+            invalid("Another mesh shares vertices with the mesh to remove.")
+        elif mesh["vertex_offset"] >= cut_to:
+            struct.pack_into("<I", entries, at + 16, mesh["vertex_offset"] - cut)
+        elif (
+            mesh["vertex_offset"] == target["vertex_offset"]
+            and mesh["stride"] == target["stride"]
+            and mesh["vertex_position"] >= dropped
+        ):
+            strip = [index - dropped for index in strip]
+            struct.pack_into("<I", entries, at + 12, mesh["vertex_position"] - dropped)
+            struct.pack_into("<2H", entries, at + 40, mesh["min_vertex"] - dropped, mesh["max_vertex"] - dropped)
+        else:
+            invalid("The vertex blocks of this model are not laid out in the reviewed way.")
+        kept.append(mesh)
+        strips.append(strip)
+    new_ibuf, starts = stitched_strips(strips)
+    for mesh, start in zip(kept, starts, strict=True):
+        struct.pack_into("<I", entries, 48 * mesh["mesh"] + 24, start)
+    # Byte 38 numbers the meshes 1..n in some other order in every shipped
+    # model; keep it a numbering without a hole.
+    numbers = [entries[48 * k + 38] for k in range(count)]
+    if sorted(numbers) == list(range(1, count + 1)):
+        for k in range(count):
+            if numbers[k] > numbers[mesh_index]:
+                entries[48 * k + 38] = numbers[k] - 1
+    del entries[48 * mesh_index : 48 * mesh_index + 48]
+    envelopes = bytearray(raw[mesh_off + 48 * count : vbuf_off])
+    del envelopes[144 * mesh_index : 144 * mesh_index + 144]
+    old_vbuf = raw[vbuf_off:ibuf_off]
+    new_vbuf = old_vbuf[:cut_from] + old_vbuf[cut_to:]
+    gone = len(strip_triangles(mesh_strip(raw, model, target)))
+
+    header = bytearray(raw[:0x84])
+    new_vbuf_off = mesh_off + len(entries) + len(envelopes)
+    new_ibuf_off = new_vbuf_off + len(new_vbuf)
+    new_end_off = new_ibuf_off + len(new_ibuf)
+    struct.pack_into("<H", header, 8, count - 1)
+    struct.pack_into(
+        "<4I",
+        header,
+        12,
+        model["vertex_total"] - dropped,
+        len(new_ibuf) // 2,
+        max(model["edge_total"] - gone, 0),
+        len(new_vbuf),
+    )
+    struct.pack_into("<3I", header, 0x34, new_vbuf_off, new_ibuf_off, new_end_off)
+    struct.pack_into("<I", header, 0x80, count - 1)
+    out = bytes(header) + raw[0x84:mesh_off] + bytes(entries) + bytes(envelopes) + new_vbuf + new_ibuf + b"\0" * 4
+
+    verified = parse_mod(out)
+    if verified["mesh_count"] != count - 1 or len(verified["meshes"]) != count - 1:
+        invalid("Written model does not read back with one mesh fewer.")
+    for old, new in zip(kept, verified["meshes"], strict=True):
+        first, last = span(new)
+        vertices, strip = before[old["mesh"]]
+        shift = old["min_vertex"] - new["min_vertex"]
+        if out[new_vbuf_off + first : new_vbuf_off + last] != vertices or tuple(
+            index + shift for index in mesh_strip(out, verified, new)
+        ) != strip:
+            invalid("A remaining mesh does not read back unchanged.")
+    return out
 
 
 def read_gltf(data):
@@ -611,8 +786,10 @@ def static_mod_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0
     normals = geometry["normals"] or smooth_normals(positions, geometry["triangles"])
     if geometry["uvs"] is None:
         return static_mod_from_geometry(donor_raw, positions, geometry["triangles"]), geometry
+    vertex_format = writable_format(donor_raw)
     records = [
-        encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, geometry["uvs"], strict=True)
+        encode_vertex(p, n, uv, vertex_format=vertex_format)
+        for p, n, uv in zip(positions, normals, geometry["uvs"], strict=True)
     ]
     return build_static_mod(donor_raw, records, geometry["triangles"]), geometry
 
@@ -628,7 +805,11 @@ def append_mesh_from_gltf(
     triangles = list(geometry["triangles"])
     normals = geometry["normals"] or smooth_normals(positions, triangles)
     uvs = geometry["uvs"] or [(0.0, 0.0)] * len(positions)
-    records = [encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)]
+    vertex_format = writable_format(donor_raw, template_mesh, fallback=False)
+    records = [
+        encode_vertex(p, n, uv, vertex_format=vertex_format)
+        for p, n, uv in zip(positions, normals, uvs, strict=True)
+    ]
     if double_sided:
         triangles = triangles + [(t[0], t[2], t[1]) for t in triangles]
     return append_static_mesh(donor_raw, records, triangles, template_mesh), geometry
@@ -643,7 +824,9 @@ def static_mod_from_geometry(donor_raw, positions, triangles, uvs=None):
         span_z = (max(zs) - min(zs)) or 1.0
         uvs = [((p[0] - min(xs)) / span_x, (p[2] - min(zs)) / span_z) for p in positions]
     normals = smooth_normals(positions, triangles)
+    vertex_format = writable_format(donor_raw)
     records = [
-        encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)
+        encode_vertex(p, n, uv, vertex_format=vertex_format)
+        for p, n, uv in zip(positions, normals, uvs, strict=True)
     ]
     return build_static_mod(donor_raw, records, triangles)

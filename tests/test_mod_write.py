@@ -219,3 +219,65 @@ def test_group_sphere_is_refitted_when_the_template_uses_a_later_material():
     assert parse_mod(build_static_mod(bytes(donor), records, TRIANGLES, template_mesh=0))["mesh_count"] == 1
     with pytest.raises(ToolFailure):
         build_static_mod(bytes(donor), records, TRIANGLES, template_mesh=3)
+
+
+def donor_in(vertex_format, stride):
+    """The synthetic donor with its one mesh declared in another vertex format."""
+    donor = bytearray(donor_mod())
+    mesh_off = 0x84 + 32 + 128
+    donor[mesh_off + 10] = stride
+    struct.pack_into("<I", donor, mesh_off + 20, vertex_format)
+    return bytes(donor)
+
+
+@pytest.mark.parametrize(("vertex_format", "stride", "uv_at"), [(0xA7D7D036, 20, 16), (0xD8297028, 24, 20), (FORMAT, 28, 20)])
+def test_new_geometry_is_written_in_the_template_mesh_format(vertex_format, stride, uv_at):
+    from ddda_mcp.mod_write import append_static_mesh, writable_format
+
+    donor = donor_in(vertex_format, stride)
+    assert writable_format(donor) == vertex_format
+    record = encode_vertex((1.0, 2.0, 3.0), (0.0, 1.0, 0.0), uv=(0.25, 0.5), vertex_format=vertex_format)
+    assert len(record) == stride and struct.unpack_from("<3f", record) == (1.0, 2.0, 3.0)
+    assert record[12:16] == bytes([127, 254, 127, 255]) and struct.unpack_from("<2e", record, uv_at) == (0.25, 0.5)
+    if stride >= 24:
+        assert record[16:20] == bytes([254, 127, 127, 254])
+    if stride == 28:
+        assert record[24:28] == record[20:24]
+    raw = static_mod_from_geometry(donor, QUAD, TRIANGLES)
+    model = parse_mod(raw)
+    mesh = model["meshes"][0]
+    assert (mesh["format"], mesh["stride"], mesh["vertex_count"]) == (vertex_format, stride, 4)
+    assert struct.unpack_from("<I", raw, 0x18)[0] == 4 * stride
+    assert list(mesh_positions(raw, model, mesh).values()) == [tuple(p) for p in QUAD]
+    assert strip_triangles(mesh_strip(raw, model, mesh)) == TRIANGLES
+    shifted = [(x + 50.0, y, z) for x, y, z in QUAD]
+    records = [encode_vertex(p, (0.0, 1.0, 0.0), vertex_format=vertex_format) for p in shifted]
+    two = append_static_mesh(raw, records, TRIANGLES)
+    both = parse_mod(two)
+    assert [(m["format"], m["stride"]) for m in both["meshes"]] == [(vertex_format, stride)] * 2
+    assert list(mesh_positions(two, both, both["meshes"][1]).values()) == [tuple(p) for p in shifted]
+    assert list(mesh_positions(two, both, both["meshes"][0]).values()) == [tuple(p) for p in QUAD]
+    wrong = [encode_vertex(p, (0.0, 1.0, 0.0), vertex_format=vertex_format) + b"\0" for p in shifted]
+    with pytest.raises(ToolFailure):
+        append_static_mesh(raw, wrong, TRIANGLES)
+    with pytest.raises(ToolFailure):
+        build_static_mod(donor, wrong, TRIANGLES)
+
+
+def test_unwritable_formats_are_refused_or_fall_back_to_the_reviewed_one():
+    from ddda_mcp.mod_write import append_static_mesh, writable_format
+
+    odd = donor_in(0x207D6037, 24)
+    with pytest.raises(ToolFailure):
+        encode_vertex((0.0, 0.0, 0.0), (0.0, 1.0, 0.0), vertex_format=0x207D6037)
+    assert writable_format(odd) == FORMAT
+    with pytest.raises(ToolFailure):
+        writable_format(odd, fallback=False)
+    with pytest.raises(ToolFailure):
+        writable_format(odd, template_mesh=0)
+    records = [encode_vertex(p, (0.0, 1.0, 0.0)) for p in QUAD]
+    assert parse_mod(build_static_mod(odd, records, TRIANGLES))["meshes"][0]["format"] == FORMAT
+    with pytest.raises(ToolFailure):
+        append_static_mesh(odd, records, TRIANGLES)
+    # a format hash with the wrong record size is not treated as writable
+    assert writable_format(donor_in(0xA7D7D036, 24)) == FORMAT

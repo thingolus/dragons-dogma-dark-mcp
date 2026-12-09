@@ -17,7 +17,13 @@ from ddda_mcp.common import ToolFailure
 from ddda_mcp.game_parameters import parse
 from ddda_mcp.gpl import edit_units, group_overview
 from ddda_mcp.mod_mesh import mesh_positions, mesh_strip, model_summary, model_to_gltf, parse_mod
-from ddda_mcp.mod_write import append_static_mesh, deform_heights, read_gltf, static_mod_from_geometry
+from ddda_mcp.mod_write import (
+    append_static_mesh,
+    deform_heights,
+    read_gltf,
+    remove_static_mesh,
+    static_mod_from_geometry,
+)
 from ddda_mcp.mrl import material_summary
 from ddda_mcp.nav import build_nav, nav_vertices, navigation_summary, parse_nav, parse_tree
 from ddda_mcp.sbc import (
@@ -46,6 +52,18 @@ def read_model(raw):
     model_to_gltf(raw)
     append_static_mesh(raw, [raw[0:28]] * 3, [(0, 1, 2)])
     deform_heights(raw, lambda x, y, z: 0.25 * x + 1.0)
+
+
+def remove_meshes(raw):
+    for number in (2, 0, 0):
+        raw = remove_static_mesh(raw, number)
+
+
+def three_mesh_model():
+    raw = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    for _ in range(2):
+        raw = append_static_mesh(raw, [raw[0:28]] * 3, [(0, 1, 2)])
+    return raw
 
 
 def read_collision(raw):
@@ -93,6 +111,7 @@ def read_terrain(raw):
 GRID_VERTICES, GRID_TRIANGLES = grid(3)
 CASES = {
     "mod": (static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES), read_model),
+    "mod_remove": (three_mesh_model(), remove_meshes),
     "sbc": (build_sbc(GRID_VERTICES, GRID_TRIANGLES, group_flags=[1, 2]), read_collision),
     "nav": (build_nav(GRID_VERTICES, GRID_TRIANGLES), read_navigation),
     "gpl": (GPL_SAMPLE, read_groups),

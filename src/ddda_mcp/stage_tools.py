@@ -212,9 +212,11 @@ def register_tools(mcp, app):
                 "used_source_uvs": geometry["uvs"] is not None,
                 "summary": model_summary(built),
                 "native_acceptance": "unverified",
-                "limitations": "One static mesh in vertex format 0x5e7f202c using the donor's first "
-                "material and group; node transforms, skins and materials in the glTF are ignored; "
-                "one normal byte has unknown meaning. Engine rendering is unverified.",
+                "limitations": "One static mesh in the vertex format and material of a donor mesh "
+                "(the first in format 0x5e7f202c, else 0xd8297028, else 0xa7d7d036; a donor with "
+                "none of these gets 0x5e7f202c with its first material, which may not render); node "
+                "transforms, skins and materials in the glTF are ignored; one normal byte has "
+                "unknown meaning. Engine rendering is unverified.",
             }
 
         return await app.invoke("import_model_gltf", run)
@@ -274,7 +276,8 @@ def register_tools(mcp, app):
                 **stored,
                 **stats,
                 "native_acceptance": "unverified",
-                "limitations": "One mesh in vertex format 0x5e7f202c with the donor's material; every "
+                "limitations": "One mesh in the vertex format and material of one donor mesh "
+                "(template_mesh, or the first in a writable format); every "
                 "other mesh of the donor is dropped. Neighbouring cells are not consulted, so shared "
                 "edges only match if the heightmap makes them match. Engine rendering is unverified.",
             }
@@ -434,11 +437,58 @@ def register_tools(mcp, app):
                 "new_mesh": summary["meshes"][-1],
                 "meshes": len(summary["meshes"]),
                 "native_acceptance": "unverified",
-                "limitations": "The new mesh uses vertex format 0x5e7f202c and copies material, group "
-                "and LOD from the first mesh already in that format. Engine rendering is unverified.",
+                "limitations": "The new mesh copies vertex format, material, group and LOD from "
+                "template_mesh, or from the first mesh in a writable format (0x5e7f202c, 0xd8297028 "
+                "or 0xa7d7d036). Engine rendering is unverified.",
             }
 
         return await app.invoke("append_model_mesh_gltf", run)
+
+    @mcp.tool(annotations=Write)
+    async def remove_model_meshes(
+        model_entry_id: str,
+        meshes: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(min_length=1, max_length=64)],
+    ) -> Result:
+        """Remove meshes (numbers from inspect_model) from a MOD v212 static model, with their vertices and strips; every remaining mesh keeps its geometry and material. Use it to clear old ground before adding new geometry. Synthetic until a native trial."""
+
+        def run():
+            from .common import ToolFailure
+            from .mod_mesh import model_summary
+            from .mod_write import remove_static_mesh
+
+            app.config.require_development()
+            if len(set(meshes)) != len(meshes):
+                raise ToolFailure("model_layout", "List each mesh once.")
+            data, built = app.assets.read(model_entry_id, "asset_blob")
+            before = {m["mesh"]: m for m in model_summary(built)["meshes"]}
+            for number in sorted(meshes, reverse=True):
+                built = remove_static_mesh(built, number)
+            stored = app.assets.blob(
+                built,
+                {
+                    "format": "ddda_mod_0212_mesh_remove_v1",
+                    "base_id": model_entry_id,
+                    "base_sha256": data["sha256"],
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                    "removed_meshes": sorted(meshes),
+                },
+            )
+            summary = model_summary(built)
+            return {
+                **stored,
+                "removed": [before[number] for number in sorted(meshes)],
+                "meshes": len(summary["meshes"]),
+                "renumbered": "Remaining meshes are numbered again from 0 in their old order; "
+                "call inspect_model before using template_mesh or removing more.",
+                "native_acceptance": "unverified",
+                "limitations": "Group and material tables and the model bounds stay as they were, "
+                "also where nothing uses an entry any more. Collision, navigation and placements are "
+                "separate files and are not changed. Models with more than 65,536 vertices in one "
+                "vertex block are refused. Engine rendering is unverified.",
+            }
+
+        return await app.invoke("remove_model_meshes", run)
 
     @mcp.tool(annotations=Write)
     async def generate_collision(

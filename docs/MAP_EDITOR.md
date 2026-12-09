@@ -23,7 +23,7 @@ artifacts that a journaled profile can apply and roll back.
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
-| Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
+| Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model), `remove_model_meshes` (take meshes out) | Three vertex formats; donor supplies materials |
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
 | Raise or lower existing ground | viewer brush mode; `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
@@ -98,6 +98,15 @@ Custom geometry, the conservative way:
    floor.
 4. Repack both entries into one archive and try it with the trial script.
 
+To clear old ground first, `remove_model_meshes(model_entry, [numbers])`
+takes meshes out of a model together with their vertices and strips and
+leaves every other mesh (sky, fog, distant scenery) exactly as it was.
+`inspect_model` lists the mesh numbers, and `inspect_materials` shows
+which textures each uses. Remaining meshes are numbered again from 0, so
+inspect the result before naming a `template_mesh`. Removal does not touch
+collision, navigation or placements; those are separate files. Models whose
+vertex blocks exceed 65,536 vertices are refused (2% of stage models).
+
 ## Terrain from a heightmap
 
 The open world is a grid of cells; each cell's terrain model is cell-local,
@@ -114,8 +123,8 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
    expected_sha256, base_height, height_range)` turns a PGM (or a JSON
    `{"heights": [[...]]}` grid of absolute heights) into a single-mesh
    model. Use the cell's own model as donor so the material stays valid.
-   The new surface takes the material of one donor mesh: the first one in
-   the writable format, or `template_mesh`. `inspect_materials(material
+   The new surface takes the material and vertex format of one donor
+   mesh: the first one in a writable format, or `template_mesh`. `inspect_materials(material
    entry, model entry)` lists every mesh with its textures so you can pick.
 3. `generate_collision(model, reference_collision_entry_id=<the cell's
    st100h_<m>m<n>n_mrg00 entry>)` makes it walkable and copies the surface
@@ -281,10 +290,12 @@ buttons.
 - **New stage IDs are not possible with these tools.** Stage archives are
   registered inside the executable; this work only replaces or extends
   content of stages the game already knows.
-- Mesh writing covers one vertex format (the 28-byte terrain format), one
-  mesh at a time, with a material the donor already has (chosen with
-  `template_mesh` from meshes in that format). One normal byte has unknown
-  meaning. Materials can be read (texture bindings only) but not written,
+- Mesh writing covers three vertex formats (5e7f202c, d8297028 and
+  a7d7d036, together 99% of stage vertices), one mesh at a time, with a
+  material the donor already has. New geometry is written in the format of
+  the mesh whose material it takes (`template_mesh`, or the first mesh in
+  a writable format), so the material's shader gets the vertex layout it
+  already uses. One normal byte has unknown meaning. Materials can be read (texture bindings only) but not written,
   so there are no new textures or shaders.
 - Generated collision uses single-triangle faces and a generated edge rule
   (about 97% agreement with shipped data); surface group flag meanings are

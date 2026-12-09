@@ -124,11 +124,62 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   materials and mesh-entry words; differences are the strip encoding and
   bounding-volume fitting (shipped spheres/OBBs are tighter).
 - Not native evidence: whether the engine renders a written model is
-  untested. Multi-mesh output, LODs, other vertex formats and MRL material
-  authoring are not implemented.
-- A written or appended mesh takes its material from a template mesh of the
-  donor (`template_mesh`, which must be in the writable format; default the
-  first such mesh). `build_static_mod` refits the bounding sphere of the
+  untested. Multi-mesh output, LODs, vertex formats other than the three
+  below and MRL material authoring are not implemented.
+- **Two more writable formats** (`vertex_format_uv.py`,
+  `vertex_format_roundtrip.py`; every sixth stage archive, up to 40,000
+  vertices per format). Decoding each 4-byte slot after the normal (and
+  tangent, where there is one) as two half floats: the slot right after is
+  finite and moderate on 91% to 100% of vertices in all nine float formats
+  and changes smoothly along 100% of triangle edges, so it is the UV pair
+  (+20 with a tangent, +16 without). 5e7f202c, 926fd02e and 9399c033
+  repeat the pair in the next slot (equal on 99.9% to 100%); afa6302d and
+  747d1031 hold a second, different UV pair there on 28% and 14% of
+  vertices; the last four bytes of 49b4f029, 926fd02e, 9399c033 and
+  207d6037 are not UVs (three equal bytes plus 0 or 255, probably a
+  colour). d8297028 (24 bytes) is therefore position, normal, tangent, one
+  UV pair, and a7d7d036 (20 bytes) is position, normal, one UV pair; the
+  writer now emits both besides 5e7f202c. Re-encoding shipped vertices
+  from their decoded values reproduces the record byte for byte on 47%
+  (5e7f202c), 56% (d8297028) and 68% (a7d7d036) of about 200,000 vertices
+  each; a further 27% to 32% differ by at most two steps in normal or
+  tangent bytes because the stored vector is not exactly unit length and
+  the writer normalizes; the rest differ in the tangent's fourth byte,
+  which is 0 on 7% to 17% of shipped vertices (the writer always writes
+  254; the byte is taken to be the side the bitangent is on), sometimes
+  together with a rounding step. No other bytes differ.
+- **How shipped models lay out their buffers** (`mod_buffer_tiling.py`,
+  `remove_mesh_real.py`; every fourth and fifth stage archive, 772 and 717
+  models in the static layout). Each mesh's vertices are one run and the
+  runs tile the vertex buffer exactly, in mesh order, with no gap or
+  overlap (772 of 772). Consecutive meshes of one format share a block:
+  the same vertex byte offset at +16, with entry +12 and the index range
+  at +40 counting on from the previous mesh. The index buffer is one long
+  strip: after each mesh's strip its last index is repeated (twice after an
+  odd-length strip, so every strip starts on an even slot) and then comes
+  the first index of the next strip, or zero at the end. Rebuilding the
+  index buffer from the meshes' strips by that rule reproduces it byte for
+  byte in 717 of 717 models. Entry byte 38 numbers the meshes 1 to n in an
+  order that differs from the mesh order in a fifth of models; the
+  144-byte bounds record k belongs to mesh k by position, not by that
+  number (759 of 759 boxes match by position, 187 by number).
+- The writers now join strips the same way (they wrote zeros between and
+  after strips before; no mesh draws those slots, so this is fidelity, not
+  a known fix). `remove_static_mesh` takes one mesh out: its entry, bounds
+  record, vertex run and strip; later meshes of the same block are
+  re-indexed, later blocks move down, byte 38 stays a numbering without a
+  hole, and the header's vertex, index and triangle counts follow. Model
+  bounds are left alone because quantized formats decode through them.
+  Check on shipped models, in memory: 1,483 removals (first, last and two
+  middle meshes of each model) keep every other mesh's vertex bytes,
+  triangles, material, group and LOD; appending a triangle and removing it
+  again gives back the original file apart from the header bounds (393 of
+  393). Models with a nonzero vertex base (blocks over 65,536 vertices, 14
+  of 772) are refused.
+- A written or appended mesh takes its material and its vertex format from
+  a template mesh of the donor (`template_mesh`, which must be in a
+  writable format; default the first mesh in 5e7f202c, then d8297028, then
+  a7d7d036). `build_static_mod` refits the bounding sphere of the
   template's group; before the bit-split correction it looked the group up
   with the wrong id and left the donor's sphere in place whenever the
   material index was not a multiple of 16.

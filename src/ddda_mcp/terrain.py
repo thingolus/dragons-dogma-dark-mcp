@@ -22,7 +22,7 @@ import re
 import struct
 
 from .common import ToolFailure
-from .mod_write import build_static_mod, encode_vertex, smooth_normals
+from .mod_write import build_static_mod, encode_vertex, smooth_normals, writable_format
 
 CELL_SIZE = 10000.0
 MAX_SIDE = 255  # 255 x 255 = 65,025 vertices, inside the 16-bit index range
@@ -116,7 +116,11 @@ def terrain_model(
     normals = smooth_normals(positions, triangles)
     if any(n[1] <= 0 for n in normals):
         invalid("Terrain normals do not face upward; the grid is degenerate.")
-    records = [encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)]
+    vertex_format = writable_format(donor_raw, template_mesh)
+    records = [
+        encode_vertex(p, n, uv, vertex_format=vertex_format)
+        for p, n, uv in zip(positions, normals, uvs, strict=True)
+    ]
     raw = build_static_mod(donor_raw, records, triangles, template_mesh)
     lows = [min(row) for row in heights]
     highs = [max(row) for row in heights]
