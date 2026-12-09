@@ -3,7 +3,8 @@ import struct
 import pytest
 
 from ddda_mcp.common import ToolFailure
-from ddda_mcp.way import parse_way, waypoint_summary
+from ddda_mcp.way import build_way as write_way
+from ddda_mcp.way import edge_cost, edit_waypoints, parse_way, waypoint_summary
 
 
 def build_way(nodes, levels=2, buckets=None):
@@ -53,6 +54,79 @@ def test_empty_graph_parses():
     raw = build_way([], levels=3, buckets={})
     model = parse_way(raw)
     assert model["nodes"] == [] and len(model["cells"]) == 21
+
+
+def graph(count=4):
+    nodes = [{"position": (10.0 + 25.0 * i, 5.0, 20.0 + 20.0 * i), "flags": 0, "edges": [], "refs": []} for i in range(count)]
+    for i in range(count - 1):
+        cost = edge_cost(nodes[i]["position"], nodes[i + 1]["position"])
+        nodes[i]["edges"].append({"target": i + 1, "cost": cost})
+        nodes[i + 1]["edges"].append({"target": i, "cost": cost})
+    nodes[0]["refs"].append((7, 5))
+    return write_way(nodes, BOUNDS)
+
+
+BOUNDS = ((0.0, 0.0, 0.0), (100.0, 300000.0, 100.0))
+
+
+def test_writer_buckets_each_node_in_its_leaf_and_picks_levels():
+    raw = graph()
+    model = parse_way(raw)
+    assert model["levels"] == 3 and len(model["cells"]) == 21
+    assert model["cells"][:5] == [[]] * 5
+    # node 0 at (10, 20) -> slot (0, 0) -> leaf 0; node 3 at (85, 80) -> slot (3, 3) -> leaf 15
+    assert model["cells"][5] == [0] and model["cells"][5 + 15] == [3]
+    assert model["nodes"][0]["refs"] == [(7, 5)]
+    many = [{"position": (float(i % 10) * 9 + 1, 0.0, float(i // 10) * 9 + 1)} for i in range(100)]
+    assert parse_way(write_way(many, BOUNDS))["levels"] == 4
+    assert write_way(parse_way(raw)["nodes"], BOUNDS, 3) == raw
+
+
+def test_edit_moves_adds_and_links_symmetrically():
+    raw = graph()
+    before = parse_way(raw)["nodes"]
+    changed = edit_waypoints(
+        raw,
+        [
+            {"op": "move_node", "node": 1, "expected": list(before[1]["position"]), "position": [90.0, 5.0, 10.0]},
+            {"op": "add_node", "position": [50.0, 5.0, 90.0], "flags": 32},
+            {"op": "add_link", "a": 4, "b": 0},
+            {"op": "remove_link", "a": 2, "b": 3},
+            {"op": "set_flags", "node": 3, "expected": 0, "flags": 64},
+        ],
+    )
+    model = parse_way(changed)
+    nodes = model["nodes"]
+    assert len(nodes) == 5 and nodes[4]["flags"] == 32 and nodes[3]["flags"] == 64
+    assert nodes[0]["refs"] == [(7, 5)]
+    moved_cost = edge_cost(nodes[0]["position"], nodes[1]["position"])
+    assert nodes[0]["edges"][0] == {"target": 1, "cost": moved_cost}
+    assert {"target": 0, "cost": moved_cost} in nodes[1]["edges"]
+    assert [e["target"] for e in nodes[4]["edges"]] == [0] and nodes[3]["edges"] == []
+    assert [e["target"] for e in nodes[2]["edges"]] == [1]
+    assert model["cells"][5 + 5] == [1]  # (90, 10) -> slot (3, 0) -> x on even bits -> leaf 5
+    assert sum(len(c) for c in model["cells"]) == 5
+
+
+def test_edit_refuses_stale_or_invalid_operations():
+    raw = graph()
+    stale = {"op": "move_node", "node": 1, "expected": [0.0, 0.0, 0.0], "position": [1.0, 1.0, 1.0]}
+    with pytest.raises(ToolFailure) as failure:
+        edit_waypoints(raw, [stale])
+    assert failure.value.code == "waypoint_changed"
+    for operation in (
+        {"op": "add_node", "position": [500.0, 0.0, 10.0]},
+        {"op": "add_node", "position": [1.0, float("nan"), 1.0]},
+        {"op": "add_link", "a": 0, "b": 1},
+        {"op": "add_link", "a": 0, "b": 0},
+        {"op": "remove_link", "a": 0, "b": 3},
+        {"op": "remove_node", "node": 0},
+        {"op": "set_flags", "node": 9, "expected": 0, "flags": 1},
+    ):
+        with pytest.raises(ToolFailure):
+            edit_waypoints(raw, [operation])
+    with pytest.raises(ToolFailure):
+        edit_waypoints(raw, [])
 
 
 def test_inconsistent_resources_refused():

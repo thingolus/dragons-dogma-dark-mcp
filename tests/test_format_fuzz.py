@@ -29,7 +29,7 @@ from ddda_mcp.sbc import (
     parse_sbc,
 )
 from ddda_mcp.stage_layout import apply_operations, overview
-from ddda_mcp.way import parse_way, waypoint_summary
+from ddda_mcp.way import edit_waypoints, parse_way, waypoint_summary
 
 
 def read_model(raw):
@@ -74,6 +74,7 @@ def read_layout(raw):
 def read_waypoints(raw):
     parse_way(raw)
     waypoint_summary(raw)
+    edit_waypoints(raw, [{"op": "add_node", "position": [50.0, 10.0, 50.0]}, {"op": "add_link", "a": 0, "b": 2}])
 
 
 GRID_VERTICES, GRID_TRIANGLES = grid(3)

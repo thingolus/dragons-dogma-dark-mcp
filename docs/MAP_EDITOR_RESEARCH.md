@@ -224,7 +224,11 @@ byte: 98,381 nodes and 550,876 edges.
   count, u16 flags, u16 0, then 19-byte edges {u16 target, three small
   words, f32 cost, 8 zero bytes}, a byte, a u8 reference count and
   references {u16 index, u16 tag}.
-- Edges are symmetric in every file and cost is exactly distance / 100.
+- Edges are symmetric in every file and cost is distance / 100 (stored
+  values differ from a recomputation by at most 14 float steps in a
+  120-archive sample, so a writer keeps stored costs for untouched links).
+- The three small edge words are the constants 1, 0, 0 on all 550,876
+  edges, and the byte before the reference count is always 0.
 - A reference links to node `index` in a neighbouring cell's file; the tag
   is `(dm + 1) * 3 + (dn + 1)`. All 14,922 sampled references resolve to an
   existing node about one node spacing away (median 549 units).
@@ -232,8 +236,24 @@ byte: 98,381 nodes and 550,876 edges.
   breadth-first quadtree of buckets (u32 count + {u16 node, u32 0}); every
   node is in exactly one leaf bucket and inner cells are empty.
 
-Not interpreted: node flag bits (0x20/0x40/4/2/1 on about 8% of nodes) and
-the three small words in each edge. No writer yet.
+- The tree has 3 levels below 100 nodes and 4 from 100 in every file. A
+  node's leaf is found from its x/z position inside the stored bounds
+  (x on the even Morton bits, as in NAV), with entries in ascending id.
+- Bounds are y 0..300000 and an x/z rectangle on the waypoint tile grid
+  (the `h` cell names): x step 87500/9 ≈ 9722.2, z step 320000/33 ≈ 9697.0,
+  which is not the 10000-unit terrain grid. 111 files store exactly the
+  tile rectangle; the other 198 store a rectangle that differs from it, in
+  the three examples looked at by growing to cover nodes beyond the tile
+  edge. The writer therefore keeps a file's stored bounds.
+
+Writer: `build_way` rebuilds **309 of 309** shipped files byte for byte from
+their parsed form. `edit_waypoints` (MCP tool of the same name) moves or adds
+nodes, sets flags and adds or removes symmetric links inside one tile; ids
+stay stable because neighbouring tiles reference nodes by index, so nodes
+cannot be removed and cross-tile references are not edited. Engine
+pathfinding on an edited tile is untested.
+
+Not interpreted: node flag bits (0x20/0x40/4/2/1 on about 8% of nodes).
 
 Also identified: the frequent entry type `0x73850d05` (9,578 entries, in
 `split_sub`, `_om` and a few master archives) is a 16-40 byte `ARCS`

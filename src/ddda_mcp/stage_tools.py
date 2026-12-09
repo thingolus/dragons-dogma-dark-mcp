@@ -20,6 +20,19 @@ class UnitOperation(Contract):
     is_belong: Annotated[StrictInt, Field(ge=0, le=1)] = 1
 
 
+Coordinate = Annotated[float, Field(ge=-10000000, le=10000000)]
+
+
+class WaypointOperation(Contract):
+    op: Literal["move_node", "add_node", "set_flags", "add_link", "remove_link"]
+    node: Annotated[StrictInt | None, Field(ge=0, le=65535)] = None
+    a: Annotated[StrictInt | None, Field(ge=0, le=65535)] = None
+    b: Annotated[StrictInt | None, Field(ge=0, le=65535)] = None
+    expected: Annotated[list[Coordinate] | StrictInt | None, Field()] = None
+    position: Annotated[list[Coordinate] | None, Field(min_length=3, max_length=3)] = None
+    flags: Annotated[StrictInt | None, Field(ge=0, le=65535)] = None
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -364,16 +377,63 @@ def register_tools(mcp, app):
         return await app.invoke("inspect_navigation", run)
 
     @mcp.tool(annotations=Read)
-    async def inspect_waypoints(entry_id: str) -> Result:
-        """Summarize a WAY v38 open-world waypoint graph: nodes, edges, neighbour-cell references and the bucket tree."""
+    async def inspect_waypoints(
+        entry_id: str,
+        offset: Annotated[int, Field(ge=0, le=65535)] = 0,
+        limit: Annotated[int, Field(ge=0, le=200)] = 0,
+    ) -> Result:
+        """Summarize a WAY v38 open-world waypoint graph: nodes, edges, neighbour-cell references and the bucket tree. A nonzero limit also lists nodes (position, flags, links)."""
 
         def run():
-            from .way import waypoint_summary
+            from .way import waypoint_nodes, waypoint_summary
 
-            _, raw = app.assets.read(entry_id, "asset_blob")
-            return waypoint_summary(raw)
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            result = {"sha256": data["sha256"], **waypoint_summary(raw)}
+            if limit:
+                result.update(waypoint_nodes(raw, offset, limit))
+            return result
 
         return await app.invoke("inspect_waypoints", run)
+
+    @mcp.tool(annotations=Write)
+    async def edit_waypoints(
+        entry_id: str,
+        operations: Annotated[list[WaypointOperation], Field(min_length=1, max_length=256)],
+    ) -> Result:
+        """Move or add waypoints, set flags and add or remove symmetric links in one WAY v38 tile; ids stay stable, costs and buckets are rebuilt, and the result must reparse. Synthetic until a native trial."""
+
+        def run():
+            from .way import edit_waypoints as apply
+            from .way import waypoint_summary
+
+            app.config.require_development()
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            applied = [op.model_dump(exclude_none=True) for op in operations]
+            changed = apply(raw, applied)
+            stored = app.assets.blob(
+                changed,
+                {
+                    "format": "ddda_way_edit_v1",
+                    "base_id": entry_id,
+                    "base_sha256": data["sha256"],
+                    "operations": applied,
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            summary = waypoint_summary(changed)
+            return {
+                **stored,
+                "nodes": summary["nodes"],
+                "edges": summary["edges"],
+                "refs": summary["refs"],
+                "native_acceptance": "unverified",
+                "limitations": "Nodes cannot be removed (neighbouring tiles reference them by index) "
+                "and references into other tiles are not edited. Flag bit meanings are unknown. "
+                "Engine pathfinding on an edited tile is unverified.",
+            }
+
+        return await app.invoke("edit_waypoints", run)
 
     @mcp.tool(annotations=Write)
     async def export_model(

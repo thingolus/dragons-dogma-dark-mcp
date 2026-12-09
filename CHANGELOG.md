@@ -8,7 +8,7 @@
   - GPL layout groups: all 197 shipped files parse; reviewed tunables through `edit_game_parameters`, unit kinds through `inspect_layout_groups` / `edit_layout_group_units`.
   - MOD v212 reader with 14 classified vertex formats, glTF export (`inspect_model`, `export_model`), and a static writer for the 28-byte terrain format (`import_model_gltf`, `append_model_mesh_gltf`).
   - SBC collision reader (3,532 of 3,532 resources) and writers (`inspect_collision`, `generate_collision`, `append_collision_part`).
-  - NAV interior navmesh reader and generator (`inspect_navigation`, `generate_navigation`); WAY open-world waypoint reader (`inspect_waypoints`).
+  - NAV interior navmesh reader and generator (`inspect_navigation`, `generate_navigation`); WAY open-world waypoint reader and in-tile editor (`inspect_waypoints`, `edit_waypoints`); the writer rebuilds all 309 shipped files byte for byte.
   - `scripts/stage_viewer.py`: localhost top-down viewer with overlays and a placement move queue that builds private candidate archives; `scripts/native_stage_trial.py` and `scripts/stage_profile.py` for journaled trials.
   - Stdio test client handshake timeouts raised to 60 s; cold starts exceeded 20 s on a loaded machine.
 

@@ -23,7 +23,7 @@ and probes: `docs/MAP_EDITOR_RESEARCH.md`; generated census:
 | M5a slot hijack | candidates built, not observed in-game | Seven stage-220 archives prepared (layout clones; in-place mesh move; custom ramp/platform mesh; appended collision part; mesh + appended part; regenerated collision; mesh + regenerated collision). The apply → launch → close → restore cycle ran three times cleanly but only reached the title screen |
 | M5b new stage ID | stopped, needs direction | Registration lives in an executable data table; no hook or patch written |
 | M6 collision | read + write done file side; native trial open | SBC reader validated on 3,532/3,532 resources; BVH/face/edge semantics decoded; `generate_collision` reproduces a shipped terrain cell's triangle set and size; `append_collision_part` adds a part and leaves existing parts unchanged. Group flag meanings unknown |
-| M7 navigation | read + write done file side; native trial open | NAV nodes, links and the quadtree decoded on 53/53 files; `generate_navigation` builds a navmesh from collision. No off-mesh links or node attributes. WAY v38 open-world waypoint graphs read on 309/309 files; no writer yet |
+| M7 navigation | read + write done file side; native trial open | NAV nodes, links and the quadtree decoded on 53/53 files; `generate_navigation` builds a navmesh from collision. No off-mesh links or node attributes. WAY v38 open-world waypoint graphs read on 309/309 files; the writer rebuilds all 309 byte for byte and `edit_waypoints` edits nodes and links inside a tile |
 | M8-M10 | not started | User guide written early: `docs/MAP_EDITOR.md` |
 
 Robustness: `tests/test_format_fuzz.py` mutates valid MOD, SBC, NAV, GPL, LOT,

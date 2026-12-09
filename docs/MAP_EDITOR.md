@@ -24,7 +24,7 @@ artifacts that a journaled profile can apply and roll back.
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
-| Read open-world navigation | `inspect_waypoints` | WAY v38, read only |
+| Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
 | Package and try a change | `repack_asset_archive`, `scripts/stage_profile.py`, `scripts/native_stage_trial.py` | Journaled apply/restore with save backup |
 
 ## The viewer
