@@ -207,7 +207,11 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "stage_format_registry",
         ),
     ),
-    Workflow("stage_layout", "Stage layout editing", ("inspect_stage_layout", "edit_stage_layout")),
+    Workflow(
+        "stage_layout",
+        "Stage layout editing",
+        ("inspect_stage_layout", "edit_stage_layout", "export_stage_scene"),
+    ),
 )
 
 EVIDENCE_RULES = (

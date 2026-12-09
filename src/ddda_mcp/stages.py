@@ -20,7 +20,7 @@ from .assets import native_root, relative_name
 from .common import ToolFailure, contained, digest
 
 MAX_GRAPH_ARCHIVES = 10000
-CELL = re.compile(r"^st(\d{3})_(\d{1,3})m(\d{1,3})n(?:_([a-z]{2,8}))?$")
+CELL = re.compile(r"^st(\d{3})_(\d{1,3})m(\d{1,3})n(?:_([a-z][a-z0-9]{1,7}))?$")
 STAGE_FILE = re.compile(r"^stage(\d{3})(?:_(nav|om|set))?$")
 QUEST_FILE = re.compile(r"^q(\d{4})(?:_st(\d{3}))?.*$")
 

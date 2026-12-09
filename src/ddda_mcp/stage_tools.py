@@ -87,6 +87,25 @@ def register_tools(mcp, app):
         return await app.invoke("inspect_stage_layout", app.stage_layouts.inspect, entry_id, offset, limit)
 
     @mcp.tool(annotations=Write)
+    async def export_stage_scene(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:
+        """Build a stage's placement scene (LOT records with provenance, grid cells, extents) into a private JSON artifact; scripts/stage_viewer.py renders the same scene."""
+
+        def run():
+            import json
+
+            from .stage_scene import build_scene, scene_summary
+
+            app.config.require_development()
+            scene = build_scene(app.config, stage)
+            stored = app.assets.blob(
+                json.dumps(scene, ensure_ascii=False).encode(),
+                {"format": "ddda_stage_scene_v1", "stage": stage},
+            )
+            return {**stored, "summary": scene_summary(scene), "limitations": scene["limitations"]}
+
+        return await app.invoke("export_stage_scene", run)
+
+    @mcp.tool(annotations=Write)
     async def edit_stage_layout(
         entry_id: str,
         operations: Annotated[list[LayoutOperation], Field(min_length=1, max_length=20)],
