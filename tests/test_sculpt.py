@@ -413,7 +413,7 @@ def test_placements_follow_the_ground_under_them_not_their_own_height(developmen
 
 
 def test_full_strength_level_is_refused_on_a_vertical_collision_face_and_reported(development):
-    from ddda_mcp.terrain import sculpt_report
+    from ddda_mcp.terrain import save_sculpt_record, sculpt_report
 
     files = open_world(development)
     wall = build_sbc(
@@ -442,6 +442,9 @@ def test_full_strength_level_is_refused_on_a_vertical_collision_face_and_reporte
     report = sculpt_report(assets, development, 100, [brush])
     assert report["consistent"] is False and "Not usable" in report["warnings"][0]
     assert report["not_editable"][0]["format"] == "sbc"
+    with pytest.raises(ToolFailure):
+        save_sculpt_record(development.root / "records", "flat", report, [brush])
+    assert not (development.root / "records" / "sculpt_flat.json").exists()
     assert sculpt_report(assets, development, 100, [{**brush, "strength": 0.9}])["consistent"] is True
 
 

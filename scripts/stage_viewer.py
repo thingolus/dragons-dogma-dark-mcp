@@ -405,6 +405,7 @@ document.getElementById('sculpt').onclick = async () => {
     body.archives.map(a => `<div>${esc(a.target.split('/').pop())} — check ${esc(a.verdict)}<br>` +
       `candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
     body.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
+    (body.consistent ? '' : '<div style="color:#ff5d5d">not saved: the files disagree with each other</div>') +
     (body.record ? `<div>saved as candidate <b>${esc(body.record)}</b>: scripts/stage_profile.py check --candidate ${esc(body.record)}</div>` : '') +
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
@@ -498,7 +499,7 @@ def sculpt(body):
         assets = Assets(CONFIG, Artifacts(CONFIG))
         result = sculpt_report(assets, CONFIG, stage, brushes)
         result["record"] = None
-        if name:
+        if name and result["consistent"]:
             save_sculpt_record(RECORDS, name, result, brushes)
             result["record"] = name
     print(f"sculpt built: {[a['repacked_archive_id'] for a in result['archives']]}")

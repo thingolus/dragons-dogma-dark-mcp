@@ -567,7 +567,12 @@ B, C, E, C2 and T were rebuilt once more on 9 December 2026 after the
 collision builders were changed to store the tree root box in chunk
 headers.
 
-Suggested trial order: A, D2, D, E, C2, B, C, S, T.
+S was rebuilt later the same day with placements following the ground,
+and **L1** was added: one level brush at the same spot (radius 1,500,
+flat within 800, level 38,500, default strength), recorded in
+`private/native-trial/sculpt_L1.json`.
+
+Suggested trial order: A, D2, D, E, C2, B, C, S, L1, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline

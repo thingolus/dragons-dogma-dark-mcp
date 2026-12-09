@@ -668,6 +668,8 @@ def save_sculpt_record(folder, name, report, brushes):
     import json
 
     target = sculpt_record_path(folder, name)
+    if report.get("consistent") is False:
+        invalid("This sculpt left a model or collision file behind and is not saved as a candidate.")
     folder.mkdir(parents=True, exist_ok=True)
     record = {
         "format": SCULPT_FORMAT,
