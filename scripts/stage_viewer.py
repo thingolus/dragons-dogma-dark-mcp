@@ -94,6 +94,7 @@ PAGE = """<!doctype html>
   <div>x <input id="mx" size="9"> y <input id="my" size="9"></div>
   <div>z <input id="mz" size="9"> <button id="queue">queue move</button></div>
   <label><input type="checkbox" id="dragmode"> drag selected placement (x/z)</label>
+  <div><button id="copyat">copy to next map click</button></div>
  </div>
  <h3>Queued moves <span id="qcount">0</span></h3>
  <div><button id="build">build private candidate</button> <button id="clear">clear</button></div>
@@ -265,6 +266,13 @@ function draw(){
     }
   }
   drawGround();
+  for (const c of copies){
+    const [sx, sz] = worldToScreen(c.position[0], c.position[2]);
+    const [ox, oz] = worldToScreen(c.source.position[0], c.source.position[2]);
+    ctx.strokeStyle = colors[c.source.group] || '#fff';
+    ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(ox, oz); ctx.lineTo(sx, sz); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(sx, sz, 5, 0, 7); ctx.stroke();
+  }
   for (const b of brushes) drawBrush(b, false);
   if (brushMode() && cursor){
     const ghost = brushFromInputs(cursor[0], cursor[1]);
@@ -440,8 +448,10 @@ canvas.addEventListener('wheel', e => {
   view.x += wx - nx; view.z += wz - nz;
   draw();
 });
-let drag = null, moving = null, moved = false;
+let drag = null, moving = null, moved = false, copySource = null;
 const queue = new Map();
+const copies = [];
+const queuedCount = () => queue.size + copies.length;
 const esc = v => String(v).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 const keyOf = p => p.archive + '|' + p.entry + '|' + p.record;
 
@@ -451,7 +461,7 @@ function setPosition(p, x, y, z){
   p.position = [Math.fround(x), Math.fround(y), Math.fround(z)];
   if (p.position.every((v, i) => v === p.orig[i])){ queue.delete(keyOf(p)); delete p.orig; }
   else queue.set(keyOf(p), p);
-  document.getElementById('qcount').textContent = queue.size;
+  document.getElementById('qcount').textContent = queuedCount();
 }
 
 function showSelection(){
@@ -504,11 +514,23 @@ canvas.addEventListener('mousemove', e => {
 canvas.addEventListener('click', e => {
   if (moved) return;
   if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (copySource && scene){
+    const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
+    if (copies.length >= 100){ document.getElementById('result').textContent = 'at most 100 copies'; return; }
+    copies.push({source: s, position: [Math.fround(wx), s.position[1], Math.fround(wz)]});
+    copySource = null; document.getElementById('copyat').textContent = 'copy to next map click';
+    document.getElementById('qcount').textContent = queuedCount(); draw(); return;
+  }
   if (brushMode() && scene){ addBrush(...screenToWorld(e.offsetX, e.offsetY)); return; }
   selected = nearest(e.offsetX, e.offsetY);
   showSelection();
   draw();
 });
+document.getElementById('copyat').onclick = () => {
+  if (!selected) return;
+  copySource = selected;
+  document.getElementById('copyat').textContent = 'click the map where the copy goes…';
+};
 document.getElementById('queue').onclick = () => {
   if (!selected) return;
   setPosition(selected, ...['mx','my','mz'].map(id => parseFloat(document.getElementById(id).value)));
@@ -516,17 +538,20 @@ document.getElementById('queue').onclick = () => {
 };
 document.getElementById('clear').onclick = () => {
   for (const p of queue.values()){ p.position = p.orig; delete p.orig; }
-  queue.clear(); document.getElementById('qcount').textContent = 0;
+  queue.clear(); copies.length = 0; copySource = null; document.getElementById('qcount').textContent = 0;
   document.getElementById('result').textContent = ''; showSelection(); draw();
 };
 document.getElementById('build').onclick = async () => {
   const out = document.getElementById('result');
-  if (!queue.size){ out.textContent = 'no moves queued'; return; }
+  if (!queuedCount()){ out.textContent = 'no moves or copies queued'; return; }
   out.textContent = 'building…';
   const moves = [...queue.values()].map(p => (
     {archive: p.archive, entry: p.entry, record: p.record, expected: p.orig, position: p.position}));
+  const copyList = copies.map(c => ({archive: c.source.archive, entry: c.source.entry, record: c.source.record,
+    expected: c.source.orig || c.source.position, position: c.position}));
   const r = await fetch('/api/candidate', {method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify({moves})});
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'},
+    body: JSON.stringify({moves, copies: copyList})});
   const body = await r.json();
   out.innerHTML = r.ok
     ? body.archives.map(a => `<div>${esc(a.target)}<br>candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
@@ -866,12 +891,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(sculpt(body)).encode())
             if self.path == "/api/new_ground":
                 return self.send(200, json.dumps(new_ground(body)).encode())
-            moves = body.get("moves")
-            if not isinstance(moves, list):
-                return self.send(400, b'{"error":"invalid_parameters","message":"Expected a moves list."}')
+            moves, copies = body.get("moves"), body.get("copies", [])
+            if not isinstance(moves, list) or not isinstance(copies, list):
+                return self.send(400, b'{"error":"invalid_parameters","message":"Expected moves and copies lists."}')
             with LOCK:
+                CONFIG.require_development()
                 assets = Assets(CONFIG, Artifacts(CONFIG))
-                result = build_move_candidate(assets, GameParameters(assets), moves)
+                result = build_move_candidate(assets, GameParameters(assets), moves, copies)
             print(f"candidate built: {[a['repacked_archive_id'] for a in result['archives']]}")
             return self.send(200, json.dumps(result).encode())
         except ToolFailure as exc:

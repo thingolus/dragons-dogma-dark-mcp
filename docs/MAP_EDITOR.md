@@ -45,7 +45,10 @@ Open `http://127.0.0.1:8787/`. Pick a stage, pan by dragging, zoom with the
 wheel, click a marker to see its archive, entry, record and identity. The
 overlays load on demand. To move a placement, select it and either type a
 position and press **queue move**, or tick **drag selected placement** and drag
-it. **build private candidate** runs every queued move through the same
+it. **copy to next map click** queues a copy of the selected placement at
+the next spot you click (same height as the source; every other field,
+including type and set, is copied, with a new identity). **build private
+candidate** runs every queued move and copy through the same
 validated editors the MCP tools use and reports a repacked-archive artifact id
 per touched archive. The viewer binds to localhost only, never writes to the
 game directory and never deploys.
