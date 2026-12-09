@@ -20,12 +20,14 @@ import struct
 
 from .common import ToolFailure
 
-MOD_TYPE, SBC_TYPE, NAV_TYPE = 0x58A15856, 0x51FC779F, 0x4EF19843
+MOD_TYPE, SBC_TYPE, NAV_TYPE, LOT_TYPE = 0x58A15856, 0x51FC779F, 0x4EF19843, 0x15302EF4
+STANDING = 100.0  # a placement within this height of the old ground counts as standing on it
 LIMITS = (
     "The new ground is one mesh in the material and vertex format of template_mesh. Collision "
     "parts it adds use single-triangle faces and a generated tree; parts the cut touches are "
-    "rebuilt the same way. Placements, enemy groups, place areas, effects and sound zones are not "
-    "moved. A regenerated navmesh has no off-mesh links or node attributes. Engine acceptance is "
+    "rebuilt the same way. With reseat_placements, layout placements in the master archive that "
+    "stood on the old ground follow the new one; placements in other archives, enemy group areas, "
+    "place areas, effects and sound zones are not moved. A regenerated navmesh has no off-mesh links or node attributes. Engine acceptance is "
     "unverified."
 )
 
@@ -72,7 +74,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     (indices in the model as it is now; may include template_mesh, since the
     new mesh has taken its material and format by then), collision (entry names or last
     parts), cut_regions ([{x, z, radius, min_y?, max_y?}]), cut_touching,
-    floor_flag, navigation (bool), wall_inset.
+    floor_flag, navigation (bool), wall_inset, reseat_placements (bool).
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import parse_mod
@@ -81,7 +83,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     from .sbc import append_collision_part, collision_summary, cut_collision, model_triangles, parse_sbc
     from .stage_check import candidate_bases, validate
     from .stage_scene import ground_heights, stage_archive_rows, stage_start_points
-    from .terrain import terrain_model
+    from .terrain import _shift_layout, surface_query, terrain_model
 
     floor_flag = spec.get("floor_flag", 1)
     collision_names = [_tail(n) for n in spec.get("collision", [])]
@@ -163,6 +165,40 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             {"entry": name, "cut": cut_stats, "new_part": collision_summary(raw)["parts"][-1]}
         )
 
+    placements = None
+    if spec.get("reseat_placements"):
+        surface = surface_query(vertices, triangles)
+        before = {t: raw for t, (_id, raw) in bases.items()}
+        cache = {}
+
+        def follow(x, y, z):
+            new = surface(x, z)
+            if not new:
+                return 0.0
+            try:
+                old = ground_heights(config, stage, x, z, cache, before)["heights"]
+            except ToolFailure:
+                return 0.0
+            under = min(old, key=lambda h: abs(h - y)) if old else None
+            if under is None or abs(y - under) > STANDING:
+                return 0.0
+            return max(new) - under
+
+        placements = {"entries": [], "moved": 0, "largest_shift": 0.0, "not_readable": []}
+        for row in rows:
+            if row["type_hash"] != LOT_TYPE:
+                continue
+            try:
+                shifted, stats = _shift_layout(unpack_entry(base, row), follow)
+            except ToolFailure as exc:
+                placements["not_readable"].append({"entry": row["name"], "reason": str(exc)[:120]})
+                continue
+            if stats["moved"]:
+                replaced[row["index"]] = (shifted, "ddda_layout_reseated_v1")
+                placements["entries"].append({"entry": row["name"], **stats})
+                placements["moved"] += stats["moved"]
+                placements["largest_shift"] = max(placements["largest_shift"], stats["largest_shift"])
+
     built = {}
 
     def repack(archive_target, opened_archive, archive_raw, changes):
@@ -236,6 +272,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             "collision_triangles": weld_stats.get("triangles", len(triangles)),
         },
         "collision": collision_report,
+        "placements": placements,
         "navigation": navigation,
         "archives": archives,
         "start_positions": starts,

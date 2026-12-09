@@ -250,14 +250,17 @@ replace_stage_ground(stage=615, model_name="st615_md00", template_mesh=12,
   size_x=3400, size_z=3400, origin_x=-1700, origin_z=-1700,
   base_height=-40, height_range=560, uv_repeat=5.3,
   cut_regions=[{"x": 0, "z": 0, "radius": 900}], cut_touching=true,
-  regenerate_navigation=true, wall_inset=30)
+  regenerate_navigation=true, wall_inset=30, reseat_placements=true)
 ```
 
 It returns the repacked master archive (and navigation archive), their
 offline check verdicts, what was cut and added, and the ground under each
 start position, with a warning where a start position is left in the
 air. `template_mesh` may be one of the removed meshes: the new ground
-takes its material before it goes. The steps it runs, for doing them one
+takes its material before it goes. With `reseat_placements`, layout
+placements of the master archive inside the new ground's footprint that
+stood on the old ground (within 100 units of it) are raised or lowered by
+the height change under them; placements in other archives are not. The steps it runs, for doing them one
 by one:
 
 1. Look at the stage model: `inspect_model` lists its meshes,

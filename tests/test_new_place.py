@@ -8,7 +8,8 @@ import math
 import pytest
 from test_mod_remove import three_meshes
 from test_sbc import grid
-from test_stage_check import MOD, NAV, SBC, archive
+from test_stage_check import LOT, MOD, NAV, SBC, archive
+from test_stage_layout import light_record, lot
 
 from ddda_mcp.artifacts import Artifacts
 from ddda_mcp.assets import Assets, arc_table, unpack_entry
@@ -104,6 +105,31 @@ def test_the_template_mesh_itself_can_be_replaced(stage):
     parsed, original = parse_mod(model), parse_mod(three_meshes())
     assert parsed["meshes"][1]["material"] == original["meshes"][0]["material"]
     assert mesh_positions(model, parsed, parsed["meshes"][0]) == mesh_positions(three_meshes(), original, original["meshes"][2])
+
+
+def test_placements_on_the_old_ground_follow_the_new_one(stage, monkeypatch):
+    config, assets, master = stage
+    placed = lot([light_record(0), light_record(1), light_record(2)])
+    rows = arc_table(master)
+    entries = [(r["name"], r["type_hash"], unpack_entry(master, r)) for r in rows]
+    (config.game / MASTER).write_bytes(archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)]))
+    import ddda_mcp.terrain as terrain
+
+    seen = []
+
+    def fake_shift(payload, delta):
+        # Placements on the old floor (y 0) inside, on it outside, and high above it inside.
+        for position in ((2.0, 0.0, 2.0), (50.0, 0.0, 50.0), (2.0, 400.0, 2.0)):
+            seen.append(delta(*position))
+        return payload + b"moved", {"placements": 3, "moved": 1, "largest_shift": seen[0]}
+
+    monkeypatch.setattr(terrain, "_shift_layout", fake_shift)
+    report = replace_stage_ground(assets, config, 900, spec(reseat_placements=True))
+    assert seen[0] == pytest.approx(30.0, abs=0.5) and seen[1] == 0.0 and seen[2] == 0.0
+    assert report["placements"]["moved"] == 1 and report["placements"]["entries"][0]["entry"].endswith("e06")
+    _, raw = assets.read(report["archives"][0]["repacked_archive_id"], "asset_archive")
+    assert unpack_entry(raw, arc_table(raw)[3]) == placed + b"moved"
+    assert replace_stage_ground(assets, config, 900, spec())["placements"] is None
 
 
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
