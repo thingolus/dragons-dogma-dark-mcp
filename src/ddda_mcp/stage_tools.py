@@ -194,6 +194,113 @@ def register_tools(mcp, app):
         return await app.invoke("import_model_gltf", run)
 
     @mcp.tool(annotations=Write)
+    async def generate_terrain_model(
+        donor_entry_id: str,
+        source_name: str,
+        relative_path: str,
+        expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+        base_height: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        height_range: Annotated[float, Field(ge=0, le=10000000)] = 1000.0,
+        size_x: Annotated[float, Field(gt=0, le=1000000)] = 10000.0,
+        size_z: Annotated[float, Field(gt=0, le=1000000)] = 10000.0,
+        origin_x: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        origin_z: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
+        flip_rows: bool = False,
+    ) -> Result:
+        """Build a private single-mesh terrain model from a hash-checked heightmap (binary PGM or JSON heights grid) in configured mod_sources, in the donor MOD v212 model's structure and material. Defaults cover one open-world cell (10,000 x 10,000, cell-local). Follow with generate_collision. Synthetic until a native trial."""
+
+        def run():
+            from .assets import relative_name
+            from .common import ToolFailure, contained, digest
+            from .terrain import MAX_HEIGHTMAP, read_heightmap, terrain_model
+
+            app.config.require_development()
+            source = app.config.settings.mod_sources.get(source_name)
+            if source is None:
+                raise ToolFailure("mod_source", "Select a configured mod_sources directory.")
+            root = (app.config.root / source).resolve()
+            path = contained(root, root / relative_name(relative_path))
+            if (
+                path.suffix.lower() not in {".pgm", ".json"}
+                or path.stat().st_size > MAX_HEIGHTMAP
+                or digest(path) != expected_sha256
+            ):
+                raise ToolFailure("model_changed", "Heightmap file type, size or expected hash differs.")
+            heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
+            data, donor = app.assets.read(donor_entry_id, "asset_blob")
+            built, stats = terrain_model(donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat)
+            stored = app.assets.blob(
+                built,
+                {
+                    "format": "ddda_mod_0212_terrain_v1",
+                    "base_id": donor_entry_id,
+                    "base_sha256": data["sha256"],
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                    "heightmap_sha256": expected_sha256,
+                },
+            )
+            return {
+                **stored,
+                **stats,
+                "native_acceptance": "unverified",
+                "limitations": "One mesh in vertex format 0x5e7f202c with the donor's material; every "
+                "other mesh of the donor is dropped. Neighbouring cells are not consulted, so shared "
+                "edges only match if the heightmap makes them match. Engine rendering is unverified.",
+            }
+
+        return await app.invoke("generate_terrain_model", run)
+
+    @mcp.tool(annotations=Write)
+    async def export_terrain_heightmap(
+        model_entry_id: str,
+        rows: Annotated[int, Field(ge=2, le=255)] = 65,
+        columns: Annotated[int, Field(ge=2, le=255)] = 65,
+        size_x: Annotated[float, Field(gt=0, le=1000000)] = 10000.0,
+        size_z: Annotated[float, Field(gt=0, le=1000000)] = 10000.0,
+        origin_x: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        origin_z: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+    ) -> Result:
+        """Sample the top surface of a MOD v212 model's reviewed meshes into a private 16-bit PGM heightmap, with the base_height and height_range that generate_terrain_model needs to rebuild it. Overhangs collapse to the top surface."""
+
+        def run():
+            from .sbc import model_triangles
+            from .terrain import heightmap_pgm, sample_heights
+
+            app.config.require_development()
+            data, raw = app.assets.read(model_entry_id, "asset_blob")
+            vertices, triangles, stats = model_triangles(raw)
+            heights, covered = sample_heights(
+                vertices, triangles, rows, columns, size_x, size_z, (origin_x, origin_z)
+            )
+            pgm, base, span = heightmap_pgm(heights)
+            stored = app.assets.blob(
+                pgm,
+                {
+                    "format": "pgm_p5_16_heightmap_v1",
+                    "source_entry": model_entry_id,
+                    "base_height": base,
+                    "height_range": span,
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            return {
+                **stored,
+                "rows": rows,
+                "columns": columns,
+                "base_height": base,
+                "height_range": span,
+                "covered_fraction": covered,
+                "source_triangles": stats["triangles"],
+                "limitations": "Heights are the highest surface over each grid point; points with no "
+                "geometry above them take a neighbouring height. Row 0 is the lowest z.",
+            }
+
+        return await app.invoke("export_terrain_heightmap", run)
+
+    @mcp.tool(annotations=Write)
     async def append_model_mesh_gltf(
         model_entry_id: str,
         source_name: str,

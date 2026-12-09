@@ -10,6 +10,7 @@
   - SBC collision reader (3,532 of 3,532 resources) and writers (`inspect_collision`, `generate_collision`, `append_collision_part`).
   - NAV interior navmesh reader and generator (`inspect_navigation`, `generate_navigation`); WAY open-world waypoint reader and in-tile editor (`inspect_waypoints`, `edit_waypoints`); the writer rebuilds all 309 shipped files byte for byte.
   - `scripts/stage_viewer.py`: localhost top-down viewer with overlays and a placement move queue that builds private candidate archives; `scripts/native_stage_trial.py` and `scripts/stage_profile.py` for journaled trials.
+  - Heightfield terrain: `generate_terrain_model` builds a single-mesh terrain model from a PGM or JSON heightmap, and `export_terrain_heightmap` samples an existing model into a 16-bit PGM. A shipped open-world cell exported at 65x65 and regenerated differs by a median of 0 and at most 203 units.
   - `validate_stage_archive` (read-only): offline consistency check and diff of a private stage archive. All 37,766 reviewed entries in the 1,543 shipped stage archives pass without a refusal.
   - Stdio test client handshake timeouts raised to 60 s; cold starts exceeded 20 s on a loaded machine.
 

@@ -82,8 +82,10 @@ def build_static_mod(donor_raw, vertex_records, triangles):
     """Serialize one mesh into a copy of the donor's structure.
 
     vertex_records are 28-byte records in the reviewed format (see
-    encode_vertex). The donor's first mesh supplies material, group, LOD and
-    the unexplained mesh-entry words.
+    encode_vertex). The donor's first mesh in that vertex format (or its
+    first mesh when it has none) supplies material, group, LOD and the
+    unexplained mesh-entry words, so the material's shader already expects
+    this vertex layout where the donor allows it.
     """
     donor = parse_mod(donor_raw)
     groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
@@ -112,7 +114,7 @@ def build_static_mod(donor_raw, vertex_records, triangles):
     ibuf += b"\0" * (-len(ibuf) % 4)
     index_total = len(ibuf) // 2
 
-    source = donor["meshes"][0]
+    source = next((m for m in donor["meshes"] if m["format"] == FORMAT), donor["meshes"][0])
     entry = bytearray(donor_raw[mesh_off + 48 * source["mesh"] : mesh_off + 48 * source["mesh"] + 48])
     struct.pack_into("<H", entry, 2, len(vertex_records))
     entry[10] = STRIDE

@@ -22,6 +22,7 @@ artifacts that a journaled profile can apply and roll back.
 | Change spawn/restart points, door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
+| Sculpt terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
 | Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
@@ -83,6 +84,35 @@ Custom geometry, the conservative way:
    (existing parts stay byte-identical), choosing the surface group of nearby
    floor.
 4. Repack both entries into one archive and try it with the trial script.
+
+## Terrain from a heightmap
+
+The open world is a grid of cells; each cell's terrain model is cell-local,
+10,000 by 10,000 units (x and z from 0), in `split/.../st100_<m>m<n>n.arc`
+as `scr\st100\model\...\st100_<m>m<n>n`.
+
+1. `export_terrain_heightmap(model_entry)` samples the model's top surface
+   into a 16-bit PGM (default 65 by 65 points, about 1.5 m apart) and
+   returns `base_height` and `height_range`. The PGM is a private artifact;
+   copy it into a `mod_sources` folder to edit it. Any image editor that
+   saves 16-bit greyscale PGM works: black is the base height, white is base
+   plus range, row 0 is the lowest z.
+2. `generate_terrain_model(donor_entry, source_name, relative_path,
+   expected_sha256, base_height, height_range)` turns a PGM (or a JSON
+   `{"heights": [[...]]}` grid of absolute heights) into a single-mesh
+   model. Use the cell's own model as donor so the material stays valid.
+3. `generate_collision(model)` makes it walkable; repack model and the
+   cell's `st100h_<m>m<n>n_mrg00` collision entry together, then
+   `validate_stage_archive`.
+
+Measured on cell 49m47n: export at 65 by 65, regenerate, and compare on a
+129 by 129 grid — median height difference 0, 99% of points within 44 units
+(0.44 m), worst 203 units at a cliff edge. What this does not do: it drops
+every other mesh of the donor (water planes, cliffs with their own
+materials, overhangs), uses one material for the whole cell, does not
+match neighbouring cells' edges for you (the result lists edge heights for
+grids up to 33 by 33), and leaves the cell's second collision file
+(`st100e_...`, a different kind) and its waypoints untouched.
 
 ## Checking a candidate offline
 

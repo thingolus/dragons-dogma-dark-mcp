@@ -29,6 +29,7 @@ from ddda_mcp.sbc import (
     parse_sbc,
 )
 from ddda_mcp.stage_layout import apply_operations, overview
+from ddda_mcp.terrain import read_heightmap, terrain_model
 from ddda_mcp.way import edit_waypoints, parse_way, waypoint_summary
 
 
@@ -77,6 +78,10 @@ def read_waypoints(raw):
     edit_waypoints(raw, [{"op": "add_node", "position": [50.0, 10.0, 50.0]}, {"op": "add_link", "a": 0, "b": 2}])
 
 
+def read_terrain(raw):
+    terrain_model(donor_mod(), read_heightmap(raw, 100.0, 500.0))
+
+
 GRID_VERTICES, GRID_TRIANGLES = grid(3)
 CASES = {
     "mod": (static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES), read_model),
@@ -86,6 +91,7 @@ CASES = {
     "lot": (lot([light_record(0), target_record(1)]), read_layout),
     "way": (build_way(WAY_NODES), read_waypoints),
     "gltf": (json.dumps(gltf_document(QUAD, [0, 2, 1, 1, 2, 3])[0]).encode(), read_gltf),
+    "pgm": (b"P5\n4 3\n65535\n" + bytes(range(24)), read_terrain),
 }
 
 

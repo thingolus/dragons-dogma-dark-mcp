@@ -119,6 +119,38 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   untested. Multi-mesh output, LODs, other vertex formats and MRL material
   authoring are not implemented.
 
+## Open-world terrain cells and the heightfield generator
+
+Probe: `terrain_survey.py`, `cell_anatomy.py`, `terrain_real.py` (scratch).
+
+- A cell archive (`split/mXX/nXX/st100_<m>m<n>n.arc`, 66 entries for
+  49m47n) holds the terrain model and its MRL, shared textures, two SBC
+  files (`st100h_..._mrg00`, kind 0, and `st100e_..._mrg00`, kind 3, with a
+  near-identical footprint), effect lists, sound banks and zones, and often
+  water models that span several cells in other coordinates.
+- 36 cell terrain models are a single mesh in the terrain format
+  0x5e7f202c (coarse outer cells with 6-60 vertices); 323 more are
+  multi-mesh models that include that format alongside up to four others;
+  at least 55 do not use it at all (the survey printout was cut off before
+  the last category, so that count is a lower bound).
+- Triangle facing: on 238,792 terrain-format triangles the cross product
+  (b - a) x (c - a) agrees with the stored vertex normal on 238,488 (99.9%).
+  The generator emits that facing.
+- Terrain-format UVs are not a planar function of x/z (least-squares slope
+  near zero, large residual), so they index something else, probably a
+  texture layout per material. The generator writes planar UVs; how that
+  looks with a shipped terrain material is unknown until it is rendered.
+- On the coarse outer cells the decoded normal bytes are far from unit
+  length (around 0.2), unlike the area models the byte rule was fitted on,
+  so that rule may not hold for every terrain mesh.
+- `terrain.py`: heightfield → single-mesh model (`generate_terrain_model`),
+  and model → heightmap (`export_terrain_heightmap`). Cell 49m47n exported
+  at 65x65 and regenerated: median height difference 0, p90 8, p99 44,
+  max 203 units on a 129x129 comparison grid; the regenerated surface is
+  within a median 9.5 units of the shipped `h` collision's top surface.
+  `build_static_mod` now takes material and entry words from the donor's
+  first terrain-format mesh rather than its first mesh.
+
 ## SBC collision (M6 read path, decoded)
 
 Derived from data files only, starting from the collision of a 10-vertex
