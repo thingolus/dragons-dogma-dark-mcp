@@ -251,7 +251,15 @@ A cross-check between file-side decoding and native evidence: the decoded
 collision triangle under the spawn is at height 550.0 with normal +y, and
 the natively recorded player height at that checkpoint is 550.11.
 
-Suggested trial order: A, D, B, C.
+- **E — appended collision part only**: the ramp/platform triangles added
+  to the shipped collision as part 169 by `append_collision_part`; the 168
+  existing parts, their trees, triangles, vertices and faces are copied
+  byte for byte, and only the header totals, the new part and the top-level
+  tree are written fresh. An invisible but walkable ramp if accepted.
+- **C2 — custom mesh + appended collision part**: D and E together. This
+  is the conservative form of C and should be tried before B and C.
+
+Suggested trial order: A, D, E, C2, B, C.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline

@@ -2,7 +2,7 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. The current main branch implements 121 typed MCP tools, five resource routes and eight guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. The current main branch implements 122 typed MCP tools, five resource routes and eight guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
 Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.11.1-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
@@ -45,7 +45,7 @@ Version 0.9 adds behavior comparisons with analyzed Ghidra references, a reusabl
 | Repeated regression trials | `create_regression_campaign`, `advance_regression_campaign`, `regression_campaign_status` |
 | Saves | `backup_saves`, `restore_saves`, `save_restore_status`, `recover_save_restore` |
 | Stage graph | `build_stage_graph`, `stage_graph`, `inspect_stage`, `list_stage_cells`, `list_stage_archives`, `stage_format_registry` |
-| Stage layout editing | `inspect_stage_layout`, `edit_stage_layout`, `export_stage_scene`, `inspect_model`, `export_model`, `import_model_gltf`, `inspect_collision`, `generate_collision`, `inspect_navigation`, `generate_navigation` |
+| Stage layout editing | `inspect_stage_layout`, `edit_stage_layout`, `export_stage_scene`, `inspect_model`, `export_model`, `import_model_gltf`, `inspect_collision`, `generate_collision`, `append_collision_part`, `inspect_navigation`, `generate_navigation` |
 
 The table above is checked against the registered tools by the test suite. The `ddda://tools/catalog` resource returns the same workflow grouping with each tool's read-only/destructive hints and the active profile. Guided prompts (`start_here`, `investigate_game_function`, `edit_item_parameter`, `edit_game_parameter`, `edit_game_text`, `recover_interrupted_state`, `triage_crash`, `deploy_candidate`) describe safe tool order and evidence limits; clients that support MCP prompts usually show them as slash commands. Prompts only sequence existing tools and grant no capability.
 

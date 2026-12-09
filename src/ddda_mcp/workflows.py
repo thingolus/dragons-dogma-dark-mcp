@@ -219,6 +219,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "import_model_gltf",
             "inspect_collision",
             "generate_collision",
+            "append_collision_part",
             "inspect_navigation",
             "generate_navigation",
         ),

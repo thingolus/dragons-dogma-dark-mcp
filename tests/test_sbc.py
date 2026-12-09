@@ -172,6 +172,34 @@ def test_collision_from_model_welds_split_vertices():
     assert any(2 in attributes[:3] for attributes in shared)
 
 
+def test_append_part_preserves_existing_bytes_and_covers_new_part():
+    from ddda_mcp.sbc import append_collision_part
+
+    vertices, triangles = grid(3)
+    base = build_sbc(vertices, triangles, group_flags=[1, 2])
+    ramp = [(100.0, 0.0, 0.0), (110.0, 5.0, 0.0), (100.0, 0.0, 10.0), (110.0, 5.0, 10.0)]
+    raw = append_collision_part(base, ramp, [(0, 2, 1), (1, 2, 3)], group_index=1)
+    again = append_collision_part(raw, ramp, [(0, 2, 1)], group_index=0, part_group_id=77)
+    before, after = parse_sbc(base), parse_sbc(again)
+    assert (after["part_count"], after["triangle_count"]) == (3, before["triangle_count"] + 3)
+    assert collision_vertices(again, after)[: before["vertex_count"]] == vertices
+    old_tris = collision_triangles(base, before)
+    assert collision_triangles(again, after)[: len(old_tris)] == old_tris
+    # Existing per-part tree, triangles and faces are copied byte for byte.
+    first = before["chunks"][0]
+    size = 0x40 + 112 * first["nodes"]
+    assert again[after["chunks"][0]["offset"] :][:size] == base[first["offset"] :][:size]
+    leaves = bvh_leaves(again, after)
+    assert sorted(leaves[-1]) == [0, 1, 2]
+    assert sorted(leaves[1]) == [0, 1] and leaves[2] == [0]
+    faces = collision_faces(again, after)
+    assert [f["group"] for f in faces if f["part"] == 1] == [1, 1]
+    assert after["parts"][2]["group"] == 77
+    assert tuple(after["box_max"])[0] == 110.0
+    with pytest.raises(ToolFailure):
+        append_collision_part(base, ramp, [(0, 2, 1)], group_index=5)
+
+
 def test_out_of_part_vertex_reference_refused():
     raw = bytearray(fixture_sbc([(QUAD, [(0, 1, 2)], 1)]))
     model = parse_sbc(bytes(raw))

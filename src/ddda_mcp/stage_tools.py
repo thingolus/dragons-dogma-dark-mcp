@@ -205,6 +205,52 @@ def register_tools(mcp, app):
         return await app.invoke("generate_collision", run)
 
     @mcp.tool(annotations=Write)
+    async def append_collision_part(
+        collision_entry_id: str,
+        model_entry_id: str,
+        mesh: Annotated[int, Field(ge=0, le=4095)],
+        group_index: Annotated[int, Field(ge=0, le=255)] = 0,
+        part_group_id: Annotated[int | None, Field(ge=0, le=4294967295)] = None,
+    ) -> Result:
+        """Add one mesh of a MOD v212 model as a new part of an existing SBC collision resource; existing parts stay byte-identical. Synthetic until a native trial."""
+
+        def run():
+            from .sbc import append_collision_part as append_part
+            from .sbc import collision_summary, model_triangles
+
+            app.config.require_development()
+            data, collision = app.assets.read(collision_entry_id, "asset_blob")
+            _, model = app.assets.read(model_entry_id, "asset_blob")
+            # model_triangles welds vertices and keeps one facing of double-sided triangles.
+            vertices, triangles, stats = model_triangles(model, meshes={mesh})
+            built = append_part(
+                collision, vertices, triangles, group_index=group_index, part_group_id=part_group_id
+            )
+            stored = app.assets.blob(
+                built,
+                {
+                    "format": "ddda_collision_part_append_v1",
+                    "base_id": collision_entry_id,
+                    "base_sha256": data["sha256"],
+                    "model_entry": model_entry_id,
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            summary = collision_summary(built)
+            return {
+                **stored,
+                "stats": stats,
+                "new_part": summary["parts"][-1],
+                "parts": len(summary["parts"]),
+                "native_acceptance": "unverified",
+                "limitations": "The new part's faces are single triangles with generated edge bytes; "
+                "the top-level tree over parts is rebuilt. Engine acceptance is unverified.",
+            }
+
+        return await app.invoke("append_collision_part", run)
+
+    @mcp.tool(annotations=Write)
     async def generate_navigation(
         collision_entry_id: str,
         min_up: Annotated[float, Field(gt=0, le=1)] = 0.7,

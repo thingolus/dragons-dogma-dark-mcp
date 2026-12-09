@@ -357,12 +357,128 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
     return raw
 
 
+def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id=None):
+    """Add one part to an existing collision resource without touching existing parts.
+
+    Existing part records, per-part BVH chunks, triangles, vertices, group
+    records and face records are copied byte for byte. Only the header
+    totals, the new part (record, BVH chunk, triangles, vertices, faces) and
+    the top-level tree over parts are written fresh. `group_index` selects an
+    existing surface group for the new faces; `part_group_id` defaults to
+    the id of the first part. Synthetic until a native trial.
+    """
+    model = parse_sbc(raw)
+    if not 0 <= group_index < max(model["group_count"], 1):
+        invalid("group_index must name an existing collision group.")
+    if not 1 <= len(triangles) <= 65535 or not 3 <= len(vertices) <= 65535:
+        invalid("A collision part supports 1-65535 triangles and 3-65535 vertices.")
+    for tri in triangles:
+        if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertices) for i in tri):
+            invalid("Collision triangles need three distinct in-range vertex indices.")
+    for v in vertices:
+        if len(v) != 3 or not all(math.isfinite(c) for c in v):
+            invalid("Collision vertices need three finite coordinates.")
+    if model["part_count"] >= 4096:
+        invalid("Collision resource already holds the maximum number of parts.")
+    lo, hi = _box(vertices)
+    face_boxes = [_padded(*_box([vertices[i] for i in tri])) for tri in triangles]
+    part_nodes = _build_bvh(face_boxes)
+    part_bounds = [(list(p["box_min"]), list(p["box_max"])) for p in model["parts"]] + [(lo, hi)]
+    top_nodes = _build_bvh(part_bounds)
+    all_lo = [min(model["box_min"][k], lo[k]) for k in range(3)]
+    all_hi = [max(model["box_max"][k], hi[k]) for k in range(3)]
+
+    parts_end = 0x54 + PART_SIZE * model["part_count"]
+    top = model["chunks"][-1]
+    old_chunks = raw[parts_end : top["offset"]]
+    old_node_count = sum(c["nodes"] for c in model["chunks"][:-1])
+    header = bytearray(raw[:0x54])
+    struct.pack_into("<H", header, 0x10, model["part_count"] + 1)
+    struct.pack_into(
+        "<3I",
+        header,
+        0x14,
+        model["face_count"] + len(triangles),
+        model["triangle_count"] + len(triangles),
+        model["vertex_count"] + len(vertices),
+    )
+    struct.pack_into("<3f", header, 0x30, *all_lo)
+    struct.pack_into("<3f", header, 0x40, *all_hi)
+    struct.pack_into("<I", header, 0x50, NODE_SIZE * (old_node_count + len(part_nodes) + len(top_nodes)))
+    part = bytearray(PART_SIZE)
+    struct.pack_into("<3f", part, 0, *lo)
+    struct.pack_into("<3f", part, 16, *hi)
+    struct.pack_into(
+        "<7I",
+        part,
+        0x2C,
+        model["face_count"],
+        len(triangles),
+        model["triangle_count"],
+        len(triangles),
+        model["vertex_count"],
+        len(vertices),
+        model["parts"][0]["group"] if part_group_id is None else part_group_id,
+    )
+    new_triangles = bytearray()
+    for tri, edge_bytes in zip(triangles, _edge_bytes(vertices, triangles), strict=True):
+        pts = [vertices[i] for i in tri]
+        normal = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
+        length = math.sqrt(_dot(normal, normal))
+        if length < 1e-9:
+            invalid("Degenerate collision triangle.")
+        record = bytearray(32)
+        struct.pack_into("<3f", record, 0, *(c / length for c in normal))
+        struct.pack_into("<3H", record, 12, *tri)
+        record[24:28] = edge_bytes
+        new_triangles += record
+    new_vertices = b"".join(struct.pack("<4f", *v, 0.0) for v in vertices)
+    new_faces = b"".join(
+        struct.pack("<5H", index, 0xFFFF, 0xFFFF, 0xFFFF, group_index) for index in range(len(triangles))
+    )
+    result = (
+        bytes(header)
+        + raw[0x54:parts_end]
+        + bytes(part)
+        + old_chunks
+        + _pack_chunk(part_nodes, lo, hi)
+        + _pack_chunk(top_nodes, all_lo, all_hi)
+        + raw[model["triangles_off"] : model["vertices_off"]]
+        + bytes(new_triangles)
+        + raw[model["vertices_off"] : model["groups_off"]]
+        + new_vertices
+        + raw[model["groups_off"] : model["faces_off"]]
+        + raw[model["faces_off"] :]
+        + new_faces
+    )
+    verified = parse_sbc(result)
+    leaves = bvh_leaves(result, verified)
+    if (
+        sorted(leaves[-1]) != list(range(verified["part_count"]))
+        or sorted(leaves[-2]) != list(range(len(triangles)))
+        or collision_triangles(result, verified)[: model["triangle_count"]] != collision_triangles(raw, model)
+        or collision_vertices(result, verified)[: model["vertex_count"]] != collision_vertices(raw, model)
+    ):
+        invalid("Appended collision part did not read back consistently.")
+    return result
+
+
 def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):
     """Generate a collision resource from a MOD v212 model's reviewed meshes.
 
+    Returns (sbc_bytes, stats). Synthetic until a native trial.
+    """
+    vertices, triangles, stats = model_triangles(mod_raw, lod=lod)
+    raw = build_sbc(vertices, triangles, group_flags=group_flags, group_id=group_id, kind=kind)
+    return raw, stats
+
+
+def model_triangles(mod_raw, lod=None, meshes=None):
+    """Welded vertices and triangles of a MOD v212 model's reviewed meshes.
+
     Vertices are welded by position (render meshes split them at UV seams)
     so shared edges are found; degenerate and duplicate triangles are
-    dropped. Returns (sbc_bytes, stats). Synthetic until a native trial.
+    dropped. `meshes` optionally restricts the result to mesh indices.
     """
     from .mod_mesh import (
         F32_POSITION_FORMATS,
@@ -381,6 +497,8 @@ def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):
             skipped_meshes += 1
             continue
         if lod is not None and mesh["lod"] not in (lod, 0xFF):
+            continue
+        if meshes is not None and mesh["mesh"] not in meshes:
             continue
         positions = mesh_positions(mod_raw, model, mesh)
         for tri in strip_triangles(mesh_strip(mod_raw, model, mesh)):
@@ -405,13 +523,16 @@ def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):
             triangles.append(tuple(welded))
     if not triangles:
         raise ToolFailure("collision_unsupported", "No reviewed mesh produced collision triangles.")
-    raw = build_sbc(vertices, triangles, group_flags=group_flags, group_id=group_id, kind=kind)
-    return raw, {
-        "triangles": len(triangles),
-        "vertices": len(vertices),
-        "dropped_triangles": dropped,
-        "skipped_meshes": skipped_meshes,
-    }
+    return (
+        vertices,
+        triangles,
+        {
+            "triangles": len(triangles),
+            "vertices": len(vertices),
+            "dropped_triangles": dropped,
+            "skipped_meshes": skipped_meshes,
+        },
+    )
 
 
 def collision_summary(raw):
