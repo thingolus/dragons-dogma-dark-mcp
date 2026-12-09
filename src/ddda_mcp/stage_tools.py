@@ -306,6 +306,78 @@ def register_tools(mcp, app):
         return await app.invoke("generate_terrain_model", run)
 
     @mcp.tool(annotations=Write)
+    async def replace_stage_ground(
+        stage: Annotated[int, Field(ge=0, le=999)],
+        model_name: Annotated[str, Field(min_length=1, max_length=64)],
+        template_mesh: Annotated[int, Field(ge=0, le=4095)],
+        collision_names: Annotated[list[Annotated[str, Field(min_length=1, max_length=64)]], Field(min_length=1, max_length=4)],
+        source_name: str,
+        relative_path: str,
+        expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+        size_x: Annotated[float, Field(gt=0, le=1000000)],
+        size_z: Annotated[float, Field(gt=0, le=1000000)],
+        origin_x: Annotated[float, Field(ge=-10000000, le=10000000)],
+        origin_z: Annotated[float, Field(ge=-10000000, le=10000000)],
+        base_height: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        height_range: Annotated[float, Field(ge=0, le=10000000)] = 1000.0,
+        flip_rows: bool = False,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
+        remove_meshes: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(max_length=64)] | None = None,
+        cut_regions: Annotated[list[CollisionRegion], Field(max_length=16)] | None = None,
+        cut_touching: bool = False,
+        floor_flag: Annotated[int, Field(ge=0, le=4294967295)] = 1,
+        regenerate_navigation: bool = False,
+        wall_inset: Annotated[float, Field(ge=0, le=1000)] = 0.0,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Replace the ground of an existing stage in one step: add a heightfield (hash-checked PGM or JSON in mod_sources) to the stage model (model_name, e.g. st615_md00) in the material and vertex format of template_mesh, remove remove_meshes (numbered as the model is now; template_mesh may be among them), cut floor triangles (surface flag floor_flag) inside cut_regions out of each named collision entry, add the new ground to them as a part in their floor group, optionally regenerate the navmesh from the walkable floor, and report the ground under every start position. Returns private repacked archives with offline check verdicts; nothing is deployed. Engine acceptance is unverified."""
+
+        def run():
+            from .assets import relative_name
+            from .common import ToolFailure, contained, digest
+            from .new_place import replace_stage_ground as build
+            from .terrain import MAX_HEIGHTMAP, read_heightmap
+
+            app.config.require_development()
+            source = app.config.settings.mod_sources.get(source_name)
+            if source is None:
+                raise ToolFailure("mod_source", "Select a configured mod_sources directory.")
+            root = (app.config.root / source).resolve()
+            path = contained(root, root / relative_name(relative_path))
+            if (
+                path.suffix.lower() not in {".pgm", ".json"}
+                or path.stat().st_size > MAX_HEIGHTMAP
+                or digest(path) != expected_sha256
+            ):
+                raise ToolFailure("model_changed", "Heightmap file type, size or expected hash differs.")
+            heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
+            report = build(
+                app.assets,
+                app.config,
+                stage,
+                {
+                    "model": model_name,
+                    "heights": heights,
+                    "size_x": size_x,
+                    "size_z": size_z,
+                    "origin": [origin_x, origin_z],
+                    "uv_repeat": uv_repeat,
+                    "template_mesh": template_mesh,
+                    "remove_meshes": remove_meshes or [],
+                    "collision": collision_names,
+                    "cut_regions": [r.model_dump() for r in cut_regions or []],
+                    "cut_touching": cut_touching,
+                    "floor_flag": floor_flag,
+                    "navigation": regenerate_navigation,
+                    "wall_inset": wall_inset,
+                },
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+            return {**report, "heightmap_sha256": expected_sha256}
+
+        return await app.invoke("replace_stage_ground", run)
+
+    @mcp.tool(annotations=Write)
     async def sculpt_terrain(
         stage: Annotated[int, Field(ge=0, le=999)],
         brushes: Annotated[list[TerrainBrush], Field(min_length=1, max_length=32)],

@@ -1,0 +1,189 @@
+"""replace_stage_ground on a synthetic stage. No game assets."""
+
+import asyncio
+import hashlib
+import json
+import math
+
+import pytest
+from test_mod_remove import three_meshes
+from test_sbc import grid
+from test_stage_check import MOD, NAV, SBC, archive
+
+from ddda_mcp.artifacts import Artifacts
+from ddda_mcp.assets import Assets, arc_table, unpack_entry
+from ddda_mcp.common import ToolFailure
+from ddda_mcp.mod_mesh import mesh_positions, parse_mod
+from ddda_mcp.nav import build_nav, navigation_summary
+from ddda_mcp.new_place import replace_stage_ground
+from ddda_mcp.sbc import _part_positions, build_sbc, parse_sbc
+
+MASTER = "nativePC/rom/stage/stage900/stage900.arc"
+NAV_TARGET = "nativePC/rom/stage/stage900/stage900_nav.arc"
+HEIGHTS = [[0.0, 0.0, 0.0, 0.0], [0.0, 30.0, 30.0, 0.0], [0.0, 30.0, 30.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
+
+
+def floor_collision():
+    """A 6 by 6 unit floor (flag 0x1) and a wall (flag 0x2000) on its x = 0 edge."""
+    vertices, triangles = grid(6)
+    base = len(vertices)
+    vertices = vertices + [(0.0, -1.0, 0.0), (0.0, 9.0, 0.0), (0.0, -1.0, 6.0), (0.0, 9.0, 6.0)]
+    triangles = triangles + [(base, base + 1, base + 2), (base + 2, base + 1, base + 3)]
+    groups = [0] * (len(triangles) - 2) + [1, 1]
+    return build_sbc(vertices, triangles, group_flags=[1, 0x2000], triangle_groups=groups)
+
+
+@pytest.fixture
+def stage(development):
+    rom = development.game / "nativePC" / "rom" / "stage" / "stage900"
+    rom.mkdir(parents=True)
+    master = archive(
+        [
+            ("scr\\st900\\model\\st900_md00", MOD, three_meshes()),
+            ("scr\\st900\\collision\\st900h_mrg00", SBC, floor_collision()),
+            ("scr\\st900\\collision\\st900e_mrg00", SBC, floor_collision()),
+        ]
+    )
+    (rom / "stage900.arc").write_bytes(master)
+    vertices, triangles = grid(6)
+    (rom / "stage900_nav.arc").write_bytes(archive([("scr\\st900\\nav\\st900", NAV, build_nav(vertices, triangles))]))
+    return development, Assets(development, Artifacts(development)), master
+
+
+def spec(**changes):
+    return {
+        "model": "st900_md00",
+        "heights": HEIGHTS,
+        "size_x": 6.0,
+        "size_z": 6.0,
+        "origin": [0.0, 0.0],
+        "template_mesh": 0,
+        "remove_meshes": [1],
+        "collision": ["st900h_mrg00"],
+        "cut_regions": [{"x": 3.0, "z": 3.0, "radius": 1.6}],
+        **changes,
+    }
+
+
+def test_replaces_ground_in_model_collision_and_navmesh(stage):
+    config, assets, master = stage
+    report = replace_stage_ground(assets, config, 900, spec(navigation=True, wall_inset=0.5))
+    assert report["native_acceptance"] == "unverified"
+    assert report["model"]["meshes"] == [3, 3] and report["model"]["new_mesh"] == 2
+    assert [a["target"] for a in report["archives"]] == [MASTER, NAV_TARGET]
+    assert all(a["verdict"] == "clean" and a["new_findings"] == [] for a in report["archives"])
+    _, raw = assets.read(report["archives"][0]["repacked_archive_id"], "asset_archive")
+    rows = arc_table(raw)
+    model = unpack_entry(raw, rows[0])
+    parsed, original = parse_mod(model), parse_mod(three_meshes())
+    kept = [mesh_positions(three_meshes(), original, original["meshes"][k]) for k in (0, 2)]
+    assert [mesh_positions(model, parsed, parsed["meshes"][k]) for k in (0, 1)] == kept
+    assert len(mesh_positions(model, parsed, parsed["meshes"][2])) == 16
+    physics = unpack_entry(raw, rows[1])
+    (cut,) = report["collision"]
+    assert cut["cut"]["removed_triangles"] > 0 and cut["entry"] == "st900h_mrg00"
+    parts = _part_positions(physics, parse_sbc(physics))
+    old = [row for part in sorted(parts)[:-1] for row in parts[part]]  # the last part is the new ground
+    inside = [pos for pos, _g in old if all(math.hypot(p[0] - 3.0, p[2] - 3.0) < 1.6 for p in pos)]
+    assert inside == [] and len(old) == 72 + 2 - cut["cut"]["removed_triangles"]
+    assert sum(1 for _pos, g in old if g == 1) == 2  # the wall is kept
+    assert len(parts[max(parts)]) == 18  # 4 by 4 heights make 3 by 3 quads
+    assert unpack_entry(raw, rows[2]) == unpack_entry(master, arc_table(master)[2])  # second collision untouched
+    _, nav_archive = assets.read(report["archives"][1]["repacked_archive_id"], "asset_archive")
+    generated = navigation_summary(unpack_entry(nav_archive, arc_table(nav_archive)[0]))
+    assert generated["nodes"] == report["navigation"]["generated"]["nodes"] > 0
+    assert report["navigation"]["stats"]["wall_inset"]["moved_vertices"] > 0
+
+
+def test_the_template_mesh_itself_can_be_replaced(stage):
+    config, assets, _master = stage
+    report = replace_stage_ground(assets, config, 900, spec(remove_meshes=[0, 1]))
+    assert report["model"]["meshes"] == [3, 2] and report["model"]["new_mesh"] == 1
+    _, raw = assets.read(report["archives"][0]["repacked_archive_id"], "asset_archive")
+    model = unpack_entry(raw, arc_table(raw)[0])
+    parsed, original = parse_mod(model), parse_mod(three_meshes())
+    assert parsed["meshes"][1]["material"] == original["meshes"][0]["material"]
+    assert mesh_positions(model, parsed, parsed["meshes"][0]) == mesh_positions(three_meshes(), original, original["meshes"][2])
+
+
+def test_both_collision_files_and_continuing_from_a_candidate(stage):
+    config, assets, _master = stage
+    first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))
+    assert [c["entry"] for c in first["collision"]] == ["st900h_mrg00", "st900e_mrg00"]
+    target = first["archives"][0]
+    again = replace_stage_ground(
+        assets,
+        config,
+        900,
+        spec(remove_meshes=[], cut_regions=[], origin=[10.0, 10.0]),
+        [(MASTER, target["repacked_archive_id"])],
+    )
+    assert again["archives"][0]["continued_from"] == target["repacked_archive_id"]
+    assert again["model"]["meshes"] == [3, 4] and again["collision"][0]["cut"] is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"model": "st900_md99"},
+        {"collision": ["st900x_mrg00"]},
+        {"collision": []},
+        {"collision": ["st900h_mrg00", "st900h_mrg00"]},
+        {"remove_meshes": [7]},
+        {"remove_meshes": [1, 1]},
+        {"floor_flag": 0x4000},
+    ],
+)
+def test_bad_requests_are_refused(stage, changes):
+    config, assets, _master = stage
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, config, 900, spec(**changes))
+
+
+def test_a_missing_navigation_archive_is_refused(stage):
+    config, assets, _master = stage
+    (config.game / NAV_TARGET).unlink()
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, config, 900, spec(navigation=True))
+
+
+def test_replace_stage_ground_tool(stage):
+    from mcp import Client
+
+    from ddda_mcp.server import create_server
+
+    config, _assets, _master = stage
+    root = config.root / "heights"
+    root.mkdir()
+    data = json.dumps({"heights": HEIGHTS}).encode()
+    (root / "arena.json").write_bytes(data)
+    config.settings.mod_sources = {"art": str(root)}
+    request = {
+        "stage": 900,
+        "model_name": "st900_md00",
+        "template_mesh": 0,
+        "collision_names": ["st900h_mrg00"],
+        "source_name": "art",
+        "relative_path": "arena.json",
+        "expected_sha256": hashlib.sha256(data).hexdigest(),
+        "size_x": 6.0,
+        "size_z": 6.0,
+        "origin_x": 0.0,
+        "origin_z": 0.0,
+        "remove_meshes": [1],
+        "cut_regions": [{"x": 3.0, "z": 3.0, "radius": 1.6}],
+    }
+
+    async def run():
+        server, _app = create_server(config)
+        async with Client(server) as client:
+            result = await client.call_tool("replace_stage_ground", request)
+            assert not result.is_error
+            data_ = result.structured_content["data"]
+            assert data_["archives"][0]["verdict"] == "clean" and data_["heightmap_sha256"] == request["expected_sha256"]
+            wrong = await client.call_tool("replace_stage_ground", {**request, "expected_sha256": "0" * 64})
+            assert wrong.is_error
+            outside = await client.call_tool("replace_stage_ground", {**request, "relative_path": "../arena.json"})
+            assert outside.is_error
+
+    asyncio.run(run())

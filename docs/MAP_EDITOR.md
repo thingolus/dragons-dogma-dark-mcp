@@ -238,7 +238,27 @@ yet, and the party offsets of a record are left as they are.
 ## A new place inside an existing stage
 
 New stage numbers are not possible, so a new place is built by replacing
-the ground of a stage the game already has. The steps, in order:
+the ground of a stage the game already has.
+
+**In one step**: `replace_stage_ground` runs steps 2 to 6 below on a
+stage's master archive from a heightmap. For the Rift:
+
+```text
+replace_stage_ground(stage=615, model_name="st615_md00", template_mesh=12,
+  remove_meshes=[11, 12], collision_names=["st615h_mrg00"],
+  source_name=..., relative_path="arena.pgm", expected_sha256=...,
+  size_x=3400, size_z=3400, origin_x=-1700, origin_z=-1700,
+  base_height=-40, height_range=560, uv_repeat=5.3,
+  cut_regions=[{"x": 0, "z": 0, "radius": 900}], cut_touching=true,
+  regenerate_navigation=true, wall_inset=30)
+```
+
+It returns the repacked master archive (and navigation archive), their
+offline check verdicts, what was cut and added, and the ground under each
+start position, with a warning where a start position is left in the
+air. `template_mesh` may be one of the removed meshes: the new ground
+takes its material before it goes. The steps it runs, for doing them one
+by one:
 
 1. Look at the stage model: `inspect_model` lists its meshes,
    `inspect_materials` their textures. A stage model also holds sky, fog
