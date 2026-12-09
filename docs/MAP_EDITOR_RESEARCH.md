@@ -91,6 +91,30 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   LOT placements (verified visually in the stage viewer for st700);
   st100 split-cell terrain is cell-local with the lot-grid calibration.
 
+## MOD v212 static writer (M4 write path, file side)
+
+- **Vertex format 0x5e7f202c (28 bytes)**: f32 position; normal as three
+  bytes `(b - 127) / 127` (regression against geometric normals on 1,918
+  area-model vertices: correlations 0.93/0.86/0.94 per axis, exact to three
+  decimals on flat-shaded vertices); a fourth byte of unknown meaning;
+  three tangent bytes + 0xFE; two identical half-float UV pairs.
+- **Layout facts used by the writer**, each true on 242 of 242 split-cell
+  models: header is 0x84 bytes; groups 32 bytes; material names 128 bytes;
+  one 48-byte mesh entry plus one 144-byte envelope per mesh (bone word
+  0xFF, bounding sphere, AABB, OBB axes/centre/half-extents); 4 trailing
+  bytes; header 0x14 equals the number of non-degenerate triangles; header
+  0x80 equals the mesh count; header 0x70/0x74/0x78 are 1000/3000/1.
+- Writer: `src/ddda_mcp/mod_write.py` builds one mesh into a donor's
+  structure (keeps its materials, groups and unexplained entry words) with
+  a degenerate-stitched strip; `import_model_gltf` feeds it from a
+  hash-checked .gltf/.glb. Check: 14 shipped single-mesh cells rebuilt from
+  their own vertex records and triangles keep identical vertex buffers,
+  materials and mesh-entry words; differences are the strip encoding and
+  bounding-volume fitting (shipped spheres/OBBs are tighter).
+- Not native evidence: whether the engine renders a written model is
+  untested. Multi-mesh output, LODs, other vertex formats and MRL material
+  authoring are not implemented.
+
 ## SBC collision (M6 read path, decoded)
 
 Derived from data files only, starting from the collision of a 10-vertex

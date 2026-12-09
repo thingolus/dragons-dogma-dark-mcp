@@ -216,6 +216,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "export_stage_scene",
             "inspect_model",
             "export_model",
+            "import_model_gltf",
             "inspect_collision",
             "generate_collision",
             "inspect_navigation",

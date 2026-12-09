@@ -1,0 +1,143 @@
+import base64
+import json
+import struct
+
+import pytest
+
+from ddda_mcp.common import ToolFailure
+from ddda_mcp.mod_mesh import mesh_positions, mesh_strip, parse_mod, strip_triangles
+from ddda_mcp.mod_write import (
+    FORMAT,
+    build_static_mod,
+    encode_vertex,
+    read_gltf,
+    static_mod_from_geometry,
+    static_mod_from_gltf,
+    triangles_to_strip,
+)
+
+
+def donor_mod():
+    """Synthetic single-mesh donor in the reviewed static layout (not game data)."""
+    record = encode_vertex((0.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    vbuf = record * 3
+    ibuf = struct.pack("<4H", 0, 1, 2, 0)
+    groups = struct.pack("<I", 47) + b"\xcd" * 12 + struct.pack("<4f", 0.0, 0.0, 0.0, 1.0)
+    material = b"fixture_material".ljust(128, b"\0")
+    entry = bytearray(48)
+    struct.pack_into("<6H", entry, 0, 0xFFFF, 3, 47, 0xFF00, 1, 28 | (0x44 << 8))
+    struct.pack_into("<3I", entry, 12, 0, 0, FORMAT)
+    struct.pack_into("<3I", entry, 24, 0, 3, 0)
+    entry[36:40] = b"\x00\x01\x01\x00"
+    struct.pack_into("<2H", entry, 40, 0, 2)
+    entry[44:48] = b"\xe0\x00\x2d\x22"
+    header = bytearray(0x84)
+    header[:4] = b"MOD\0"
+    struct.pack_into("<HHHH", header, 4, 212, 0, 1, 1)
+    mesh_off = 0x84 + 32 + 128
+    vbuf_off = mesh_off + 192
+    ibuf_off = vbuf_off + len(vbuf)
+    struct.pack_into("<5I", header, 12, 3, len(ibuf) // 2, 1, len(vbuf), 0)
+    struct.pack_into("<2I", header, 0x20, 1, 0)
+    struct.pack_into("<6I", header, 0x28, 0x84, 0x84 + 32, mesh_off, vbuf_off, ibuf_off, ibuf_off + len(ibuf))
+    struct.pack_into("<3I", header, 0x70, 1000, 3000, 1)
+    struct.pack_into("<I", header, 0x80, 1)
+    return bytes(header) + groups + material + bytes(entry) + b"\0" * 144 + vbuf + ibuf + b"\0" * 4
+
+
+QUAD = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 0.0, 10.0), (10.0, 2.0, 10.0)]
+TRIANGLES = [(0, 2, 1), (1, 2, 3)]
+
+
+def test_strip_keeps_triangles_and_winding():
+    assert strip_triangles(triangles_to_strip(TRIANGLES)) == TRIANGLES
+    many = [(i, i + 1, i + 2) for i in range(0, 30, 3)]
+    assert strip_triangles(triangles_to_strip(many)) == many
+
+
+def test_static_mod_reads_back_geometry_and_keeps_donor_blocks():
+    donor = donor_mod()
+    raw = static_mod_from_geometry(donor, QUAD, TRIANGLES)
+    model = parse_mod(raw)
+    mesh = model["meshes"][0]
+    assert (model["mesh_count"], mesh["vertex_count"], mesh["format"], mesh["group"]) == (1, 4, FORMAT, 47)
+    assert model["materials"] == ["fixture_material"]
+    positions = mesh_positions(raw, model, mesh)
+    assert [positions[i] for i in range(4)] == QUAD
+    assert strip_triangles(mesh_strip(raw, model, mesh)) == TRIANGLES
+    assert struct.unpack_from("<I", raw, 0x14)[0] == 2
+    assert tuple(model["box_max"]) == (10.0, 2.0, 10.0)
+    assert raw[0x70:0x7C] == donor[0x70:0x7C]
+
+
+def test_normal_bytes_follow_measured_encoding():
+    record = encode_vertex((1.0, 2.0, 3.0), (0.0, 1.0, 0.0), uv=(0.25, 0.5))
+    assert len(record) == 28
+    assert record[12:15] == bytes([127, 254, 127])
+    assert struct.unpack_from("<2e", record, 20) == (0.25, 0.5)
+    assert record[20:24] == record[24:28]
+
+
+def test_writer_refuses_bad_input():
+    donor = donor_mod()
+    with pytest.raises(ToolFailure):
+        build_static_mod(donor, [b"\0" * 27] * 3, [(0, 1, 2)])
+    records = [encode_vertex(p, (0.0, 1.0, 0.0)) for p in QUAD]
+    with pytest.raises(ToolFailure):
+        build_static_mod(donor, records, [(0, 1, 9)])
+    with pytest.raises(ToolFailure):
+        build_static_mod(donor[:-4], records, TRIANGLES)
+
+
+def gltf_document(positions, indices):
+    blob = struct.pack(f"<{len(positions) * 3}f", *[c for p in positions for c in p])
+    index_at = len(blob)
+    blob += struct.pack(f"<{len(indices)}H", *indices)
+    return {
+        "asset": {"version": "2.0"},
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": len(positions), "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5123, "count": len(indices), "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": index_at},
+            {"buffer": 0, "byteOffset": index_at, "byteLength": len(blob) - index_at},
+        ],
+        "buffers": [
+            {"byteLength": len(blob), "uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode()}
+        ],
+    }, blob
+
+
+def test_gltf_embedded_and_glb_import():
+    document, blob = gltf_document(QUAD, [0, 2, 1, 1, 2, 3])
+    embedded = json.dumps(document).encode()
+    geometry = read_gltf(embedded)
+    assert geometry["positions"] == QUAD and geometry["triangles"] == TRIANGLES
+    binary_doc = {**document, "buffers": [{"byteLength": len(blob)}]}
+    text = json.dumps(binary_doc).encode()
+    text += b" " * (-len(text) % 4)
+    padded = blob + b"\0" * (-len(blob) % 4)
+    glb = (
+        b"glTF"
+        + struct.pack("<II", 2, 12 + 8 + len(text) + 8 + len(padded))
+        + struct.pack("<II", len(text), 0x4E4F534A)
+        + text
+        + struct.pack("<II", len(padded), 0x004E4942)
+        + padded
+    )
+    assert read_gltf(glb)["triangles"] == TRIANGLES
+    raw, _ = static_mod_from_gltf(donor_mod(), glb, scale=100.0, offset=(5.0, 0.0, 0.0))
+    model = parse_mod(raw)
+    positions = mesh_positions(raw, model, model["meshes"][0])
+    assert positions[1] == (1005.0, 0.0, 0.0)
+
+
+def test_gltf_refuses_external_buffers_and_garbage():
+    document, _ = gltf_document(QUAD, [0, 2, 1])
+    document["buffers"][0]["uri"] = "external.bin"
+    with pytest.raises(ToolFailure):
+        read_gltf(json.dumps(document).encode())
+    with pytest.raises(ToolFailure):
+        read_gltf(b"not a gltf file at all....")

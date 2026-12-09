@@ -111,6 +111,67 @@ def register_tools(mcp, app):
         return await app.invoke("inspect_collision", run)
 
     @mcp.tool(annotations=Write)
+    async def import_model_gltf(
+        donor_entry_id: str,
+        source_name: str,
+        relative_path: str,
+        expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+        scale: Annotated[float, Field(gt=0, le=100000)] = 1.0,
+        offset_x: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        offset_y: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        offset_z: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+    ) -> Result:
+        """Build a private static MOD v212 model from a hash-checked glTF/GLB in configured mod_sources, keeping the donor model's materials and groups. Synthetic until a native trial."""
+
+        def run():
+            from .assets import relative_name
+            from .common import ToolFailure, contained, digest
+            from .mod_mesh import model_summary
+            from .mod_write import MAX_GLTF, static_mod_from_gltf
+
+            app.config.require_development()
+            source = app.config.settings.mod_sources.get(source_name)
+            if source is None:
+                raise ToolFailure("mod_source", "Select a configured mod_sources directory.")
+            root = (app.config.root / source).resolve()
+            path = contained(root, root / relative_name(relative_path))
+            if (
+                path.suffix.lower() not in {".gltf", ".glb"}
+                or path.stat().st_size > MAX_GLTF
+                or digest(path) != expected_sha256
+            ):
+                raise ToolFailure("model_changed", "glTF file type, size or expected hash differs.")
+            data, donor = app.assets.read(donor_entry_id, "asset_blob")
+            built, geometry = static_mod_from_gltf(
+                donor, path.read_bytes(), scale=scale, offset=(offset_x, offset_y, offset_z)
+            )
+            stored = app.assets.blob(
+                built,
+                {
+                    "format": "ddda_mod_0212_static_v1",
+                    "base_id": donor_entry_id,
+                    "base_sha256": data["sha256"],
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                    "gltf_sha256": expected_sha256,
+                },
+            )
+            return {
+                **stored,
+                "vertices": len(geometry["positions"]),
+                "triangles": len(geometry["triangles"]),
+                "used_source_normals": geometry["normals"] is not None,
+                "used_source_uvs": geometry["uvs"] is not None,
+                "summary": model_summary(built),
+                "native_acceptance": "unverified",
+                "limitations": "One static mesh in vertex format 0x5e7f202c using the donor's first "
+                "material and group; node transforms, skins and materials in the glTF are ignored; "
+                "one normal byte has unknown meaning. Engine rendering is unverified.",
+            }
+
+        return await app.invoke("import_model_gltf", run)
+
+    @mcp.tool(annotations=Write)
     async def generate_collision(
         model_entry_id: str,
         lod: Annotated[int | None, Field(ge=0, le=255)] = None,

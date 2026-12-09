@@ -1,0 +1,286 @@
+"""Static MOD v212 writer: replace a donor model's geometry (map editor M4).
+
+Copyright (c) 2026 Thingolus. MIT. Independent implementation from local
+byte analysis (docs/MAP_EDITOR_RESEARCH.md).
+
+The writer keeps a donor model's header template, groups and material names
+and emits one mesh in the reviewed terrain vertex format 0x5e7f202c
+(28 bytes: f32 position, normal bytes, tangent bytes, two half-float UV
+pairs). Block sizes, the header triangle count and the per-mesh envelope
+layout were verified on shipped models. The result reparses with the
+reader; whether the engine renders it is unverified until a native trial.
+"""
+
+import math
+import struct
+
+from .common import ToolFailure
+from .mod_mesh import mesh_positions, mesh_strip, parse_mod, strip_triangles
+
+FORMAT = 0x5E7F202C
+STRIDE = 28
+
+
+def invalid(message):
+    raise ToolFailure("model_layout", message)
+
+
+def _unit(v):
+    length = math.sqrt(sum(c * c for c in v))
+    return tuple(c / length for c in v) if length > 1e-12 else (0.0, 1.0, 0.0)
+
+
+def _byte(component):
+    return max(0, min(254, round(component * 127.0 + 127.0)))
+
+
+def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF):
+    """One 28-byte vertex record. `extra` is the fourth normal byte, whose meaning is unknown."""
+    normal = _unit(normal)
+    if tangent is None:
+        axis = (1.0, 0.0, 0.0) if abs(normal[0]) < 0.9 else (0.0, 0.0, 1.0)
+        dot = sum(a * n for a, n in zip(axis, normal, strict=True))
+        tangent = _unit(tuple(a - dot * n for a, n in zip(axis, normal, strict=True)))
+    try:
+        packed_uv = struct.pack("<2e", *uv)
+        packed_position = struct.pack("<3f", *position)
+    except (OverflowError, struct.error) as exc:
+        raise ToolFailure("model_layout", "Vertex position or UV is out of range.") from exc
+    return (
+        packed_position
+        + bytes([_byte(normal[0]), _byte(normal[1]), _byte(normal[2]), extra])
+        + bytes([_byte(tangent[0]), _byte(tangent[1]), _byte(tangent[2]), 0xFE])
+        + packed_uv * 2
+    )
+
+
+def smooth_normals(positions, triangles):
+    accum = [[0.0, 0.0, 0.0] for _ in positions]
+    for a, b, c in triangles:
+        pa, pb, pc = positions[a], positions[b], positions[c]
+        u = [pb[k] - pa[k] for k in range(3)]
+        v = [pc[k] - pa[k] for k in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        for index in (a, b, c):
+            for k in range(3):
+                accum[index][k] += n[k]
+    return [_unit(n) for n in accum]
+
+
+def triangles_to_strip(triangles):
+    """Degenerate-stitched strip that keeps every triangle at an even position."""
+    strip = []
+    for index, (a, b, c) in enumerate(triangles):
+        strip += [a, b, c]
+        if index + 1 < len(triangles):
+            nxt = triangles[index + 1][0]
+            strip += [c, nxt, nxt]
+    return strip
+
+
+def build_static_mod(donor_raw, vertex_records, triangles):
+    """Serialize one mesh into a copy of the donor's structure.
+
+    vertex_records are 28-byte records in the reviewed format (see
+    encode_vertex). The donor's first mesh supplies material, group, LOD and
+    the unexplained mesh-entry words.
+    """
+    donor = parse_mod(donor_raw)
+    groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
+    if groups_off != 0x84 or vbuf_off != mesh_off + 192 * donor["mesh_count"] or len(donor_raw) != end_off + 4:
+        invalid("Donor model does not use the reviewed static layout.")
+    if not donor["meshes"]:
+        invalid("Donor model has no usable mesh.")
+    if not 3 <= len(vertex_records) <= 65535 or not 1 <= len(triangles) <= 300000:
+        invalid("Static models support 3-65535 vertices and 1-300000 triangles.")
+    if any(len(record) != STRIDE for record in vertex_records):
+        invalid("Vertex records must be 28 bytes in the reviewed format.")
+    for tri in triangles:
+        if len(tri) != 3 or len(set(tri)) != 3 or not all(0 <= i < len(vertex_records) for i in tri):
+            invalid("Triangles need three distinct in-range vertex indices.")
+    positions = [struct.unpack_from("<3f", record) for record in vertex_records]
+    if not all(math.isfinite(c) for p in positions for c in p):
+        invalid("Vertex positions must be finite.")
+    lo = [min(p[k] for p in positions) for k in range(3)]
+    hi = [max(p[k] for p in positions) for k in range(3)]
+    center = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    radius = max(math.dist(center, p) for p in positions)
+    half = [(hi[k] - lo[k]) / 2 for k in range(3)]
+    strip = triangles_to_strip(triangles)
+    vbuf = b"".join(vertex_records)
+    ibuf = struct.pack(f"<{len(strip)}H", *strip)
+    ibuf += b"\0" * (-len(ibuf) % 4)
+    index_total = len(ibuf) // 2
+
+    source = donor["meshes"][0]
+    entry = bytearray(donor_raw[mesh_off + 48 * source["mesh"] : mesh_off + 48 * source["mesh"] + 48])
+    struct.pack_into("<H", entry, 2, len(vertex_records))
+    entry[10] = STRIDE
+    struct.pack_into("<3I", entry, 12, 0, 0, FORMAT)
+    struct.pack_into("<3I", entry, 24, 0, len(strip), 0)
+    entry[36:40] = b"\x00\x01\x01\x00"
+    struct.pack_into("<2H", entry, 40, 0, len(vertex_records) - 1)
+
+    envelope = bytearray(144)
+    struct.pack_into("<I", envelope, 0, 0xFF)
+    envelope[4:16] = b"\xcd" * 12
+    struct.pack_into("<4f", envelope, 16, *center, radius)
+    struct.pack_into("<4f", envelope, 32, *lo, 0.0)
+    struct.pack_into("<4f", envelope, 48, *hi, 0.0)
+    struct.pack_into("<4f", envelope, 64, 1.0, 0.0, 0.0, 0.0)
+    struct.pack_into("<4f", envelope, 80, 0.0, 1.0, 0.0, 0.0)
+    struct.pack_into("<4f", envelope, 96, 0.0, 0.0, 1.0, 0.0)
+    struct.pack_into("<4f", envelope, 112, *center, 1.0)
+    struct.pack_into("<4f", envelope, 128, *half, 0.0)
+
+    groups = bytearray(donor_raw[groups_off:materials_off])
+    for index in range(donor["group_count"]):
+        if struct.unpack_from("<I", groups, 32 * index)[0] == source["group"]:
+            struct.pack_into("<4f", groups, 32 * index + 16, *center, radius)
+    materials = donor_raw[materials_off:mesh_off]
+
+    header = bytearray(donor_raw[:0x84])
+    new_mesh_off = 0x84 + len(groups) + len(materials)
+    new_vbuf_off = new_mesh_off + 192
+    new_ibuf_off = new_vbuf_off + len(vbuf)
+    new_end_off = new_ibuf_off + len(ibuf)
+    struct.pack_into("<H", header, 8, 1)
+    struct.pack_into("<5I", header, 12, len(vertex_records), index_total, len(triangles), len(vbuf), 0)
+    struct.pack_into(
+        "<6I", header, 0x28, 0x84, 0x84 + len(groups), new_mesh_off, new_vbuf_off, new_ibuf_off, new_end_off
+    )
+    struct.pack_into("<4f", header, 0x40, *center, radius)
+    struct.pack_into("<4f", header, 0x50, *lo, 0.0)
+    struct.pack_into("<4f", header, 0x60, *hi, 0.0)
+    struct.pack_into("<I", header, 0x80, 1)
+    raw = bytes(header) + bytes(groups) + materials + bytes(entry) + bytes(envelope) + vbuf + ibuf + b"\0" * 4
+
+    verified = parse_mod(raw)
+    mesh = verified["meshes"][0]
+    decoded = mesh_positions(raw, verified, mesh)
+    rebuilt = strip_triangles(mesh_strip(raw, verified, mesh))
+    if len(decoded) != len(vertex_records) or rebuilt != [tuple(t) for t in triangles]:
+        invalid("Written model does not read back to the same geometry.")
+    return raw
+
+
+COMPONENT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+MAX_GLTF = 64 * 1024 * 1024
+
+
+def read_gltf(data):
+    """Read triangle geometry from a bounded glTF 2.0 (.glb, or .gltf with embedded buffers).
+
+    Returns positions, triangles, and optional normals/uvs merged across all
+    triangle primitives. Node transforms, materials, skins and external
+    buffer files are not applied; unsupported files are refused.
+    """
+    import base64
+    import json
+
+    if not 20 <= len(data) <= MAX_GLTF:
+        invalid("glTF size is out of bounds.")
+    buffers = []
+    try:
+        if data[:4] == b"glTF":
+            version, total = struct.unpack_from("<II", data, 4)
+            if version != 2 or total != len(data):
+                invalid("Only complete glTF 2.0 binary files are supported.")
+            length, kind = struct.unpack_from("<II", data, 12)
+            if kind != 0x4E4F534A:
+                invalid("GLB is missing its JSON chunk.")
+            doc = json.loads(data[20 : 20 + length])
+            at = 20 + length
+            if at + 8 <= len(data):
+                bin_length, bin_kind = struct.unpack_from("<II", data, at)
+                if bin_kind == 0x004E4942:
+                    buffers.append(data[at + 8 : at + 8 + bin_length])
+        else:
+            doc = json.loads(data.decode("utf-8"))
+            for buffer in doc.get("buffers", []):
+                uri = buffer.get("uri", "")
+                if not uri.startswith("data:") or ";base64," not in uri:
+                    invalid("Only embedded base64 glTF buffers are supported.")
+                buffers.append(base64.b64decode(uri.split(";base64,", 1)[1]))
+    except (ValueError, UnicodeError, struct.error) as exc:
+        raise ToolFailure("model_layout", "glTF could not be parsed.") from exc
+
+    def accessor(index):
+        spec = doc["accessors"][index]
+        view = doc["bufferViews"][spec["bufferView"]]
+        code = COMPONENT[spec["componentType"]]
+        width = WIDTH[spec["type"]]
+        size = struct.calcsize(code) * width
+        stride = view.get("byteStride", size)
+        start = view.get("byteOffset", 0) + spec.get("byteOffset", 0)
+        blob = buffers[view["buffer"]]
+        if spec["count"] > 2_000_000 or start + stride * (spec["count"] - 1) + size > len(blob):
+            invalid("glTF accessor exceeds its buffer.")
+        rows = [struct.unpack_from(f"<{width}{code}", blob, start + stride * i) for i in range(spec["count"])]
+        return [r[0] for r in rows] if width == 1 else rows
+
+    positions, normals, uvs, triangles = [], [], [], []
+    have_normals = have_uvs = True
+    try:
+        for mesh in doc.get("meshes", []):
+            for primitive in mesh.get("primitives", []):
+                if primitive.get("mode", 4) != 4 or "POSITION" not in primitive.get("attributes", {}):
+                    continue
+                attributes = primitive["attributes"]
+                base = len(positions)
+                part = accessor(attributes["POSITION"])
+                positions += [tuple(float(c) for c in p) for p in part]
+                if "NORMAL" in attributes:
+                    normals += [tuple(float(c) for c in n) for n in accessor(attributes["NORMAL"])]
+                else:
+                    have_normals = False
+                if "TEXCOORD_0" in attributes:
+                    uvs += [tuple(float(c) for c in t[:2]) for t in accessor(attributes["TEXCOORD_0"])]
+                else:
+                    have_uvs = False
+                indices = accessor(primitive["indices"]) if "indices" in primitive else list(range(len(part)))
+                for i in range(0, len(indices) - 2, 3):
+                    tri = (base + indices[i], base + indices[i + 1], base + indices[i + 2])
+                    if len(set(tri)) == 3:
+                        triangles.append(tri)
+    except (KeyError, IndexError, TypeError, struct.error) as exc:
+        raise ToolFailure("model_layout", "glTF structure is not supported.") from exc
+    if not triangles:
+        raise ToolFailure("model_unsupported", "glTF holds no triangle primitives.")
+    return {
+        "positions": positions,
+        "triangles": triangles,
+        "normals": normals if have_normals and len(normals) == len(positions) else None,
+        "uvs": uvs if have_uvs and len(uvs) == len(positions) else None,
+    }
+
+
+def static_mod_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0)):
+    """Build a static model from glTF geometry, with a uniform scale and offset applied."""
+    geometry = read_gltf(gltf_bytes)
+    if not (math.isfinite(scale) and scale != 0 and all(math.isfinite(c) for c in offset)):
+        invalid("Scale and offset must be finite and scale nonzero.")
+    positions = [tuple(p[k] * scale + offset[k] for k in range(3)) for p in geometry["positions"]]
+    normals = geometry["normals"] or smooth_normals(positions, geometry["triangles"])
+    if geometry["uvs"] is None:
+        return static_mod_from_geometry(donor_raw, positions, geometry["triangles"]), geometry
+    records = [
+        encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, geometry["uvs"], strict=True)
+    ]
+    return build_static_mod(donor_raw, records, geometry["triangles"]), geometry
+
+
+def static_mod_from_geometry(donor_raw, positions, triangles, uvs=None):
+    """Convenience: smooth normals, optional UVs (default planar x/z scaled to 0..1)."""
+    if uvs is None:
+        xs = [p[0] for p in positions]
+        zs = [p[2] for p in positions]
+        span_x = (max(xs) - min(xs)) or 1.0
+        span_z = (max(zs) - min(zs)) or 1.0
+        uvs = [((p[0] - min(xs)) / span_x, (p[2] - min(zs)) / span_z) for p in positions]
+    normals = smooth_normals(positions, triangles)
+    records = [
+        encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)
+    ]
+    return build_static_mod(donor_raw, records, triangles)
