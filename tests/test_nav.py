@@ -91,3 +91,18 @@ def test_navigation_from_collision_keeps_walkable_triangles():
     assert stats["skipped_triangles"] >= 1
     assert model["node_count"] == stats["nodes"]
     assert all(len(node["links"]) >= 1 for node in model["nodes"])
+
+
+def test_navigation_can_be_limited_to_surface_groups():
+    vertices, triangles = grid(4)
+    upper = [(x, y + 60.0, z) for x, y, z in vertices]
+    shifted = [tuple(i + len(vertices) for i in tri) for tri in triangles]
+    groups = [0] * len(triangles) + [1] * len(triangles)
+    collision = build_sbc(vertices + upper, triangles + shifted, group_flags=[1, 0x20], triangle_groups=groups)
+    both, stats_both = navigation_from_collision(collision)
+    floor, stats_floor = navigation_from_collision(collision, group_flags=[1])
+    assert stats_both["nodes"] == 2 * stats_floor["nodes"] > 0
+    heights = {round(v[1]) for v in nav_vertices(floor, parse_nav(floor))}
+    assert max(heights) < 60
+    with pytest.raises(ToolFailure):
+        navigation_from_collision(collision, group_flags=[0x4000])

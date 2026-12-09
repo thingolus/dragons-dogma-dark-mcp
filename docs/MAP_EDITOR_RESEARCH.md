@@ -467,6 +467,24 @@ Further decoded for the writer (validated game-wide unless noted):
   two-triangle quad `(triA, triB, 2, shared-edge word, group)`; the last
   word indexes the 32-byte group records, whose first u32 is a flag word
   (observed 1, 2, 0x2050, 0x2080, 0x12090 …; meaning unknown).
+- **What the flag words go with** (every `h` collision file of the stage
+  master archives, triangles by facing): `0x1` is on 144,016 floor
+  triangles, 15,918 wall and 3,772 ceiling triangles; `0x2000` on 182,298
+  wall, 28,622 ceiling and 1,506 floor triangles; `0x2080` 12,666 wall and
+  247 floor; `0x2` 10,941 wall and 2,096 floor; `0x200` 3,751 floor and
+  one other. So `0x1` is the ordinary walkable surface and `0x2000` the
+  ordinary wall. This is a count, not an explanation of the bits.
+  `inspect_collision` now lists each group with its flag word and these
+  three counts.
+- **The second collision file** (`st<N>e_...`): in stages 220, 320, 615 and
+  cell 49m47n it has two to four times the triangles of the `h` file, and
+  its groups all carry flag word `0x1` but differ in the later bytes of
+  the group record (for example `00000010` against `00010000` at offset
+  4), which looks like a surface type per group. Its surface is within a
+  median 0.4 units of the `h` surface in stage 220 and 0.0 in cell 49m47n,
+  so it follows the visible ground in more detail; stage 402 is an
+  exception (thousands of units apart). What the engine uses it for is
+  not known (effects and footsteps are the guess).
 - **Edge bytes** (three per triangle, fourth always 0), correlated with
   welded adjacency on 15,637 triangles: 0 for every boundary and
   non-manifold edge, 1 only on coplanar quad diagonals, 4 only on concave
@@ -481,6 +499,39 @@ collision generated from the `st100_47m35n` terrain model alone has the
 same triangle set, vertex count and byte size as the shipped file.
 **None of this is native evidence**: whether the engine accepts generated
 collision, and what the group flag words do, needs the walk-on-it trial.
+
+### Anatomy of a small stage: the Rift (stage 615)
+
+Probes: `stage615_survey.py`, `stage615_detail.py`, `rift_e2e.py`. The
+stage is identified as the Rift by its scripts (`chu_mes_RIM`,
+`etc\rim\enter_rim`, `leave_rim`; "Rim" is the game's own name for it) and
+its riftstone object.
+
+- `stage615.arc` (8 MB, 121 entries): one stage model `st615_md00` with 23
+  meshes and 12 materials; collision `st615h_mrg00` (422 triangles) and
+  `st615e_mrg00` (5,061); two placement files, one group file, five
+  scripts. `stage615_nav.arc` holds one navmesh (2,582 nodes, flat at
+  y 9, out to radius 22,000) and `stage615_om.arc` the riftstone.
+- The model is mostly sky: 21 meshes are domes, cloud layers and fog
+  planes out to 135,000 units. Mesh 12 is the arena floor (3.9 million
+  square units of flat triangles at y 0) and mesh 11 the rock ring around
+  it (to y 671); both use vertex format a7d7d036, which the writer could
+  not produce before this probe.
+- The physics collision is far simpler than the picture: a flat disc of
+  128 triangles at y 0 with flag `0x1` out to radius 22,000, the same disc
+  again at y 63 with flag `0x20`, a wall ring at radius 872 to 1,421
+  (flag `0x4000`, and again under `0x20`), an outer wall (`0x2000`) and
+  the riftstone as its own part (part group id 101, flag `0x2080`). The
+  rocks themselves are only in the `e` file, whose floor is at y 31.
+- One entry point, at (13, 0, -514), in `game_main.arc`; the riftstone
+  stands at (0, 0, -1000).
+- The dry run of a replacement: the new heightfield (65 by 65 over 3,400
+  units, floor material, flat around the entry point and the riftstone)
+  is added with `terrain_model(..., keep_meshes=True)`, meshes 12 and 11
+  are removed, the other 21 meshes read back unchanged, and the new mesh
+  is added as a part to both collision files in their `0x1` group. The
+  archive validates clean and the ground under the entry point is still
+  at y 0. Nothing here has been seen in the game.
 
 ## NAV interior navmesh (M7 read path, partly decoded)
 
@@ -675,7 +726,14 @@ and **L1** was added: one level brush at the same spot (radius 1,500,
 flat within 800, level 38,500, default strength), recorded in
 `private/native-trial/sculpt_L1.json`.
 
-Suggested trial order: A, D2, D, E, C2, B, C, S, L1, T.
+C, D, C2 and T were rebuilt a third time that day so their index buffers
+join strips the way shipped models do, and **R1**, **R2** and **N** were
+added for the Rift (stage 615; see "Anatomy of a small stage"), recorded in
+`private/native-trial/candidate_R1.json`, `candidate_R2.json` and
+`candidate_N.json`. All thirteen pass `scripts/stage_profile.py check`.
+
+Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2 and N (a
+riftstone is enough to reach them), then S, L1, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline

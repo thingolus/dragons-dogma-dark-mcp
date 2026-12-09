@@ -32,7 +32,7 @@ is file-side until these run. Candidate archive ids live in
 .venv/Scripts/python.exe scripts/native_stage_trial.py --candidate A --minutes 20
 ```
 
-`check` changes nothing and never starts the game; all ten candidates
+`check` changes nothing and never starts the game; all thirteen candidates
 pass it. Everything except A and D2 was rebuilt on 9 December 2026 after
 two corrections found file-side (see the research notes), so ids differ
 from earlier notes; `--candidate` always resolves the current ones. S was
@@ -56,10 +56,19 @@ Load the inn save each time. "Spawn" is where that save puts you.
 | L1 | Open world: the same spot levelled instead of raised — ground within 800 units of world x -25000, z -5000 pulled to height 38500 (it was between about 37,900 and 39,400), blending back to the old shape at 1,500 units; 2% of the relief is kept (3 archives) | Same cell | A nearly flat plot cut into the slope, with props standing on it and walkable ground | Compare with S: if S works and L1 does not, large height changes over short distances are the problem, not in-place editing |
 | T | Open world: terrain cell 49m47n rebuilt from a 65 by 65 heightmap with a 400-unit mound in its middle, new collision, waypoints re-seated (4 archives) | Cell 49m47n spans world x -30000 to -20000, z -10000 to 0 | The cell shows a smooth rock-textured hill, you can walk on it, and nothing crashes on approach | Whole-model replacement of a terrain cell is not accepted, or loses too much (the cell's other meshes are dropped by design) |
 
+| R1 | The Rift: a mound 110 units high and 320 in radius added to the arena floor, as one new mesh in the floor's material and vertex format (a different format from the stage 220 trials) and a walkable part in the physics collision | Enter the Rift at any riftstone (the Pawn Guild in Gran Soren is closest to the inn). You arrive at about x 13, z -514; the riftstone is at x 0, z -1000 and the mound is on the opposite side of you from it, centred about 900 units away at x 300, z 350 | A smooth mound in the floor's texture that you can walk over | With D and C2 working: the second vertex format is written wrongly. With D and C2 failing too: see those |
+| R2 | The Rift: the arena floor and the rock ring (two meshes) removed and replaced by one new heightfield — gently rolling floor, the same mound, and a ring of smooth hills up to about 500 units where the rocks were; added to both collision files | Same place | The rocks are gone, the ground rolls, sky and fog look as before, you can walk on the new ground and are still held inside the old invisible wall | Removing meshes or adding a large one breaks the model (compare R1), or the detailed collision file does not accept a new part |
+| N | The Rift: only the navmesh regenerated from the walkable floor of the shipped collision (128 large triangles instead of 2,582 nodes) | Same place; watch the pawns | The stage loads and pawns still stand and walk about | The generated navmesh is not accepted or not usable; keep shipped navmeshes and treat navmesh generation as open |
+
 S, L1 and T need you to travel to that cell, so run them last and only if
 the stage 220 trials went well; S and L1 before T, because they change far
 less. The
 cell was picked as a worked example, not for being near anything.
+
+R1, R2 and N need only a riftstone. Run R1 after C2, then R2, and N on its
+own; each changes one archive. C, D and C2 were rebuilt once more on
+9 December 2026 after the writer learned how shipped models join their
+triangle strips, and T with them.
 
 ## What to write down
 
@@ -83,4 +92,9 @@ result too: note what was on screen and keep the crash report for
   geometry can be replaced outright.
 - If S works: `sculpt_terrain` is usable for reshaping existing ground.
 - If T works: the heightmap workflow is usable for replacing a cell's ground.
+- If R1 and R2 work: the ground of an interior stage can be replaced while
+  its sky and scenery stay, which is the route to a new place in an
+  existing stage (`docs/MAP_EDITOR.md`, "A new place inside an existing
+  stage").
+- If N works: generated navmeshes are usable at least for simple floors.
 - New stage numbers remain a separate, unstarted question (M5b in the plan).

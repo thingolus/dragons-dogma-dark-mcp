@@ -61,7 +61,10 @@ def fixture_sbc(parts, kind=0):
         triangle_bytes += record
     vertex_bytes = b"".join(struct.pack("<4f", *v, 0.0) for v in vertices_all)
     groups = b"\0" * 32
-    faces = b"".join(struct.pack("<5H", 0, i, 0xFFFF, 0xFFFF, 0xFFFF) for i in range(len(triangles_all)))
+    # one face per triangle: part-relative triangle number, no second triangle, surface group 0
+    faces = b"".join(
+        struct.pack("<5H", local, 0xFFFF, 0, 0, 0) for _v, triangles, _g in parts for local in range(len(triangles))
+    )
     return bytes(header) + part_table + chunks + triangle_bytes + vertex_bytes + groups + faces
 
 

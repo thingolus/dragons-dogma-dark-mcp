@@ -294,6 +294,10 @@ def test_named_candidate_reads_a_sculpt_record(tmp_path):
     assert named_candidate(tmp_path, "S") == [("nativePC/rom/a.arc", "1"), ("nativePC/rom/b.arc", "2")]
     with pytest.raises(ToolFailure):
         named_candidate(tmp_path, "Q")
+    (tmp_path / "candidate_R1.json").write_text(
+        '{"archives": [{"target": "nativePC/rom/c.arc", "asset": "3"}]}', encoding="utf-8"
+    )
+    assert named_candidate(tmp_path, "R1") == [("nativePC/rom/c.arc", "3")]
 
 
 def test_ground_heights_reads_cell_collision_in_world_coordinates(development):

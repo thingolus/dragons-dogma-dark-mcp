@@ -236,8 +236,9 @@ def register_tools(mcp, app):
         uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
         flip_rows: bool = False,
         template_mesh: Annotated[int | None, Field(ge=0, le=4095)] = None,
+        keep_donor_meshes: bool = False,
     ) -> Result:
-        """Build a private single-mesh terrain model from a hash-checked heightmap (binary PGM or JSON heights grid) in configured mod_sources, in the donor MOD v212 model's structure and material. Defaults cover one open-world cell (10,000 x 10,000, cell-local). Follow with generate_collision. Synthetic until a native trial."""
+        """Build a private terrain model from a hash-checked heightmap (binary PGM or JSON heights grid) in configured mod_sources, in the donor MOD v212 model's structure and material: a single-mesh model, or with keep_donor_meshes the donor plus the terrain as one more mesh (for stage models that also hold sky and scenery; clear old ground with remove_model_meshes first). Defaults cover one open-world cell (10,000 x 10,000, cell-local). Follow with generate_collision. Synthetic until a native trial."""
 
         def run():
             from .assets import relative_name
@@ -259,7 +260,7 @@ def register_tools(mcp, app):
             heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
             data, donor = app.assets.read(donor_entry_id, "asset_blob")
             built, stats = terrain_model(
-                donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat, template_mesh
+                donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat, template_mesh, keep_donor_meshes
             )
             stored = app.assets.blob(
                 built,
@@ -278,7 +279,8 @@ def register_tools(mcp, app):
                 "native_acceptance": "unverified",
                 "limitations": "One mesh in the vertex format and material of one donor mesh "
                 "(template_mesh, or the first in a writable format); every "
-                "other mesh of the donor is dropped. Neighbouring cells are not consulted, so shared "
+                "other mesh of the donor is dropped unless keep_donor_meshes is set. "
+                "Neighbouring cells are not consulted, so shared "
                 "edges only match if the heightmap makes them match. Engine rendering is unverified.",
             }
 
@@ -498,6 +500,8 @@ def register_tools(mcp, app):
         group_id: Annotated[int, Field(ge=0, le=4294967295)] = 0,
         kind: Annotated[int, Field(ge=0, le=3)] = 0,
         reference_collision_entry_id: str | None = None,
+        meshes: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(min_length=1, max_length=256)]
+        | None = None,
     ) -> Result:
         """Generate a private single-part SBC collision resource from a MOD v212 model's reviewed meshes (welded, with a 4-way BVH). With a reference collision entry (normally the one being replaced), its dominant surface group's flag word, part group id and kind are copied instead of the numeric arguments. Synthetic until a native trial."""
 
@@ -521,7 +525,7 @@ def register_tools(mcp, app):
                         "game_path": data.get("game_path"),
                     }
                 )
-            generated, stats = collision_from_model(raw, lod=lod, **surface)
+            generated, stats = collision_from_model(raw, lod=lod, meshes=meshes, **surface)
             stored = app.assets.blob(generated, metadata)
             return {
                 **stored,
@@ -586,15 +590,19 @@ def register_tools(mcp, app):
     async def generate_navigation(
         collision_entry_id: str,
         min_up: Annotated[float, Field(gt=0, le=1)] = 0.7,
+        group_flags: Annotated[
+            list[Annotated[int, Field(ge=0, le=4294967295)]], Field(min_length=1, max_length=32)
+        ]
+        | None = None,
     ) -> Result:
-        """Generate a private NAV v33 navmesh from the upward-facing triangles of an SBC collision resource (edge links, quadtree). Synthetic until a native trial."""
+        """Generate a private NAV v33 navmesh from the upward-facing triangles of an SBC collision resource (edge links, quadtree). group_flags keeps only surface groups with those flag words (inspect_collision lists them; 1 is the usual walkable floor). Synthetic until a native trial."""
 
         def run():
             from .nav import navigation_from_collision, navigation_summary
 
             app.config.require_development()
             _, raw = app.assets.read(collision_entry_id, "asset_blob")
-            generated, stats = navigation_from_collision(raw, min_up=min_up)
+            generated, stats = navigation_from_collision(raw, min_up=min_up, group_flags=group_flags)
             stored = app.assets.blob(
                 generated, {"format": "ddda_generated_navigation_v1", "source_entry": collision_entry_id}
             )

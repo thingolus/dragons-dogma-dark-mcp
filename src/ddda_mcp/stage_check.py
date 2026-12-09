@@ -441,12 +441,13 @@ def preflight(config, assets, pairs):
 
 
 def named_candidate(folder, key):
-    """Resolve a prepared trial candidate (A, D2, C2, T, S or a saved sculpt name) to [(target, archive id)].
+    """Resolve a prepared trial candidate (A, D2, C2, T, S, R1 or a saved sculpt name) to [(target, archive id)].
 
     Reads the private notes the preparation scripts wrote: sculpt_<key>.json
-    for sculpt results, candidates.json for the single-archive stage
-    candidates, whose entries are named "<key>_<description>", and
-    open_world_terrain_candidate.json for T.
+    for sculpt results, candidate_<key>.json for other multi-archive
+    candidates (both list "archives" as target and asset), candidates.json
+    for the single-archive stage candidates, whose entries are named
+    "<key>_<description>", and open_world_terrain_candidate.json for T.
     """
     import json
     import re
@@ -454,10 +455,10 @@ def named_candidate(folder, key):
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", key):
         raise ToolFailure("invalid_parameters", "Candidate keys are short names such as A, D2 or T.")
     try:
-        sculpt = folder / f"sculpt_{key}.json"
-        if sculpt.is_file():
-            data = json.loads(sculpt.read_text(encoding="utf-8-sig"))
-            return [(row["target"], row["asset"]) for row in data["archives"]]
+        for note in (folder / f"sculpt_{key}.json", folder / f"candidate_{key}.json"):
+            if note.is_file():
+                data = json.loads(note.read_text(encoding="utf-8-sig"))
+                return [(row["target"], row["asset"]) for row in data["archives"]]
         if key.upper() == "T":
             data = json.loads((folder / "open_world_terrain_candidate.json").read_text(encoding="utf-8-sig"))
             rows = [data["split"], *data["waypoints"]]

@@ -12,7 +12,7 @@ Usage:
       --target nativePC/rom/stage/stage200/stage220.arc --asset <artifact id> \
       [--target ... --asset ...] [--minutes 20] [--force]
 --target/--asset repeat in pairs for edits that span several archives;
---candidate A (or D2, D, E, C2, B, C, T) names a prepared candidate instead.
+--candidate A (or D2, D, E, C2, B, C, S, L1, T, R1, R2, N) names a prepared candidate instead.
 Create private/native-trial/stop to end the trial early.
 """
 
@@ -145,7 +145,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", action="append", default=[])
     parser.add_argument("--asset", action="append", default=[])
-    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, E, C2, B, C or T)")
+    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, E, C2, B, C, S, L1, T, R1, R2 or N)")
     parser.add_argument("--force", action="store_true", help="run even if the offline check reports problems")
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--label", default="Map editor native stage trial")

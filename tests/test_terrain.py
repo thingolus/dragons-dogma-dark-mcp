@@ -100,3 +100,24 @@ def test_sampling_recovers_a_heightfield_and_pgm_round_trips():
         sample_heights(positions, triangles, 3, 3, 100.0, 100.0, (90000.0, 0.0))
     with pytest.raises(ToolFailure):
         sample_heights(positions, [], 3, 3)
+
+
+def test_terrain_can_be_added_to_the_donor_instead_of_replacing_it():
+    from ddda_mcp.mod_write import static_mod_from_geometry
+
+    donor = static_mod_from_geometry(donor_mod(), [(0.0, 0.0, 0.0), (9.0, 0.0, 0.0), (0.0, 0.0, 9.0)], [(0, 2, 1)])
+    heights = [[0.0, 1.0, 0.0], [1.0, 4.0, 1.0], [0.0, 1.0, 0.0]]
+    raw, stats = terrain_model(donor, heights, 20.0, 20.0, (100.0, 100.0), keep_meshes=True)
+    model = parse_mod(raw)
+    assert model["mesh_count"] == 2 and stats["mesh"] == 1
+    assert list(mesh_positions(raw, model, model["meshes"][0]).values()) == [(0.0, 0.0, 0.0), (9.0, 0.0, 0.0), (0.0, 0.0, 9.0)]
+    assert len(mesh_positions(raw, model, model["meshes"][1])) == 9
+    single, single_stats = terrain_model(donor, heights, 20.0, 20.0, (100.0, 100.0))
+    assert parse_mod(single)["mesh_count"] == 1 and single_stats["mesh"] == 0
+    only_terrain, stats_one = collision_from_model(raw, meshes=[1])
+    everything, stats_all = collision_from_model(raw)
+    assert (stats_one["triangles"], stats_all["triangles"]) == (8, 9)
+    summary = collision_summary(only_terrain)
+    assert summary["groups"] == [{"group": 0, "flags": "0x1", "triangles": 8, "floor": 8, "wall": 0, "ceiling": 0}]
+    with pytest.raises(ToolFailure):
+        collision_from_model(raw, meshes=[5])

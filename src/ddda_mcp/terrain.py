@@ -22,7 +22,8 @@ import re
 import struct
 
 from .common import ToolFailure
-from .mod_write import build_static_mod, encode_vertex, smooth_normals, writable_format
+from .mod_mesh import parse_mod
+from .mod_write import append_static_mesh, build_static_mod, encode_vertex, smooth_normals, writable_format
 
 CELL_SIZE = 10000.0
 MAX_SIDE = 255  # 255 x 255 = 65,025 vertices, inside the 16-bit index range
@@ -109,22 +110,38 @@ def heightfield_geometry(heights, size_x=CELL_SIZE, size_z=CELL_SIZE, origin=(0.
 
 
 def terrain_model(
-    donor_raw, heights, size_x=CELL_SIZE, size_z=CELL_SIZE, origin=(0.0, 0.0), uv_repeat=1.0, template_mesh=None
+    donor_raw,
+    heights,
+    size_x=CELL_SIZE,
+    size_z=CELL_SIZE,
+    origin=(0.0, 0.0),
+    uv_repeat=1.0,
+    template_mesh=None,
+    keep_meshes=False,
 ):
-    """A single-mesh model of the heightfield in the donor's structure and material."""
+    """A model of the heightfield in the donor's structure and material.
+
+    By default the result holds the terrain as its only mesh. With
+    keep_meshes the terrain is added to the donor as one more mesh and every
+    donor mesh stays as it is (sky, fog, scenery that is not ground).
+    """
     positions, triangles, uvs = heightfield_geometry(heights, size_x, size_z, origin, uv_repeat)
     normals = smooth_normals(positions, triangles)
     if any(n[1] <= 0 for n in normals):
         invalid("Terrain normals do not face upward; the grid is degenerate.")
-    vertex_format = writable_format(donor_raw, template_mesh)
+    vertex_format = writable_format(donor_raw, template_mesh, fallback=not keep_meshes)
     records = [
         encode_vertex(p, n, uv, vertex_format=vertex_format)
         for p, n, uv in zip(positions, normals, uvs, strict=True)
     ]
-    raw = build_static_mod(donor_raw, records, triangles, template_mesh)
+    if keep_meshes:
+        raw = append_static_mesh(donor_raw, records, triangles, template_mesh)
+    else:
+        raw = build_static_mod(donor_raw, records, triangles, template_mesh)
     lows = [min(row) for row in heights]
     highs = [max(row) for row in heights]
     return raw, {
+        "mesh": parse_mod(raw)["mesh_count"] - 1,
         "rows": len(heights),
         "columns": len(heights[0]),
         "vertices": len(positions),

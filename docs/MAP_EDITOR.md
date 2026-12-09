@@ -27,8 +27,8 @@ artifacts that a journaled profile can apply and roll back.
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
 | Raise or lower existing ground | viewer brush mode; `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
-| Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
-| Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
+| Make geometry walkable | `inspect_collision` (lists surface groups with their flag words), `generate_collision` (optionally from chosen meshes), `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
+| Give AI a navmesh | `inspect_navigation`, `generate_navigation` (optionally from chosen surface groups) | NAV v33 interiors; no off-mesh links |
 | Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
 | Check a candidate before launching | `validate_stage_archive` | Parses every reviewed entry, checks internal references and bounds, diffs against the original |
 | Package and try a change | `repack_asset_archive`, `scripts/stage_profile.py`, `scripts/native_stage_trial.py` | Journaled apply/restore with save backup |
@@ -228,6 +228,49 @@ which every stage shares, so moving one returns a changed copy of that
 archive; autosave and restart points are in the stage's own master archive.
 Which record the game uses for a given door, load or rest is not known
 yet, and the party offsets of a record are left as they are.
+
+## A new place inside an existing stage
+
+New stage numbers are not possible, so a new place is built by replacing
+the ground of a stage the game already has. The steps, in order:
+
+1. Look at the stage model: `inspect_model` lists its meshes,
+   `inspect_materials` their textures. A stage model also holds sky, fog
+   and distant scenery; decide which meshes are the ground you want gone.
+2. Add the new ground first, while the mesh whose material you want still
+   exists: `generate_terrain_model(..., template_mesh=<a ground mesh>,
+   keep_donor_meshes=true)` for a heightmap, or `append_model_mesh_gltf`
+   for a modelled mesh. Then `remove_model_meshes` takes the old ground
+   out. Removal renumbers the remaining meshes, so inspect again.
+3. Make it walkable. `inspect_collision` lists the surface groups of the
+   stage's physics collision (`st<N>h_...`) with their flag words and how
+   many floor, wall and ceiling triangles use each; across the stage
+   master archives flag word `0x1` is the walkable floor (144,016 floor
+   triangles) and `0x2000` the walls. `append_collision_part(collision,
+   model, mesh=<the new mesh>, group_index=<the 0x1 group>)` adds the new
+   ground and keeps everything else, including invisible boundary walls.
+   The second, more detailed collision file (`st<N>e_...`) follows the
+   visible surface in most stages; add the new mesh there the same way.
+4. `generate_navigation(collision, group_flags=[1])` builds a navmesh from
+   the walkable floor only. This is the least tested piece; leave the
+   shipped navmesh in place for a first trial unless it no longer fits.
+5. Check where the stage's start positions are (`export_stage_scene`), and
+   keep the ground there or move them with `edit_start_points`
+   (`snap_to_ground`, with the new archive in `base_archives`).
+6. Repack model and collision into one archive, run the offline check,
+   then try it.
+
+What is still missing: old shapes cannot be taken out of a collision file
+(only whole-file regeneration or adding parts), so removed rocks keep
+their collision; placements, enemy groups, zones and effects stay where
+they were and have to be moved or cleared separately; and there is no way
+yet to change what the stage is called, its map or its music.
+
+Worked example, file side only: the Rift (stage 615) is a flat arena about
+nine metres in radius inside a ring of rocks. Two candidates were built
+from it, one adding a mound and one replacing floor and rocks with a new
+heightfield, plus a regenerated navmesh; all pass the offline check and
+are listed in `docs/MAP_EDITOR_TRIALS.md` as R1, R2 and N.
 
 ## Combining edits to the same archive
 

@@ -131,6 +131,7 @@ def collision_triangles(raw, model):
                 invalid(f"Collision triangle {index} references a vertex outside its part.")
             out.append(
                 {
+                    "index": index,
                     "part": part["part"],
                     "indices": (base + a, base + b, base + c),
                     "normal": normal,
@@ -687,12 +688,14 @@ def deform_collision(raw, delta):
     }
 
 
-def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):
+def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0, meshes=None):
     """Generate a collision resource from a MOD v212 model's reviewed meshes.
 
-    Returns (sbc_bytes, stats). Synthetic until a native trial.
+    `meshes` restricts the source to those mesh numbers (a stage model also
+    holds sky and fog meshes nobody should collide with). Returns
+    (sbc_bytes, stats). Synthetic until a native trial.
     """
-    vertices, triangles, stats = model_triangles(mod_raw, lod=lod)
+    vertices, triangles, stats = model_triangles(mod_raw, lod=lod, meshes=meshes)
     raw = build_sbc(vertices, triangles, group_flags=group_flags, group_id=group_id, kind=kind)
     return raw, stats
 
@@ -788,10 +791,39 @@ def model_triangles(mod_raw, lod=None, meshes=None):
     )
 
 
+def surface_groups(raw, model):
+    """Each surface group's flag word and how many floor, wall and ceiling triangles use it."""
+    triangles = {t["index"]: t for t in collision_triangles(raw, model)}
+    rows = [
+        {
+            "group": g,
+            "flags": f"{struct.unpack_from('<I', raw, model['groups_off'] + 32 * g)[0]:#x}",
+            "triangles": 0,
+            "floor": 0,
+            "wall": 0,
+            "ceiling": 0,
+        }
+        for g in range(model["group_count"])
+    ]
+    for face in collision_faces(raw, model):
+        if face["group"] >= len(rows):
+            continue
+        start = model["parts"][face["part"]]["triangle_start"]
+        for number in face["triangles"]:
+            if start + number not in triangles:
+                continue
+            up = triangles[start + number]["normal"][1]
+            row = rows[face["group"]]
+            row["triangles"] += 1
+            row["floor" if up > 0.7 else "ceiling" if up < -0.7 else "wall"] += 1
+    return rows
+
+
 def collision_summary(raw):
     model = parse_sbc(raw)
     return {
         "kind": model["kind"],
+        "groups": surface_groups(raw, model),
         "parts": [
             {
                 "part": p["part"],
@@ -811,6 +843,7 @@ def collision_summary(raw):
         "bvh_chunks": [c["nodes"] for c in model["chunks"]],
         "box_min": list(model["box_min"]),
         "box_max": list(model["box_max"]),
-        "limitations": "Structural read only: attribute bytes, group records, face records and "
-        "BVH node semantics are not interpreted; engine collision behavior is unverified.",
+        "limitations": "Structural read only: attribute bytes, group flag bits, face records and "
+        "BVH node semantics are not interpreted; engine collision behavior is unverified. Floor "
+        "means a triangle facing up within about 45 degrees.",
     }

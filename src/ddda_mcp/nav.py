@@ -254,24 +254,37 @@ def build_nav(vertices, triangles, name="new Navigation", margin=1.0):
     return raw
 
 
-def navigation_from_collision(sbc_raw, min_up=0.7):
+def navigation_from_collision(sbc_raw, min_up=0.7, group_flags=None):
     """Generate a navmesh from the upward-facing triangles of a collision resource.
 
     Vertices are welded by position so shared edges become links. This is a
     geometric starting point: shipped navmeshes are authored separately
     (simplified, inset from walls, with off-mesh links), none of which is
-    reproduced. Returns (nav_bytes, stats).
+    reproduced. `group_flags` keeps only triangles whose surface group has
+    one of those flag words (a file can hold several floors for different
+    purposes on top of each other). Returns (nav_bytes, stats).
     """
-    from .sbc import collision_triangles, collision_vertices, parse_sbc
+    import struct
+
+    from .sbc import collision_faces, collision_triangles, collision_vertices, parse_sbc
 
     if not 0.0 < min_up <= 1.0:
         invalid("min_up must be in (0, 1].")
     model = parse_sbc(sbc_raw)
     source = collision_vertices(sbc_raw, model)
+    wanted = None
+    if group_flags is not None:
+        words = [struct.unpack_from("<I", sbc_raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])]
+        allowed = {g for g, word in enumerate(words) if word in set(group_flags)}
+        wanted = set()
+        for face in collision_faces(sbc_raw, model):
+            if face["group"] in allowed:
+                start = model["parts"][face["part"]]["triangle_start"]
+                wanted.update(start + t for t in face["triangles"])
     index_of, vertices, triangles, seen = {}, [], [], set()
     skipped = 0
     for tri in collision_triangles(sbc_raw, model):
-        if tri["normal"][1] < min_up:
+        if tri["normal"][1] < min_up or (wanted is not None and tri["index"] not in wanted):
             skipped += 1
             continue
         welded = []
