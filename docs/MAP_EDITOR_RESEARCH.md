@@ -212,7 +212,33 @@ links, the node attribute bytes (nonzero on ~7% of nodes) and the shipped
 bounds padding. **Not native evidence**: engine pathfinding on a generated
 navmesh is untested.
 
-Outdoor `.way` waypoint graphs (st100) are untouched so far.
+## WAY open-world waypoint graphs (decoded, read path)
+
+Reader: `src/ddda_mcp/way.py`. **309 of 309** st100 waypoint files (in the
+`split_way` cell archives next to the minimap tiles) parse to their last
+byte: 98,381 nodes and 550,876 edges.
+
+- Header: `WAY\0`, u32 version 38, u32 0, u32 total (= nodes + edges +
+  refs), then node, edge, node, edge and reference counts.
+- Node: u16 sequential id, f32 position, u16 kind (always 1), u16 edge
+  count, u16 flags, u16 0, then 19-byte edges {u16 target, three small
+  words, f32 cost, 8 zero bytes}, a byte, a u8 reference count and
+  references {u16 index, u16 tag}.
+- Edges are symmetric in every file and cost is exactly distance / 100.
+- A reference links to node `index` in a neighbouring cell's file; the tag
+  is `(dm + 1) * 3 + (dn + 1)`. All 14,922 sampled references resolve to an
+  existing node about one node spacing away (median 549 units).
+- Trailer: u8 tree levels (3 or 4), f32 max and min bounds, then a
+  breadth-first quadtree of buckets (u32 count + {u16 node, u32 0}); every
+  node is in exactly one leaf bucket and inner cells are empty.
+
+Not interpreted: node flag bits (0x20/0x40/4/2/1 on about 8% of nodes) and
+the three small words in each edge. No writer yet.
+
+Also identified: the frequent entry type `0x73850d05` (9,578 entries, in
+`split_sub`, `_om` and a few master archives) is a 16-40 byte `ARCS`
+record named after an object archive (`rom\om\f04\om2117`) — a reference
+to another archive rather than data of its own. Its fields are not decoded.
 
 ## Stage registration (M5b) — status
 

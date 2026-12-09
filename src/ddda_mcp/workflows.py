@@ -224,6 +224,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "append_collision_part",
             "inspect_navigation",
             "generate_navigation",
+            "inspect_waypoints",
         ),
     ),
 )

@@ -72,7 +72,7 @@ def test_real_client_lists_prompts_and_reads_catalog(config):
             document = json.loads(resource.contents[0].text)
             Envelope.model_validate(document)
             data = document["data"]
-            assert data["tool_count"] == 124
+            assert data["tool_count"] == 125
             assert data["unassigned_tools"] == []
             assert data["profile"] == "read_only"
             flat = {tool["name"]: tool for workflow in data["workflows"] for tool in workflow["tools"]}

@@ -37,7 +37,7 @@ STAGE_FORMATS: tuple[dict, ...] = (
     {"type_hash": 0x241F5DEB, "extension": "tex", "class_name": "rTexture", "role": "textures and minimap tiles", "name_source": "gibbed_config", "write_path": "tex99_dds_round_trip"},
     {"type_hash": 0x51FC779F, "extension": "sbc", "class_name": "rCollision", "role": "stage collision", "name_source": "gibbed_config", "write_path": "none_not_reverse_engineered"},
     {"type_hash": 0x4EF19843, "extension": "nav", "class_name": "rNavigationMesh", "role": "interior navmesh", "name_source": "gibbed_config", "write_path": "none_not_reverse_engineered"},
-    {"type_hash": 0x5F36B659, "extension": "way", "class_name": "rAIWayPoint", "role": "open-world waypoint graph", "name_source": "gibbed_config", "write_path": "none_not_reverse_engineered"},
+    {"type_hash": 0x5F36B659, "extension": "way", "class_name": "rAIWayPoint", "role": "open-world waypoint graph", "name_source": "gibbed_config", "write_path": "none_read_only_decoded"},
     {"type_hash": 0x4C0DB839, "extension": "sdl", "class_name": "rScheduler", "role": "time-of-day scheduling", "name_source": "gibbed_config", "write_path": "none"},
     {"type_hash": 0x66B45610, "extension": "fsm", "class_name": "rAIFSM", "role": "stage/quest state machines", "name_source": "gibbed_config", "write_path": "none"},
     {"type_hash": 0x1B520B68, "extension": "zon", "class_name": "rZone", "role": "zones", "name_source": "gibbed_config", "write_path": "none"},

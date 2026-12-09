@@ -298,6 +298,18 @@ def register_tools(mcp, app):
 
         return await app.invoke("inspect_navigation", run)
 
+    @mcp.tool(annotations=Read)
+    async def inspect_waypoints(entry_id: str) -> Result:
+        """Summarize a WAY v38 open-world waypoint graph: nodes, edges, neighbour-cell references and the bucket tree."""
+
+        def run():
+            from .way import waypoint_summary
+
+            _, raw = app.assets.read(entry_id, "asset_blob")
+            return waypoint_summary(raw)
+
+        return await app.invoke("inspect_waypoints", run)
+
     @mcp.tool(annotations=Write)
     async def export_model(
         entry_id: str,
