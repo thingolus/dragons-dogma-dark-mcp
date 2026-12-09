@@ -9,6 +9,7 @@ z in [10000*(m-50), +10000); every sampled placement fell inside its cell.
 Scenes are structural reads; they say nothing about runtime loading.
 """
 
+import re
 import struct
 import zlib
 
@@ -24,6 +25,9 @@ LOT_TYPE = 0x15302EF4
 WAY_TEX = 0x241F5DEB
 MAX_SCENE_ARCHIVES = 2000
 MAX_PLACEMENTS = 100000
+START_TYPE = 0x671F21DA
+START_FIELD = re.compile(r"^.*:mpArray/(@d+)/@d+:(Pos/[0-2]|Ang)$".replace("@", chr(92)))
+MAX_START_POINTS = 2000
 
 
 def cell_rect(m, n):
@@ -59,6 +63,64 @@ def stage_archive_rows(config, stage):
     if not rows:
         raise ToolFailure("stage_not_found", "No archives classify to this stage.")
     return rows
+
+
+def stage_start_points(config, stage):
+    """Start positions of a stage: where the player appears on entering, loading or restarting.
+
+    Reads rStartPos entries named stNNN (entry points, in the shared
+    game_main.arc), stNNN_autosave and stNNN_HG_restart (in the stage's
+    master archive). Returns copied positions and angles with provenance;
+    records left at the origin are reported as unused. What selects a
+    record at run time is not established.
+    """
+    from .game_parameters import parse
+
+    tag = f"st{stage:03d}"
+    roles = {tag: "entry", f"{tag}_autosave": "autosave", f"{tag}_hg_restart": "restart"}
+    root = native_root(config)
+    paths = [path for path, row in stage_archive_rows(config, stage) if row["layer"] == "master"]
+    shared = root / "rom" / "game_main.arc"
+    if shared.is_file():
+        paths.append(contained(root, shared))
+    points = []
+    for path in paths:
+        raw = path.read_bytes()
+        relative = path.relative_to(config.game).as_posix()
+        for entry, name, kind, offset, packed, size in iter_arc(raw):
+            role = roles.get(name.rsplit(chr(92), 1)[-1].rsplit("/", 1)[-1].lower())
+            if kind != START_TYPE or role is None or size > MAX_ENTRY:
+                continue
+            if (role == "entry") != (path == paths[-1] and shared.is_file()):
+                continue
+            try:
+                _meta, fields = parse(zlib.decompress(raw[offset : offset + packed]))
+            except (ToolFailure, zlib.error):
+                continue
+            records = {}
+            for field in fields:
+                match = START_FIELD.match(field.path)
+                if match and isinstance(field.value, float):
+                    records.setdefault(int(match.group(1)), {})[match.group(2)] = field.value
+            for record, values in sorted(records.items()):
+                position = [values.get("Pos/0"), values.get("Pos/1"), values.get("Pos/2")]
+                if None in position:
+                    continue
+                points.append(
+                    {
+                        "archive": relative,
+                        "entry": entry,
+                        "entry_name": name,
+                        "role": role,
+                        "record": record,
+                        "position": position,
+                        "angle": values.get("Ang"),
+                        "used": any(position),
+                    }
+                )
+                if len(points) > MAX_START_POINTS:
+                    raise ToolFailure("scene_limit", "Stage has more than 2,000 start positions.")
+    return points
 
 
 def build_scene(config, stage):
@@ -116,6 +178,7 @@ def build_scene(config, stage):
     return {
         "stage": stage,
         "placements": placements,
+        "start_points": stage_start_points(config, stage),
         "cells": sorted(cells, key=lambda c: (c["m"], c["n"])),
         "sources": sources,
         "failures": failures[:50],
@@ -137,6 +200,7 @@ def scene_summary(scene):
     return {
         "stage": scene["stage"],
         "placements": len(scene["placements"]),
+        "start_points": sum(1 for p in scene["start_points"] if p["used"]),
         "groups": groups,
         "cells": len(scene["cells"]),
         "sources": len(scene["sources"]),

@@ -71,12 +71,14 @@ PAGE = """<!doctype html>
  <label><input type="checkbox" id="geom"> geometry footprint</label>
  <label><input type="checkbox" id="coll"> collision footprint</label>
  <label><input type="checkbox" id="nav"> navmesh</label>
+ <label><input type="checkbox" id="starts" checked> start positions</label>
  <div class="legend">
   <div><span style="background:#e5484d"></span>enemy</div>
   <div><span style="background:#46a758"></span>npc</div>
   <div><span style="background:#4f8cff"></span>placeable</div>
   <div><span style="background:#f5d90a"></span>light</div>
   <div><span style="background:#8a93a3"></span>target-only</div>
+  <div><span style="background:#fff;border-radius:0;transform:rotate(45deg)"></span>start position (entry, autosave, restart)</div>
  </div>
  <div id="status">loading…</div>
  <h3>Selection</h3>
@@ -203,6 +205,18 @@ function draw(){
       ctx.strokeStyle = '#ff9f1c';
       ctx.beginPath(); ctx.moveTo(ox, oz); ctx.lineTo(sx, sz); ctx.stroke();
       ctx.beginPath(); ctx.arc(sx, sz, 7, 0, 7); ctx.stroke();
+    }
+  }
+  if (document.getElementById('starts').checked){
+    for (const p of scene.start_points || []){
+      if (!p.used) continue;
+      const [sx, sz] = worldToScreen(p.position[0], p.position[2]);
+      if (sx < -8 || sz < -8 || sx > canvas.width+8 || sz > canvas.height+8) continue;
+      ctx.fillStyle = p.role === 'entry' ? '#ffffff' : p.role === 'restart' ? '#ff8fd0' : '#7ee0ff';
+      ctx.strokeStyle = '#000';
+      ctx.beginPath(); ctx.moveTo(sx, sz-6); ctx.lineTo(sx+6, sz); ctx.lineTo(sx, sz+6); ctx.lineTo(sx-6, sz);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (view.scale > 0.02){ ctx.fillStyle = '#e8ecf2'; ctx.fillText(p.role + ' ' + p.record + ' y ' + Math.round(p.position[1]), sx + 9, sz + 4); }
     }
   }
   for (const b of brushes) drawBrush(b, false);
@@ -432,6 +446,7 @@ async function load(stage){
   }
   sel.onchange = () => load(parseInt(sel.value));
   document.getElementById('tiles').onchange = () => draw();
+  document.getElementById('starts').onchange = () => draw();
   document.getElementById('nav').onchange = async e => {
     if (e.target.checked && scene && navmeshFor !== scene.stage){
       document.getElementById('status').textContent = 'loading navmesh…';

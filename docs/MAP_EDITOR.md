@@ -17,7 +17,7 @@ artifacts that a journaled profile can apply and roll back.
 | Goal | Tools | State |
 | --- | --- | --- |
 | See what a stage is made of | `build_stage_graph`, `stage_graph`, `inspect_stage`, `list_stage_cells`, `list_stage_archives`, `stage_format_registry` | Structural index of 3,396 archives |
-| Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, st100 grid + minimap, geometry / collision / navmesh overlays |
+| Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, start positions (entry, autosave and restart points), st100 grid + minimap, geometry / collision / navmesh overlays |
 | Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
 | Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
 | Change spawn/restart points, door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |

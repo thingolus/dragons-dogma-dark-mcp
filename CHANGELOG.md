@@ -4,7 +4,7 @@
 
 - Map editor work on branch `map-editor` (see `docs/MAP_EDITOR.md`, `MAP_EDITOR_PLAN.md`, `docs/MAP_EDITOR_RESEARCH.md`). All of it is file-side: no change has been observed in the running game yet.
   - Stage graph over stage/dl1/map/quest archives with a format registry (`build_stage_graph`, `stage_graph`, `inspect_stage`, `list_stage_cells`, `list_stage_archives`, `stage_format_registry`).
-  - LOT record clone/remove (`inspect_stage_layout`, `edit_stage_layout`) and a scene export (`export_stage_scene`).
+  - LOT record clone/remove (`inspect_stage_layout`, `edit_stage_layout`) and a scene export (`export_stage_scene`) that also lists the stage's start positions; the viewer draws them as diamonds.
   - GPL layout groups: all 197 shipped files parse; reviewed tunables through `edit_game_parameters`, unit kinds through `inspect_layout_groups` / `edit_layout_group_units`.
   - MOD v212 reader with 14 classified vertex formats, glTF export (`inspect_model`, `export_model`), and a static writer for the 28-byte terrain format (`import_model_gltf`, `append_model_mesh_gltf`).
   - SBC collision reader (3,532 of 3,532 resources) and writers (`inspect_collision`, `generate_collision`, `append_collision_part`).

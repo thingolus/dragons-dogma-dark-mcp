@@ -75,3 +75,60 @@ def test_build_scene_refuses_unknown_stage(config):
     with pytest.raises(ToolFailure) as failure:
         build_scene(config, 712)
     assert failure.value.code == "stage_not_found"
+
+
+def test_scene_lists_start_points_by_role_with_unused_records_marked(config, monkeypatch):
+    import ast
+
+    class Field:
+        def __init__(self, path, value):
+            self.path, self.value = path, value
+
+    # Stand in for the XFS reader: a start-position file is the repr of its {path: value} table.
+    monkeypatch.setattr(
+        "ddda_mcp.game_parameters.parse",
+        lambda raw: ({}, [Field(k, v) for k, v in ast.literal_eval(raw.decode()).items()]),
+    )
+
+    def start_file(points):
+        table = {"$/0:mQuality": 2}
+        for record, (x, y, z, angle) in enumerate(points):
+            base = f"$/1:InfoList/1:mpArray/{record}"
+            table |= {f"{base}/0:Pos/0": x, f"{base}/0:Pos/1": y, f"{base}/0:Pos/2": z, f"{base}/1:Ang": angle}
+            table[f"{base}/2:OfsPos/0/0"] = 55.0
+        return repr(table).encode()
+
+    synthetic_stage(config)
+    stp = 0x671F21DA
+    rom = config.game / "nativePC" / "rom"
+    master = rom / "stage/stage100/stage100.arc"
+    master.write_bytes(
+        arc(
+            [
+                ("scr\\st100\\etc\\st100_00m00n_e06", 0x15302EF4, lot([light_record(0)])),
+                ("scr\\st100\\etc\\st100_autosave", stp, start_file([(0.0, 0.0, 0.0, 0.0)])),
+                ("scr\\st100\\etc\\st100_HG_restart", stp, start_file([(5.0, 6.0, 7.0, 1.5)])),
+                # an entry-point file in a master archive is not the one the shared archive holds
+                ("scr\\st100\\etc\\st100", stp, start_file([(9.0, 9.0, 9.0, 0.0)])),
+            ]
+        )
+    )
+    (rom / "game_main.arc").write_bytes(
+        arc(
+            [
+                ("scr\\st100\\etc\\st100", stp, start_file([(1.0, 2.0, 3.0, 0.5), (4.0, 5.0, 6.0, -0.5)])),
+                ("scr\\st200\\etc\\st200", stp, start_file([(8.0, 8.0, 8.0, 0.0)])),
+                ("scr\\st100\\etc\\st100_autosave", stp, start_file([(7.0, 7.0, 7.0, 0.0)])),
+            ]
+        )
+    )
+    scene = build_scene(config, 100)
+    points = scene["start_points"]
+    assert [(p["role"], p["record"], p["position"], p["angle"], p["used"]) for p in points] == [
+        ("autosave", 0, [0.0, 0.0, 0.0], 0.0, False),
+        ("restart", 0, [5.0, 6.0, 7.0], 1.5, True),
+        ("entry", 0, [1.0, 2.0, 3.0], 0.5, True),
+        ("entry", 1, [4.0, 5.0, 6.0], -0.5, True),
+    ]
+    assert points[2]["archive"] == "nativePC/rom/game_main.arc" and points[2]["entry_name"] == "scr\\st100\\etc\\st100"
+    assert scene_summary(scene)["start_points"] == 3
