@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
-from ddda_mcp.stage_scene import build_scene, minimap_tile, scene_summary  # noqa: E402
+from ddda_mcp.stage_scene import build_scene, minimap_tile, scene_summary, stage_geometry  # noqa: E402
 from ddda_mcp.stages import classify  # noqa: E402
 from ddda_mcp.textures import png  # noqa: E402
 
@@ -48,6 +48,7 @@ PAGE = """<!doctype html>
  <h3>DDDA stage viewer (read-only)</h3>
  <select id="stage"></select>
  <label><input type="checkbox" id="tiles" checked> minimap tiles (st100)</label>
+ <label><input type="checkbox" id="geom"> geometry footprint</label>
  <div class="legend">
   <div><span style="background:#e5484d"></span>enemy</div>
   <div><span style="background:#46a758"></span>npc</div>
@@ -66,7 +67,8 @@ PAGE = """<!doctype html>
 const canvas = document.getElementById('c'), wrap = document.getElementById('wrap');
 const ctx = canvas.getContext('2d');
 const colors = {enemy:'#e5484d', npc:'#46a758', placeable:'#4f8cff', light:'#f5d90a', target_only:'#8a93a3'};
-let scene = null, view = {x:0, z:0, scale:0.01}, images = new Map(), hover = null, selected = null;
+let scene = null, geometry = null, geometryFor = null,
+    view = {x:0, z:0, scale:0.01}, images = new Map(), hover = null, selected = null;
 
 function resize(){ canvas.width = wrap.clientWidth; canvas.height = wrap.clientHeight; draw(); }
 window.addEventListener('resize', resize);
@@ -87,6 +89,20 @@ function draw(){
   ctx.fillStyle = '#14161a'; ctx.fillRect(0,0,canvas.width,canvas.height);
   if (!scene) return;
   const showTiles = document.getElementById('tiles').checked;
+  if (document.getElementById('geom').checked && geometry && geometryFor === scene.stage){
+    ctx.fillStyle = 'rgba(96,108,128,0.35)';
+    for (const model of geometry.models){
+      const xz = model.xz;
+      ctx.beginPath();
+      for (let i = 0; i + 5 < xz.length; i += 6){
+        const [ax, az] = worldToScreen(xz[i], xz[i+1]);
+        const [bx, bz] = worldToScreen(xz[i+2], xz[i+3]);
+        const [cx2, cz2] = worldToScreen(xz[i+4], xz[i+5]);
+        ctx.moveTo(ax, az); ctx.lineTo(bx, bz); ctx.lineTo(cx2, cz2);
+      }
+      ctx.fill();
+    }
+  }
   for (const cell of scene.cells){
     const [sx, sz] = worldToScreen(cell.x0, cell.z0);
     const s = cell.size * view.scale;
@@ -186,6 +202,16 @@ async function load(stage){
   }
   sel.onchange = () => load(parseInt(sel.value));
   document.getElementById('tiles').onchange = () => draw();
+  document.getElementById('geom').onchange = async e => {
+    if (e.target.checked && scene && geometryFor !== scene.stage){
+      document.getElementById('status').textContent = 'loading geometry…';
+      geometry = await (await fetch('/api/geometry/' + scene.stage)).json();
+      geometryFor = scene.stage;
+      document.getElementById('status').textContent =
+        geometry.triangles + ' footprint triangles from ' + geometry.models.length + ' models';
+    }
+    draw();
+  };
   resize();
   if (stages.length) { sel.value = stages.includes(700) ? 700 : stages[0]; load(parseInt(sel.value)); }
 })();
@@ -231,6 +257,14 @@ class Handler(BaseHTTPRequestHandler):
                         SCENES[stage] = build_scene(CONFIG, stage)
                         print(f"scene {stage}: {scene_summary(SCENES[stage])}")
                 return self.send(200, json.dumps(SCENES[stage]).encode())
+            match = re.fullmatch(r"/api/geometry/(\d{1,3})", self.path)
+            if match:
+                stage = int(match.group(1))
+                key = ("geometry", stage)
+                with LOCK:
+                    if key not in TILES:
+                        TILES[key] = json.dumps(stage_geometry(CONFIG, stage)).encode()
+                return self.send(200, TILES[key])
             match = re.fullmatch(r"/api/tile/(\d{1,3})/(\d{1,3})/(\d{1,3})\.png", self.path)
             if match:
                 key = tuple(int(g) for g in match.groups())

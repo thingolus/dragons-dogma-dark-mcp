@@ -145,6 +145,78 @@ def scene_summary(scene):
     }
 
 
+def stage_geometry(config, stage, max_models=48, max_triangles=150000):
+    """Top-down triangle footprints (x,z) of a stage's largest reviewed models.
+
+    st100 uses the area low-LOD models; interiors use master/om models. Output
+    is decimated to the triangle budget; heights are dropped. Serialized
+    geometry only.
+    """
+    from .mod_mesh import (
+        F32_POSITION_FORMATS,
+        QUANTIZED_POSITION_FORMATS,
+        mesh_positions,
+        mesh_strip,
+        parse_mod,
+        strip_triangles,
+    )
+
+    candidates = []
+    for path, row in stage_archive_rows(config, stage):
+        if stage == 100:
+            if row["layer"] != "area" or "_low" not in path.name:
+                continue
+        elif row["layer"] != "master":
+            # om models are instanced props; drawing them at model-local origin would mislead.
+            continue
+        raw = path.read_bytes()
+        for _entry, name, kind, offset, packed, size in iter_arc(raw):
+            if kind != 0x58A15856 or size > MAX_ENTRY:
+                continue
+            payload = zlib.decompress(raw[offset : offset + packed])
+            if payload[:4] != b"MOD\0":
+                continue
+            vertex_total = struct.unpack_from("<I", payload, 12)[0]
+            candidates.append((vertex_total, name, payload))
+    candidates.sort(key=lambda c: -c[0])
+    models, total = [], 0
+    for _vertex_total, name, payload in candidates[:max_models]:
+        try:
+            model = parse_mod(payload)
+        except ToolFailure:
+            continue
+        coords = []
+        for mesh in model["meshes"]:
+            if (
+                mesh["format"] not in F32_POSITION_FORMATS
+                and mesh["format"] not in QUANTIZED_POSITION_FORMATS
+            ) or mesh["lod"] not in (1, 0xFF):
+                continue
+            try:
+                positions = mesh_positions(payload, model, mesh)
+            except ToolFailure:
+                continue
+            triangles = strip_triangles(mesh_strip(payload, model, mesh))
+            step = max(1, (total + len(triangles)) // max_triangles + 1) if total > max_triangles else 1
+            for tri in triangles[::step]:
+                for index in tri:
+                    p = positions[index]
+                    coords.append(round(p[0], 1))
+                    coords.append(round(p[2], 1))
+            total += len(triangles[::step])
+        if coords:
+            models.append({"name": name, "xz": coords})
+        if total > max_triangles:
+            break
+    return {
+        "stage": stage,
+        "models": models,
+        "triangles": total,
+        "limitations": "Decimated top-down footprints of serialized geometry; heights, materials "
+        "and unreviewed vertex formats are dropped.",
+    }
+
+
 def minimap_tile(config, stage, m, n):
     """Decode one split_way minimap TEX to (width, height, rgba)."""
     from .textures import decode

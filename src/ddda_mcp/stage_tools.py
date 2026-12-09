@@ -86,6 +86,41 @@ def register_tools(mcp, app):
         """Summarize a LOT layout's placements: record, identity, type group, name, position."""
         return await app.invoke("inspect_stage_layout", app.stage_layouts.inspect, entry_id, offset, limit)
 
+    @mcp.tool(annotations=Read)
+    async def inspect_model(entry_id: str) -> Result:
+        """Summarize a MOD v212 model: meshes, LODs, vertex formats with review status, materials, bounds."""
+
+        def run():
+            from .mod_mesh import model_summary
+
+            _, raw = app.assets.read(entry_id, "asset_blob")
+            return model_summary(raw)
+
+        return await app.invoke("inspect_model", run)
+
+    @mcp.tool(annotations=Write)
+    async def export_model(
+        entry_id: str,
+        lod: Annotated[int | None, Field(ge=0, le=255)] = None,
+    ) -> Result:
+        """Convert a MOD v212 model's reviewed meshes into a private glTF 2.0 artifact (positions and triangles only)."""
+
+        def run():
+            from .mod_mesh import model_to_gltf
+
+            app.config.require_development()
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            gltf, primitives = model_to_gltf(raw, name=data.get("entry") or "model", lod_only=lod)
+            stored = app.assets.blob(gltf, {"format": "gltf2_positions_v1", "source_entry": entry_id})
+            return {
+                **stored,
+                "primitives": primitives,
+                "limitations": "Positions and triangle indices only; no normals, UVs, materials, "
+                "skinning or unreviewed vertex formats. Serialized geometry, not rendering evidence.",
+            }
+
+        return await app.invoke("export_model", run)
+
     @mcp.tool(annotations=Write)
     async def export_stage_scene(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:
         """Build a stage's placement scene (LOT records with provenance, grid cells, extents) into a private JSON artifact; scripts/stage_viewer.py renders the same scene."""

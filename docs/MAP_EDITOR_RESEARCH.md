@@ -63,6 +63,34 @@ not the exact byte layout of the tail.
 layout; the same pass targets `rCollision` and `rNavigationMesh`. Probes:
 scratchpad `gpl_dump/gpl_walk2/gpl_anchor.py`.
 
+## MOD v212 geometry (M4, decoded)
+
+All stage/om models are MOD version 212. Verified layout (byte arithmetic
+checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
+
+- Header: magic, u16 version 212, u16 mesh/material counts at 0x08, totals
+  (vertices, strip indices, edges, vertex-buffer bytes) at 0x0C, group count
+  0x20, section offsets at 0x28 (groups, 128-byte material names, 48-byte
+  mesh entries, vertex buffer, u16 index buffer, end), bounding sphere 0x40,
+  bbox min/max 0x50/0x60.
+- Mesh entry (48 B): flags, vertex count, group id, u8 material + u8 LOD
+  (0xFF = all), u8 stride + u8 mode, vertex base, vertex byte offset,
+  vertex-declaration hash, strip start, strip length, strip offset,
+  min/max strip-index values. Vertex bytes of index i live at
+  vertex_offset + i*stride in the shared buffer (verified to the byte on
+  multi-mesh models); strips use degenerate stitching, not restart indices.
+- Position encodings, decided by a dual-hypothesis bbox survey over 3,146
+  models / ~650k sampled vertices where every format scored 100% on exactly
+  one hypothesis: f32 x,y,z at offset 0 for hashes 5e7f202c, a7d7d036,
+  d8297028, 207d6037, 49b4f029, 747d1031, 9399c033, 926fd02e, afa6302d;
+  s16 x,y,z,w normalized by 32767 and dequantized with the model bbox for
+  14d40020, 0cb68015, bb424024, a320c016, 77d87022 (skinned/prop formats;
+  `_br` breakable pieces carry piece-local coordinates). Normals, UVs,
+  skinning weights and the remaining attribute bytes are not yet decoded.
+- Interior master-archive models sit in world coordinates that align with
+  LOT placements (verified visually in the stage viewer for st700);
+  st100 split-cell terrain is cell-local with the lot-grid calibration.
+
 ## Open probes queued
 
 - Unidentified frequent entry type `0x73850d05` in st100 cell archives
