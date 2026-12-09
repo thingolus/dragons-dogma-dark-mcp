@@ -1,0 +1,117 @@
+# Map editor workflows
+
+Created by **Thingolus**, MIT licensed. Branch `map-editor`; plan and status in
+[MAP_EDITOR_PLAN.md](../MAP_EDITOR_PLAN.md), format findings in
+[MAP_EDITOR_RESEARCH.md](MAP_EDITOR_RESEARCH.md).
+
+**Read this first.** Everything here works on files. None of it has been
+observed in the running game yet: every writer below produces output that the
+project's own readers accept and that matches shipped files in the ways the
+research notes describe, but engine acceptance is unverified until the native
+trials run. Tools never write to the game directory; they create private
+artifacts that a journaled profile can apply and roll back.
+
+## What you can do
+
+| Goal | Tools | State |
+| --- | --- | --- |
+| See what a stage is made of | `build_stage_graph`, `stage_graph`, `inspect_stage`, `list_stage_cells`, `list_stage_archives`, `stage_format_registry` | Structural index of 3,396 archives |
+| Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, st100 grid + minimap, geometry / collision / navmesh overlays |
+| Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
+| Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
+| Change spawn/restart points, door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
+| Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
+| Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
+| Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
+| Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
+| Read open-world navigation | `inspect_waypoints` | WAY v38, read only |
+| Package and try a change | `repack_asset_archive`, `scripts/stage_profile.py`, `scripts/native_stage_trial.py` | Journaled apply/restore with save backup |
+
+## The viewer
+
+```powershell
+.venv/Scripts/python.exe scripts/stage_viewer.py --port 8787
+```
+
+Open `http://127.0.0.1:8787/`. Pick a stage, pan by dragging, zoom with the
+wheel, click a marker to see its archive, entry, record and identity. The
+overlays load on demand. To move a placement, select it and either type a
+position and press **queue move**, or tick **drag selected placement** and drag
+it. **build private candidate** runs every queued move through the same
+validated editors the MCP tools use and reports a repacked-archive artifact id
+per touched archive. The viewer binds to localhost only, never writes to the
+game directory and never deploys.
+
+Coordinates: for the open world (stage 100), cell `(m, n)` spans world
+x in `[10000*(n-50), +10000)` and z in `[10000*(m-50), +10000)`; terrain and
+collision inside a cell archive are cell-local. Interior stages are in world
+coordinates. About 100 units make one metre by the look of the data; that
+scale is an inference.
+
+## Editing through MCP tools
+
+A typical layout change:
+
+```text
+build_asset_index() → search_assets(index, "st220_00m00n_p02") → extract_indexed_asset(...)
+inspect_stage_layout(entry) → edit_stage_layout(entry, [{op: clone_record, record: 2, new_index: 9000}])
+edit_game_parameters(new_entry, [{path: "$/7/mPosition/0", expected: ..., value: ...}])
+repack_asset_archive(archive, [{index, artifact_id, expected_sha256}]) → private archive id
+```
+
+Record identities (`index`) are not positions: shipped layouts contain gaps,
+so cloning never renumbers and you pick an unused identity. Layout edits
+exist once per layout; they do not need repeating in sibling archives.
+
+Enemy groups: `inspect_layout_groups` shows each group's unit kinds, layout
+ids and conditions. A layout id is `(stage, set number, split x, split z)`,
+which ties the group to a LOT set file such as `st406_00m00n_e31`.
+`edit_layout_group_units` sets, adds or removes kinds; numeric conditions
+(`mSetCountMax`, `mRspnCondition.mRspnDay`, `mAppearBgn`/`mAppearEnd`, set
+hours) go through `edit_game_parameters`. Listing a kind does not prove the
+stage can spawn it — model residency is separate and untested here.
+
+Custom geometry, the conservative way:
+
+1. Export or model your mesh; write it as glTF/GLB into a folder configured
+   under `mod_sources`.
+2. Add it to an existing stage model with `append_model_mesh_gltf` (every
+   existing mesh stays unchanged) or replace a single-mesh model's geometry
+   with `import_model_gltf`.
+3. Add its triangles to the stage's collision with `append_collision_part`
+   (existing parts stay byte-identical), choosing the surface group of nearby
+   floor.
+4. Repack both entries into one archive and try it with the trial script.
+
+## Trying a change in the game
+
+```powershell
+.venv/Scripts/python.exe scripts/native_stage_trial.py --target nativePC/rom/stage/stage200/stage220.arc --asset <repacked archive id>
+```
+
+The script backs up saves, applies the archive through a journaled profile,
+launches the owned offline game and writes copied world state to
+`private/native-trial/status.json`. Creating `private/native-trial/stop` ends
+the trial; it then always closes the game, restores the original archive and
+restores the save backup. `scripts/stage_profile.py apply|restore|status` does
+the apply and restore steps on their own. Menu navigation and looking at the
+result need a person (or an approved game window) — the scripts do not press
+buttons.
+
+## Limits worth knowing
+
+- **New stage IDs are not possible with these tools.** Stage archives are
+  registered inside the executable; this work only replaces or extends
+  content of stages the game already knows.
+- Mesh writing covers one vertex format (the 28-byte terrain format), one
+  mesh at a time, with the donor's material. One normal byte has unknown
+  meaning. No material (MRL) authoring.
+- Generated collision uses single-triangle faces and a generated edge rule
+  (about 97% agreement with shipped data); surface group flag meanings are
+  unknown, so reuse a group from nearby geometry.
+- Generated navmeshes have no off-mesh links (jumps, drops, doors), no node
+  attributes, no simplification and no inset from walls.
+- Zone (`.zon`), scheduler (`.sdl`), fog/weather, place-name and quest-control
+  files are not editable here.
+- Save impact of changed worlds has not been studied. Keep backups; the trial
+  scripts take and restore one automatically.

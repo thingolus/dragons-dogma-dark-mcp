@@ -158,6 +158,22 @@ def test_gltf_embedded_and_glb_import():
     assert positions[1] == (1005.0, 0.0, 0.0)
 
 
+def test_append_mesh_from_gltf_adds_double_sided_mesh():
+    from ddda_mcp.mod_write import append_mesh_from_gltf
+
+    document, _ = gltf_document(QUAD, [0, 2, 1, 1, 2, 3])
+    donor = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    raw, geometry = append_mesh_from_gltf(
+        donor, json.dumps(document).encode(), scale=10.0, offset=(0.0, 50.0, 0.0), double_sided=True
+    )
+    model = parse_mod(raw)
+    assert model["mesh_count"] == 2 and len(geometry["triangles"]) == 2
+    added = model["meshes"][1]
+    assert mesh_positions(raw, model, added)[3] == (100.0, 70.0, 100.0)
+    assert len(strip_triangles(mesh_strip(raw, model, added))) == 4
+    assert strip_triangles(mesh_strip(raw, model, model["meshes"][0])) == TRIANGLES
+
+
 def test_gltf_refuses_external_buffers_and_garbage():
     document, _ = gltf_document(QUAD, [0, 2, 1])
     document["buffers"][0]["uri"] = "external.bin"

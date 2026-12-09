@@ -386,6 +386,21 @@ def static_mod_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0
     return build_static_mod(donor_raw, records, geometry["triangles"]), geometry
 
 
+def append_mesh_from_gltf(donor_raw, gltf_bytes, scale=1.0, offset=(0.0, 0.0, 0.0), double_sided=False):
+    """Append glTF geometry to an existing model as one new mesh (existing meshes untouched)."""
+    geometry = read_gltf(gltf_bytes)
+    if not (math.isfinite(scale) and scale != 0 and all(math.isfinite(c) for c in offset)):
+        invalid("Scale and offset must be finite and scale nonzero.")
+    positions = [tuple(p[k] * scale + offset[k] for k in range(3)) for p in geometry["positions"]]
+    triangles = list(geometry["triangles"])
+    normals = geometry["normals"] or smooth_normals(positions, triangles)
+    uvs = geometry["uvs"] or [(0.0, 0.0)] * len(positions)
+    records = [encode_vertex(p, n, uv) for p, n, uv in zip(positions, normals, uvs, strict=True)]
+    if double_sided:
+        triangles = triangles + [(t[0], t[2], t[1]) for t in triangles]
+    return append_static_mesh(donor_raw, records, triangles), geometry
+
+
 def static_mod_from_geometry(donor_raw, positions, triangles, uvs=None):
     """Convenience: smooth normals, optional UVs (default planar x/z scaled to 0..1)."""
     if uvs is None:
