@@ -2,7 +2,8 @@
 
 Independent implementation from local byte analysis (see
 docs/MAP_EDITOR_RESEARCH.md): header offsets, 48-byte mesh entries, shared
-vertex buffers addressed as vertex_offset + strip_index * stride, and
+vertex buffers addressed as vertex_offset + (vertex_base + strip_index) *
+stride, and
 per-mesh triangle-strip slices of the u16 index buffer were each verified
 arithmetically against shipped stage models. Only vertex formats whose
 first 12 bytes hold float32 x,y,z positions are decoded; every other format
@@ -72,13 +73,16 @@ def parse_mod(raw):
         at = mesh_off + i * 48
         flags, vcount, packed, unk, stride_mode = struct.unpack_from("<HHIHH", raw, at)
         vertex_position, vertex_offset, fmt = struct.unpack_from("<3I", raw, at + 12)
-        face_position, face_count, face_offset = struct.unpack_from("<3I", raw, at + 24)
+        face_position, face_count, vertex_base = struct.unpack_from("<3I", raw, at + 24)
         min_vertex, max_vertex = struct.unpack_from("<2H", raw, at + 40)
         stride = stride_mode & 0xFF
         if stride == 0 or vcount == 0:
             meshes.append(None)
             continue
-        if vertex_offset + (max_vertex + 1) * stride > vbuf_bytes:
+        # Strip indices are 16-bit, so a model with more than 65,536 vertices
+        # restarts them at zero and stores the number of vertices to skip.
+        vertex_start = vertex_offset + vertex_base * stride
+        if vertex_start + (max_vertex + 1) * stride > vbuf_bytes:
             invalid(f"Mesh {i} vertex range exceeds the vertex buffer.")
         if (face_position + face_count) * 2 > end_off - ibuf_off:
             invalid(f"Mesh {i} strip range exceeds the index buffer.")
@@ -97,6 +101,8 @@ def parse_mod(raw):
                 "mode": stride_mode >> 8,
                 "vertex_position": vertex_position,
                 "vertex_offset": vertex_offset,
+                "vertex_base": vertex_base,
+                "vertex_start": vertex_start,
                 "format": fmt,
                 "face_position": face_position,
                 "face_count": face_count,
@@ -136,7 +142,7 @@ def mesh_strip(raw, model, mesh):
 
 def mesh_positions(raw, model, mesh):
     """Decode positions for the strip-index range of one mesh (f32 or s16-dequant)."""
-    base = model["vbuf_off"] + mesh["vertex_offset"]
+    base = model["vbuf_off"] + mesh["vertex_start"]
     positions = {}
     needed = 12 if mesh["format"] in F32_POSITION_FORMATS else 8
     if mesh["stride"] < needed or mesh["max_vertex"] - mesh["min_vertex"] > 65535:

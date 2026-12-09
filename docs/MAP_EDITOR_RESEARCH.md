@@ -79,17 +79,18 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   bbox min/max 0x50/0x60.
 - Mesh entry (48 B): flags, vertex count, one 32-bit word holding the
   group id (bits 0-11), material index (bits 12-23) and LOD mask (bits
-  24-31, 0xFF = all), u8 stride + u8 mode, vertex base, vertex byte offset,
-  vertex-declaration hash, strip start, strip length, strip offset,
-  min/max strip-index values. The reader first split that word as a 16-bit
+  24-31, 0xFF = all), u8 stride + u8 mode, first vertex (equal to the
+  minimum strip index), vertex byte offset, vertex-declaration hash, strip
+  start, strip length, vertex base (vertices to skip, see "Sculpting in
+  place"), min/max strip-index values. The reader first split that word as a 16-bit
   group and an 8-bit material, which reported material 0 for nearly every
   mesh; corrected on 9 December 2026. Evidence (`mesh_bits.py`, 5,194
   models, 39,272 meshes): with the 12/12/8 split every material of every
   model is used by some mesh (2,148 of 2,148 models with several materials,
   against 0 of 2,148 before) and every group id is present in the model's
   group table. Vertex bytes of index i live at
-  vertex_offset + i*stride in the shared buffer (verified to the byte on
-  multi-mesh models); strips use degenerate stitching, not restart indices.
+  vertex_offset + (vertex_base + i)*stride in the shared buffer (every
+  envelope of all 12,450 measured models then equals its mesh's box); strips use degenerate stitching, not restart indices.
 - Position encodings, decided by a dual-hypothesis bbox survey over 3,146
   models / ~650k sampled vertices where every format scored 100% on exactly
   one hypothesis: f32 x,y,z at offset 0 for hashes 5e7f202c, a7d7d036,
@@ -228,13 +229,26 @@ the input bytes.
   refit that moves nothing is the identity on all 7,362. `build_sbc` and
   `append_collision_part` used to put the vertex box in the chunk header;
   they now store the root box like shipped files.
-- **Model bounds**, sampled on every eighth stage archive (2,242 models):
-  1,703 use the static layout (one 144-byte envelope per mesh) and 1,702 of
-  those store only float positions (none is quantized). Envelope i's box
-  equals mesh i's vertex box on 7,170 of 7,521 meshes, the model box equals
-  the vertex box on 1,696 of 1,702 models, and the model sphere is tighter
-  than the box (it contains the box corners on only 134 models), so the
-  deformer keeps a sphere unless a vertex leaves it.
+- **Model bounds**, measured on all 16,711 stage models after the vertex
+  base correction below: 12,468 use the static layout (one 144-byte
+  envelope per mesh) and 12,450 of those store only float positions (none
+  is quantized). On those, envelope i's box equals mesh i's vertex box on
+  60,738 of 60,738 meshes and its sphere contains every vertex of the
+  mesh; the model box equals the vertex box on 12,450 of 12,450 models;
+  every group sphere contains the vertex boxes of its meshes (25,633 of
+  25,633). The model sphere is tighter than the box (it contains the box
+  corners on only 799 models), so the deformer keeps a sphere unless a
+  vertex leaves it.
+- **Vertex base** (reader correction found by this survey): strip indices
+  are 16-bit, so a model with more than 65,536 vertices restarts them at
+  zero and stores the number of vertices to skip in the mesh entry's u32
+  at +32. A vertex is at `vertex_offset + (vertex_base + index) * stride`.
+  52 stage models (1,863 meshes) use a non-zero base. The reader ignored
+  it until 9 December 2026 and read the wrong vertices for those meshes;
+  on the 1-in-8 sample that showed as 351 of 7,521 envelopes not matching
+  their mesh, all in 7 large models, and as 0 mismatches once corrected.
+  The writers always store a base of zero. No prepared trial candidate
+  uses an affected model.
 - **Normals**: for a height change d(x, z) the surface shears, so a normal
   becomes (nx - gx*ny, ny, nz - gz*ny) and a tangent (tx, ty + gx*tx +
   gz*tz, tz) with gx, gz the slopes of d. That is applied to the 28-byte
@@ -255,6 +269,59 @@ the input bytes.
   825 vertices; collision `e`: 1,094 of 2,723. 14 placements in 5 layouts
   and 48 waypoint nodes in 2 tiles moved. Every archive validates clean
   with no entry changing size or structure.
+- **Level brushes and zero-area triangles**: a brush can pull ground
+  toward an absolute height instead of adding to it. Pulling all the way
+  turns every vertical collision face into a triangle without area. A
+  1-in-6 sample of all archives (1,732 collision files, 502,814 triangles)
+  holds no zero-area triangle and only 10 slivers, so the collision editor
+  refuses to write one and level brushes keep 2% of the relief by default.
+  On cell 49m47n a full-strength level brush (radius 2,000, flat to 1,000)
+  was refused for the walkable collision file while the model and the
+  other collision file moved; the result is now flagged as inconsistent.
+  At the default strength all four geometry entries of the two cells move
+  and every archive validates clean.
+- **Placements follow the ground**: waypoint nodes and LOT placements move
+  by the change at the collision height nearest to them, not at their own
+  height, so a height limit on a brush cannot separate a prop from the
+  floor it stands on.
+- **Start positions** (`stp_probe.py`, `stp_e2e.py`): 126 rStartPos files
+  hold 506 records, each a `Pos` (x, y, z, 0), an angle and three party
+  offsets (`OfsPos`, relative). 68 files named `stNNN` (entry points) are
+  in the shared `game_main.arc`; 35 `stNNN_autosave` and 23
+  `stNNN_HG_restart` files are in stage master archives. 41 records sit at
+  the origin (unused). Of 457 records with collision under them, 414 are
+  within 10 units of a collision surface and 446 within 50, so they stand
+  on the ground and must follow it. A sculpt moves `Pos` heights under a
+  brush; for the entry points it edits the one `stNNN` entry in
+  `game_main.arc` and returns a changed copy of that archive only then. On
+  stage 220 a brush under one entry point and one restart point changed 1
+  of 2,320 entries of `game_main.arc` and both archives pass the offline
+  check.
+- **Stress check** (`sculpt_stress.py`): every model, collision file,
+  waypoint tile and layout of all 1,543 stage archives was deformed in
+  memory by a height change that is non-zero almost everywhere and sloped
+  in both directions, and the result verified. Models: 12,450 deformed
+  (34,617,199 vertices; 4,261 refused as outside the static float layout);
+  each vertex is at its old height plus the change, strips and everything
+  after the vertex buffer are byte-identical, every mesh envelope equals
+  its vertex box, every group and model bound contains its vertices and
+  the validator reports nothing new. Collision: 6,808 files (2,162,073
+  vertices, 3,221,595 triangles); indices, attributes, faces and tree
+  shape unchanged, stored normals match their triangles, and every result
+  is a fixed point of a full box rewrite. Waypoints: 309 files (98,381
+  nodes) rebuild to themselves. Layouts: 7,518 files (48,164 placements)
+  with every other field unchanged. No problem found.
+- **Far terrain** (`far_terrain_probe.py`, `fmfore_probe.py`): the ten
+  `splitfmfore/fNN_fore.arc` archives hold 194 distinct cell-named models
+  (`fmfore_MMmNNn`, cell-local, 4 to 168 vertices, format a7d7d036) with an
+  `SWM` companion each (type 257d2f7c, undecoded); the same model is
+  repeated byte for byte in up to eight archives. They are sparse
+  foreground pieces (cell 49m47n's is one vertical quad), not a low-detail
+  copy of the cell. The `fm/fm_indexNN_high|low.arc` pairs hold landmark
+  models in local coordinates whose placement is not known, and the master
+  archive holds `st100_all00` (extent about -1.49M to 1.45M). None of these
+  is classified by the stage atlas or moved by a sculpt, so a reshaped
+  cell may look unchanged from far away.
 - **Limit**: only existing vertices move. The same brush on the Gran Soren
   inn floor moved one vertex, because that floor is a few large polygons.
 

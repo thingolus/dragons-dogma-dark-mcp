@@ -37,7 +37,9 @@ class TerrainBrush(Contract):
     x: Coordinate
     z: Coordinate
     radius: Annotated[float, Field(gt=0, le=1000000)]
-    height: Annotated[float, Field(ge=-100000, le=100000)]
+    height: Annotated[float, Field(ge=-100000, le=100000)] | None = None
+    level: Coordinate | None = None
+    strength: Annotated[float, Field(gt=0, le=1)] | None = None
     inner_radius: Annotated[float, Field(ge=0, le=1000000)] = 0.0
     min_y: Coordinate | None = None
     max_y: Coordinate | None = None
@@ -270,7 +272,7 @@ def register_tools(mcp, app):
         stage: Annotated[int, Field(ge=0, le=999)],
         brushes: Annotated[list[TerrainBrush], Field(min_length=1, max_length=32)],
     ) -> Result:
-        """Raise or lower part of a stage in place with round brushes in world coordinates (x, z, radius, height; optional inner_radius plateau and min_y/max_y limits). Existing vertices of the stage's models and collision files, waypoint nodes and LOT placements under a brush move by the same height; every mesh, material, collision part and surface group is kept. Finds the affected archives itself and returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Synthetic until a native trial."""
+        """Reshape part of a stage in place with round brushes in world coordinates: x, z, radius and either height (raise or lower by that much) or level (flatten toward that absolute height, keeping 2% of the relief unless strength is given); optional inner_radius plateau and min_y/max_y limits. Existing vertices of the stage's models and collision files move; waypoint nodes and LOT placements follow the ground under them; every mesh, material, collision part and surface group is kept. Finds the affected archives itself and returns private repacked archives with their game paths and an offline check verdict each; nothing is deployed. Synthetic until a native trial."""
 
         def run():
             from .terrain import sculpt_report

@@ -185,20 +185,20 @@ def offset_mesh(raw, mesh_index, offset):
     target = next((m for m in model["meshes"] if m["mesh"] == mesh_index), None)
     if target is None or target["format"] not in F32_POSITION_FORMATS:
         invalid("Select a mesh in a float-position vertex format.")
-    start = target["vertex_offset"] + target["min_vertex"] * target["stride"]
-    end = target["vertex_offset"] + (target["max_vertex"] + 1) * target["stride"]
+    start = target["vertex_start"] + target["min_vertex"] * target["stride"]
+    end = target["vertex_start"] + (target["max_vertex"] + 1) * target["stride"]
     for other in model["meshes"]:
         if other["mesh"] == mesh_index:
             continue
-        a = other["vertex_offset"] + other["min_vertex"] * other["stride"]
-        b = other["vertex_offset"] + (other["max_vertex"] + 1) * other["stride"]
+        a = other["vertex_start"] + other["min_vertex"] * other["stride"]
+        b = other["vertex_start"] + (other["max_vertex"] + 1) * other["stride"]
         if a < end and start < b:
             invalid("Another mesh shares these vertices; moving them would move it too.")
     mesh_off = struct.unpack_from("<I", raw, 0x30)[0]
     if model["vbuf_off"] != mesh_off + 192 * model["mesh_count"]:
         invalid("Model does not use the reviewed static layout.")
     result = bytearray(raw)
-    base = model["vbuf_off"] + target["vertex_offset"]
+    base = model["vbuf_off"] + target["vertex_start"]
     moved = []
     for index in range(target["min_vertex"], target["max_vertex"] + 1):
         at = base + index * target["stride"]
@@ -262,7 +262,7 @@ def deform_heights(raw, delta, gradient_step=4.0):
     new_lo, new_hi = [math.inf] * 3, [-math.inf] * 3
     mesh_points = {}
     for mesh in model["meshes"]:
-        base = vbuf_off + mesh["vertex_offset"]
+        base = vbuf_off + mesh["vertex_start"]
         points, touched = [], False
         for index in range(mesh["min_vertex"], mesh["max_vertex"] + 1):
             at = base + index * mesh["stride"]
@@ -286,10 +286,24 @@ def deform_heights(raw, delta, gradient_step=4.0):
                         gz = (delta(x, y, z + gradient_step) - delta(x, y, z - gradient_step)) / (
                             2 * gradient_step
                         )
+                        # A change that depends on the height itself (levelling) also
+                        # scales the existing slope by 1 + d(delta)/dy.
+                        keep = 1.0 + (
+                            delta(x, y + gradient_step, z) - delta(x, y - gradient_step, z)
+                        ) / (2 * gradient_step)
+                        keep = max(0.0, min(2.0, keep))
                         normal = [(raw[at + 12 + k] - 127.0) / 127.0 for k in range(3)]
                         tangent = [(raw[at + 16 + k] - 127.0) / 127.0 for k in range(3)]
-                        new_normal = [normal[0] - gx * normal[1], normal[1], normal[2] - gz * normal[1]]
-                        new_tangent = [tangent[0], tangent[1] + gx * tangent[0] + gz * tangent[2], tangent[2]]
+                        new_normal = [
+                            keep * normal[0] - gx * normal[1],
+                            normal[1],
+                            keep * normal[2] - gz * normal[1],
+                        ]
+                        new_tangent = [
+                            tangent[0],
+                            keep * tangent[1] + gx * tangent[0] + gz * tangent[2],
+                            tangent[2],
+                        ]
                         for offset, old, new in ((12, normal, new_normal), (16, tangent, new_tangent)):
                             old_length = math.sqrt(sum(c * c for c in old))
                             new_length = math.sqrt(sum(c * c for c in new))

@@ -133,3 +133,20 @@ def test_mesh_word_splits_into_group_material_and_lod():
     struct.pack_into("<I", raw, mesh_off + 4, 5 | (0x123 << 12) | (3 << 24))
     mesh = parse_mod(bytes(raw))["meshes"][0]
     assert (mesh["group"], mesh["material"], mesh["lod"]) == (5, 0x123, 3)
+
+
+def test_vertex_base_selects_vertices_past_the_16_bit_index_range():
+    second = [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0), (10.0, 11.0, 12.0)]
+    raw = bytearray(build_mod([(0x5E7F202C, 28, QUAD, [0, 1, 2, 3]), (0x5E7F202C, 28, second, [0, 1, 2, 3])]))
+    mesh_off = struct.unpack_from("<I", raw, 0x30)[0]
+    # Same bytes addressed the way large shipped models do: buffer offset 0, skip four vertices.
+    struct.pack_into("<I", raw, mesh_off + 48 + 16, 0)
+    struct.pack_into("<I", raw, mesh_off + 48 + 32, 4)
+    model = parse_mod(bytes(raw))
+    mesh = model["meshes"][1]
+    assert (mesh["vertex_offset"], mesh["vertex_base"], mesh["vertex_start"]) == (0, 4, 4 * 28)
+    assert list(mesh_positions(bytes(raw), model, mesh).values()) == second
+    struct.pack_into("<I", raw, mesh_off + 48 + 32, 5)
+    with pytest.raises(ToolFailure) as failure:
+        parse_mod(bytes(raw))
+    assert failure.value.code == "model_layout"

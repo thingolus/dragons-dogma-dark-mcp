@@ -47,10 +47,10 @@ validated editors the MCP tools use and reports a repacked-archive artifact id
 per touched archive. The viewer binds to localhost only, never writes to the
 game directory and never deploys.
 
-To reshape ground, tick **brush mode**, set a radius and a height (negative
-digs) and click the map: each click places a brush, drawn as a circle, and
-the panel shows the collision heights under it, which helps when choosing
-the `only between y` limits indoors. **build sculpt candidate** runs
+To reshape ground, tick **brush mode**, choose raise / lower (negative digs)
+or level to a height, set a radius and click the map: each click places a
+brush, drawn as a circle, and the panel shows the collision heights under
+it, which helps when choosing a level or the `only between y` limits. **build sculpt candidate** runs
 `sculpt_terrain` (described below) on every archive the brushes reach and
 lists a private archive and its check result for each. Give it a name and
 the set is saved so `scripts/stage_profile.py check --candidate <name>` and
@@ -152,25 +152,43 @@ brush is a circle in world coordinates (the ones the viewer shows):
 ```
 
 `height` is the change at the centre (negative digs), falling off smoothly
-to nothing at `radius`. `inner_radius` gives a flat-topped plateau, and
-`min_y`/`max_y` restrict a brush to vertices between two heights, which is
-how you shape a floor without lifting the roof above it. Several brushes
-add up.
+to nothing at `radius`. Give `level` instead of `height` to flatten: the
+ground is pulled to that absolute height, fully inside `inner_radius` and
+blending back to the old shape at `radius`, which is how you make a flat
+plot or a road bed. `inner_radius` gives a raise brush a flat-topped
+plateau, and `min_y`/`max_y` restrict a brush to vertices between two
+heights, which is how you shape a floor without lifting the roof above it.
+Brushes apply in the order given.
 
 The tool finds every archive of the stage a brush reaches and, in each,
-moves what is already there: model vertices, collision vertices (both
-collision files of an open-world cell), waypoint nodes and LOT placements
-such as props and enemies. Nothing is added or removed, so every mesh,
+moves what is already there: model vertices and collision vertices (both
+collision files of an open-world cell) by the brush change at their own
+height, and waypoint nodes, LOT placements such as props and enemies, and
+start positions (where the player appears after entering, loading or
+resting) by the change of the ground under them, so a lamp on a post stays
+as high above the ground as it was. A stage's entry points are stored in
+`game_main.arc`, which all stages share; a changed copy of it is part of
+the result only when an entry point is under a brush. Nothing is added or removed, so every mesh,
 material, collision surface type and link survives. It returns one private
 archive per changed game archive with an offline check verdict; give them
 all to `scripts/stage_profile.py` as `--target`/`--asset` pairs.
+
+A level brush flattens everything in its height range, including rocks or
+steps that are part of the terrain model, so keep it to open ground or
+narrow the range. By default it keeps 2% of the original relief
+(`strength` 0.98): flattening a vertical collision face completely would
+leave a triangle with no area, which no shipped collision file contains,
+and the collision editor refuses to write one. `strength: 1` is accepted
+where the ground has no such face. If any model or collision file cannot
+follow the others, the result says `consistent: false` and names it; do
+not trial such a set.
 
 Compared with the heightmap route above: sculpting keeps everything the
 cell had and cannot make shapes finer than the existing vertices allow;
 the heightmap route makes a clean new surface at any resolution but
 replaces the cell's model with one mesh and one texture. Sculpting does
-not move quest-specific layouts, effects, sounds, water or far-distance
-models, and it warns when a brush finds almost no vertices (large flat
+not move quest-specific layouts, enemy group areas, effects, sounds, water
+or far-distance models, and it warns when a brush finds almost no vertices (large flat
 polygons, as in most interiors).
 
 ## Checking a candidate offline

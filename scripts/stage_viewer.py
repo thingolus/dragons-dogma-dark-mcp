@@ -91,7 +91,9 @@ PAGE = """<!doctype html>
  <div id="result" class="k"></div>
  <h3>Terrain brushes <span id="bcount">0</span></h3>
  <label><input type="checkbox" id="brushmode"> brush mode: click the map to add a brush</label>
- <div>radius <input id="br" size="7" value="1500"> height <input id="bh" size="7" value="200"></div>
+ <div><select id="bkind" style="width:auto"><option value="height">raise / lower by</option>
+  <option value="level">level to height</option></select> <input id="bh" size="7" value="200"></div>
+ <div>radius <input id="br" size="7" value="1500"></div>
  <div>flat top radius <input id="bi" size="7" value="0"></div>
  <div>only between y <input id="bmin" size="6" placeholder="any"> and <input id="bmax" size="6" placeholder="any"></div>
  <div id="ground" class="k"></div>
@@ -220,22 +222,27 @@ const brushMode = () => document.getElementById('brushmode').checked;
 
 function brushFromInputs(x, z){
   const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
-  const b = {x: Math.round(x), z: Math.round(z), radius: num('br'), height: num('bh'), inner_radius: num('bi') || 0};
+  const kind = document.getElementById('bkind').value, amount = num('bh');
+  const b = {x: Math.round(x), z: Math.round(z), radius: num('br'), inner_radius: num('bi') || 0};
+  b[kind] = amount;
   const lo = num('bmin'), hi = num('bmax');
   if (lo !== null) b.min_y = lo;
   if (hi !== null) b.max_y = hi;
-  const ok = Number.isFinite(b.radius) && b.radius > 0 && Number.isFinite(b.height) && b.height !== 0 &&
+  const ok = Number.isFinite(b.radius) && b.radius > 0 && amount !== null && Number.isFinite(amount) &&
+    (kind === 'level' || amount !== 0) &&
     Number.isFinite(b.inner_radius) && b.inner_radius >= 0 && b.inner_radius < b.radius &&
     (lo === null || Number.isFinite(lo)) && (hi === null || Number.isFinite(hi)) &&
     (lo === null || hi === null || lo <= hi);
   return ok ? b : null;
 }
 
+const brushLabel = b => b.level !== undefined ? 'level ' + b.level : (b.height > 0 ? '+' : '') + b.height;
+
 function drawBrush(b, ghost){
   const [sx, sz] = worldToScreen(b.x, b.z);
   ctx.save();
   ctx.globalAlpha = ghost ? 0.5 : 1;
-  ctx.strokeStyle = ctx.fillStyle = b.height > 0 ? '#ff9f1c' : '#4fc3f7';
+  ctx.strokeStyle = ctx.fillStyle = b.level !== undefined ? '#b388ff' : b.height > 0 ? '#ff9f1c' : '#4fc3f7';
   ctx.lineWidth = ghost ? 1 : 2;
   ctx.beginPath(); ctx.arc(sx, sz, b.radius * view.scale, 0, 7); ctx.stroke();
   if (b.inner_radius > 0){
@@ -244,7 +251,7 @@ function drawBrush(b, ghost){
   }
   if (!ghost){
     ctx.beginPath(); ctx.arc(sx, sz, 2, 0, 7); ctx.fill();
-    ctx.fillText((b.height > 0 ? '+' : '') + b.height, sx + 5, sz - 5);
+    ctx.fillText(brushLabel(b), sx + 5, sz - 5);
   }
   ctx.restore();
 }
@@ -253,7 +260,7 @@ function showBrushes(){
   document.getElementById('bcount').textContent = brushes.length;
   const list = document.getElementById('brushes');
   list.innerHTML = brushes.map((b, i) =>
-    `<div>${i + 1}. x ${b.x}, z ${b.z}, r ${b.radius}, ${b.height > 0 ? '+' : ''}${b.height}` +
+    `<div>${i + 1}. x ${b.x}, z ${b.z}, r ${b.radius}, ${brushLabel(b)}` +
     (b.inner_radius ? `, flat ${b.inner_radius}` : '') +
     (b.min_y !== undefined || b.max_y !== undefined ? `, y ${b.min_y ?? 'any'} to ${b.max_y ?? 'any'}` : '') +
     ` <button data-brush="${i}">remove</button></div>`).join('');
@@ -264,7 +271,7 @@ function showBrushes(){
 async function addBrush(x, z){
   const out = document.getElementById('ground');
   const b = brushFromInputs(x, z);
-  if (!b){ out.textContent = 'radius must be positive, height not zero, flat top smaller than radius'; return; }
+  if (!b){ out.textContent = 'radius must be positive, the amount a number (not zero for raise / lower), flat top smaller than radius'; return; }
   if (brushes.length >= 32){ out.textContent = 'at most 32 brushes'; return; }
   brushes.push(b); showBrushes(); draw();
   out.textContent = 'reading ground height…';
@@ -482,7 +489,7 @@ def sculpt(body):
         raise ToolFailure("invalid_parameters", "Expected a stage number and a brushes list.")
     if not 1 <= len(brushes) <= 32 or not all(isinstance(b, dict) for b in brushes):
         raise ToolFailure("invalid_parameters", "Give 1-32 brushes.")
-    allowed = {"x", "z", "radius", "height", "inner_radius", "min_y", "max_y"}
+    allowed = {"x", "z", "radius", "height", "level", "strength", "inner_radius", "min_y", "max_y"}
     brushes = [{k: v for k, v in b.items() if k in allowed and v is not None} for b in brushes]
     with LOCK:
         CONFIG.require_development()

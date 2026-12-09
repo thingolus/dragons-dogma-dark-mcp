@@ -243,57 +243,83 @@ def surface_query(vertices, triangles, buckets=32):
     return heights
 
 
-def brush_delta(brushes):
-    """Height change delta(x, y, z) from round raise/lower brushes.
+LEVEL_STRENGTH = 0.98
 
-    Each brush is {x, z, radius, height, inner_radius=0, min_y=None,
-    max_y=None}: the full height inside inner_radius, a cosine falloff to
-    zero at radius, and no effect on points whose current y is outside
-    [min_y, max_y]. Coordinates are those of the file being edited
-    (cell-local for open-world cells). Brushes add up.
+
+def brush_delta(brushes):
+    """Height change delta(x, y, z) from round brushes, applied in the order given.
+
+    A brush is {x, z, radius, inner_radius=0, min_y=None, max_y=None} plus
+    either `height` (raise or lower by that much) or `level` (pull toward
+    that absolute height). Its weight is 1 inside inner_radius with a
+    cosine falloff to 0 at radius, and it skips points whose original y is
+    outside [min_y, max_y]. A raise brush adds weight * height; a level
+    brush moves the height reached so far by weight * strength * (level -
+    height). `strength` defaults to 0.98: shipped collision has no
+    zero-area triangles (0 of 502,814 sampled), and a full flatten turns
+    every vertical face into one, so 2% of the relief is kept.
+    Coordinates are those of the file being edited (cell-local for
+    open-world cells). The returned function has `reaches(x, z)`, true
+    where any brush has weight.
     """
     checked = []
     if not 1 <= len(brushes) <= 64:
         invalid("Give 1-64 brushes.")
     for brush in brushes:
         try:
-            x, z, radius, height = (float(brush[key]) for key in ("x", "z", "radius", "height"))
+            x, z, radius = (float(brush[key]) for key in ("x", "z", "radius"))
+            height, level = brush.get("height"), brush.get("level")
+            if (height is None) == (level is None):
+                invalid("A brush needs either height or level.")
+            amount = float(level if height is None else height)
+            strength = float(brush.get("strength") or LEVEL_STRENGTH)
+            if height is not None and brush.get("strength") is not None:
+                invalid("Only level brushes take a strength.")
             inner = float(brush.get("inner_radius") or 0.0)
             low, high = brush.get("min_y"), brush.get("max_y")
             low = -math.inf if low is None else float(low)
             high = math.inf if high is None else float(high)
         except (KeyError, TypeError, ValueError) as exc:
-            raise ToolFailure("invalid_parameters", "Brushes need x, z, radius and height.") from exc
+            raise ToolFailure("invalid_parameters", "Brushes need x, z, radius and height or level.") from exc
         if (
-            not all(math.isfinite(v) for v in (x, z, radius, height, inner))
+            not all(math.isfinite(v) for v in (x, z, radius, amount, inner, strength))
+            or not 0 < strength <= 1
             or not 0 < radius <= 1e6
-            or not 0 < abs(height) <= 1e5
+            or (height is not None and not 0 < abs(amount) <= 1e5)
+            or (level is not None and abs(amount) > 1e6)
             or not 0 <= inner < radius
             or math.isnan(low)
             or math.isnan(high)
             or low > high
         ):
-            invalid("Brush radius, height, inner_radius or y range is out of bounds.")
-        checked.append((x, z, radius, height, inner, low, high))
+            invalid("Brush radius, height, level, inner_radius or y range is out of bounds.")
+        checked.append((x, z, radius, amount, strength if level is not None else None, inner, low, high))
 
     def delta(x, y, z):
-        total = 0.0
-        for bx, bz, radius, height, inner, low, high in checked:
+        current = y
+        for bx, bz, radius, amount, strength, inner, low, high in checked:
             if not low <= y <= high:
                 continue
             distance = math.hypot(x - bx, z - bz)
             if distance >= radius:
                 continue
-            if distance <= inner:
-                total += height
-            else:
-                total += height * 0.5 * (1.0 + math.cos(math.pi * (distance - inner) / (radius - inner)))
-        return total
+            weight = 1.0
+            if distance > inner:
+                weight = 0.5 * (1.0 + math.cos(math.pi * (distance - inner) / (radius - inner)))
+            current += weight * (amount if strength is None else strength * (amount - current))
+        return current - y
 
+    def reaches(x, z):
+        return any(math.hypot(x - b[0], z - b[1]) < b[2] for b in checked)
+
+    delta.reaches = reaches
     return delta
 
 
 MODEL_TYPE, COLLISION_TYPE, WAY_TYPE, LAYOUT_TYPE = 0x58A15856, 0x51FC779F, 0x5F36B659, 0x15302EF4
+START_TYPE = 0x671F21DA
+START_POSITION = re.compile(r"^(.*:mpArray/\d+/\d+:Pos)/([0-2])$")
+SHARED_ARCHIVE = "nativePC/rom/game_main.arc"
 CELL_NAME = re.compile(r"st\d{3}[a-z]?_(\d{1,3})m(\d{1,3})n")
 STAGE_GEOMETRY = re.compile(r"^scr\\st\d{3}\\(model|collision)\\", re.IGNORECASE)
 SCULPT_FORMAT = "ddda_sculpt_v1"
@@ -325,7 +351,37 @@ def _shift_layout(payload, delta):
     return result, {"placements": len(positions), "moved": len(edits), "largest_shift": largest}
 
 
-def sculpt_archive(assets, archive_id, delta, master=True):
+def _shift_start_points(payload, delta):
+    """Shift rStartPos entry/restart heights (the `Pos` of each record). Returns (bytes, stats).
+
+    Party offsets (`OfsPos`) are relative and stay. Records left at the
+    origin are unused slots and stay too.
+    """
+    from .game_parameters import parse, patch
+
+    _meta, fields = parse(payload)
+    points = {}
+    for field in fields:
+        match = START_POSITION.match(field.path)
+        if match and isinstance(field.value, float):
+            points.setdefault(match.group(1), {})[int(match.group(2))] = field.value
+    edits, largest, used = [], 0.0, 0
+    for prefix, position in sorted(points.items()):
+        if set(position) != {0, 1, 2} or not any(position.values()):
+            continue
+        used += 1
+        shift = float(delta(position[0], position[1], position[2]))
+        target = struct.unpack("<f", struct.pack("<f", position[1] + shift))[0]
+        if target != position[1]:
+            edits.append({"path": f"{prefix}/1", "expected": position[1], "value": target})
+            largest = max(largest, abs(target - position[1]))
+    result = payload
+    for start in range(0, len(edits), 100):
+        result, _changed = patch(result, edits[start : start + 100])
+    return result, {"points": used, "moved": len(edits), "largest_shift": largest}
+
+
+def sculpt_archive(assets, archive_id, delta, master=True, anchored=None, only=None):
     """Apply one world-space height change to an archive's geometry, waypoints and placements.
 
     delta(x, y, z) is in world coordinates. Stage models and collision files
@@ -336,6 +392,10 @@ def sculpt_archive(assets, archive_id, delta, master=True):
     and LOT placements are world coordinates. Entries the change does not
     reach stay byte-identical. Returns None when nothing in the archive
     moves, otherwise the repacked archive id with per-entry statistics.
+    `anchored`, when given, replaces delta for waypoints, placements and
+    start positions (the stage sculpt passes the change of the ground under
+    each point). `only(type_hash, name)`, when given, limits the edit to the
+    entries it accepts.
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import mesh_positions, parse_mod
@@ -347,9 +407,11 @@ def sculpt_archive(assets, archive_id, delta, master=True):
     replacements, changed, not_editable, unknown_space, untouched = [], [], [], 0, 0
     for row in arc_table(raw):
         kind = row["type_hash"]
-        if kind not in (MODEL_TYPE, COLLISION_TYPE, WAY_TYPE, LAYOUT_TYPE):
+        if kind not in (MODEL_TYPE, COLLISION_TYPE, WAY_TYPE, LAYOUT_TYPE, START_TYPE):
             continue
-        local = delta
+        if only is not None and not only(kind, row["name"]):
+            continue
+        local = delta if kind in (MODEL_TYPE, COLLISION_TYPE) or anchored is None else anchored
         if kind in (MODEL_TYPE, COLLISION_TYPE):
             if STAGE_GEOMETRY.match(row["name"]) is None:
                 continue
@@ -365,7 +427,13 @@ def sculpt_archive(assets, archive_id, delta, master=True):
                 unknown_space += 1
                 continue
         payload = unpack_entry(raw, row)
-        label = {MODEL_TYPE: "mod", COLLISION_TYPE: "sbc", WAY_TYPE: "way", LAYOUT_TYPE: "lot"}[kind]
+        label = {
+            MODEL_TYPE: "mod",
+            COLLISION_TYPE: "sbc",
+            WAY_TYPE: "way",
+            LAYOUT_TYPE: "lot",
+            START_TYPE: "stp",
+        }[kind]
         try:
             if kind == MODEL_TYPE:
                 new, stats = deform_heights(payload, local)
@@ -373,6 +441,8 @@ def sculpt_archive(assets, archive_id, delta, master=True):
                 new, stats = deform_collision(payload, local)
             elif kind == WAY_TYPE:
                 new, stats = shift_waypoints(payload, local)
+            elif kind == START_TYPE:
+                new, stats = _shift_start_points(payload, local)
             else:
                 new, stats = _shift_layout(payload, local)
         except ToolFailure as exc:
@@ -430,12 +500,26 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
 
     Open-world cell archives are considered when their cell lies within one
     cell of a brush; archives without a cell (interior masters, layouts)
-    are always considered. Nothing is deployed: the result lists private
-    repacked archives with the game paths they would replace.
+    are always considered. Model and collision vertices move by the brush
+    change at their own height; waypoint nodes, placements and start
+    positions move by the change of the collision surface nearest to them,
+    so they keep their height above the ground. The stage's entry points
+    live in the shared game_main.arc; a changed copy of it is produced only
+    when one of them is under a brush. Nothing is deployed: the result lists
+    private repacked archives with the game paths they would replace.
     """
-    from .stage_scene import stage_archive_rows
+    from .stage_scene import ground_heights, stage_archive_rows
 
     delta = brush_delta(brushes)
+    ground = {}
+
+    def anchored(x, y, z):
+        """Change of the ground under a waypoint or placement: the collision height nearest to it."""
+        if not delta.reaches(x, z):
+            return 0.0
+        heights = ground_heights(config, stage, x, z, ground)["heights"]
+        return delta(x, min(heights, key=lambda h: abs(h - y)) if heights else y, z)
+
     lo_x = min(float(b["x"]) - float(b["radius"]) for b in brushes) - CELL_SIZE
     hi_x = max(float(b["x"]) + float(b["radius"]) for b in brushes) + CELL_SIZE
     lo_z = min(float(b["z"]) - float(b["radius"]) for b in brushes) - CELL_SIZE
@@ -454,14 +538,31 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
         selected.append((path, row))
     if len(selected) > max_archives:
         raise ToolFailure("scene_limit", f"The brushes touch more than {max_archives} archives.")
-    archives, problems, totals = [], [], {"mod": 0, "sbc": 0, "way": 0, "lot": 0}
+    archives, problems, totals = [], [], {"mod": 0, "sbc": 0, "way": 0, "lot": 0, "stp": 0}
     unknown_space = 0
+    entry_points = f"scr\\st{stage:03d}\\etc\\st{stage:03d}"
+    if (config.game / SHARED_ARCHIVE).is_file():
+        selected.append((config.game / SHARED_ARCHIVE, {"layer": "shared"}))
     for path, row in selected:
         relative = path.relative_to(config.game).as_posix()
         opened = assets.open(relative)
-        result = sculpt_archive(
-            assets, opened["artifact_id"], delta, master=row["layer"] == "master" and not open_world
-        )
+        if row["layer"] == "shared":
+            result = sculpt_archive(
+                assets,
+                opened["artifact_id"],
+                delta,
+                master=False,
+                anchored=anchored,
+                only=lambda kind, name: kind == START_TYPE and name.lower() == entry_points,
+            )
+        else:
+            result = sculpt_archive(
+                assets,
+                opened["artifact_id"],
+                delta,
+                master=row["layer"] == "master" and not open_world,
+                anchored=anchored,
+            )
         if result is None:
             continue
         for entry in result["changed"]:
@@ -491,8 +592,9 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
 
 SCULPT_LIMITS = (
     "Only heights of existing vertices change. Normals are adjusted for the 28-byte terrain "
-    "vertex format only. Quest-specific layouts, effects, sounds, zones, water and far-distance "
-    "models are not moved, and neighbouring archives are edited only where a brush reaches them."
+    "vertex format only. Quest-specific layouts, enemy group areas, effects, sounds, zones, water "
+    "and far-distance models are not moved, and neighbouring archives are edited only where a "
+    "brush reaches them."
 )
 
 
@@ -513,10 +615,25 @@ def sculpt_report(assets, config, stage, brushes):
         archive["new_findings"] = [f for f in check["findings"] if not f.get("pre_existing")][:10]
         moved_vertices += sum(e["moved"] for e in archive["changed"] if e["format"] == "mod")
     warnings = []
+    stuck = [p for p in result["not_editable"] if p["format"] in ("mod", "sbc")]
+    result["consistent"] = not stuck
+    if stuck:
+        names = ", ".join(sorted({p["name"].rsplit("\\", 1)[-1] for p in stuck})[:6])
+        warnings.append(
+            f"Not usable as it is: {names} could not be edited and keep their old shape while other "
+            "files moved, so what you see and what you stand on would disagree. Reasons are under "
+            "not_editable. A level brush at full strength is refused wherever it would flatten a "
+            "vertical collision face; use the default strength or a smaller area."
+        )
     if moved_vertices < 8:
         warnings.append(
             "Fewer than 8 model vertices lie under the brushes. Sculpting moves existing "
             "vertices only, so large flat polygons cannot be shaped without adding geometry."
+        )
+    if any(a["layer"] == "shared" for a in result["archives"]):
+        warnings.append(
+            "An entry point of this stage is under a brush. Entry points live in game_main.arc, "
+            "which every stage shares, so a changed copy of that archive is part of this result."
         )
     if result["geometry_in_unknown_coordinates"]:
         warnings.append(

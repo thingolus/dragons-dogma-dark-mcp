@@ -207,7 +207,7 @@ def test_sculpt_stage_edits_cell_geometry_layouts_and_waypoints_in_world_space(d
     assets = Assets(development, Artifacts(development))
     result = sculpt_stage(assets, development, 100, BRUSHES)
     assert result["archives_considered"] == 4
-    assert result["changed_entries"] == {"mod": 1, "sbc": 1, "way": 1, "lot": 1}
+    assert result["changed_entries"] == {"mod": 1, "sbc": 1, "way": 1, "lot": 1, "stp": 0}
     assert result["geometry_in_unknown_coordinates"] == 1 and result["not_editable"] == []
     by_layer = {a["layer"]: a for a in result["archives"]}
     assert set(by_layer) == {"split", "lot", "split_way"}
@@ -274,7 +274,7 @@ def test_sculpt_terrain_tool_checks_each_archive_and_warns_about_sparse_ground(d
             result = await client.call_tool("sculpt_terrain", {"stage": 100, "brushes": BRUSHES})
             assert not result.is_error
             data = result.structured_content["data"]
-            assert data["changed_entries"] == {"mod": 1, "sbc": 1, "way": 1, "lot": 1}
+            assert data["changed_entries"] == {"mod": 1, "sbc": 1, "way": 1, "lot": 1, "stp": 0}
             assert [a["verdict"] for a in data["archives"]] == ["clean"] * 3
             assert all(a["new_findings"] == [] for a in data["archives"])
             assert len(data["warnings"]) == 2 and data["native_acceptance"] == "unverified"
@@ -324,3 +324,225 @@ def test_sculpt_record_round_trips_through_named_candidate(development, tmp_path
     for bad in ("hill_1", "T", "d2", "", "1st", "a b", "x" * 25, None, "../up"):
         with pytest.raises(ToolFailure):
             sculpt_record_path(folder, bad)
+
+
+def test_deform_heights_follows_the_vertex_base():
+    raw = bytearray(static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES))
+    mesh_off = struct.unpack_from("<I", raw, 0x30)[0]
+    # Address vertices 2 and 3 only, through a base of two vertices.
+    struct.pack_into("<I", raw, mesh_off + 32, 2)
+    struct.pack_into("<2H", raw, mesh_off + 40, 0, 1)
+    ibuf, end = struct.unpack_from("<2I", raw, 0x38)
+    raw[ibuf:end] = struct.pack(f"<{(end - ibuf) // 2}H", *([0, 1] * ((end - ibuf) // 4) + [0] * ((end - ibuf) // 2 % 2)))
+    raw = bytes(raw)
+    model = parse_mod(raw)
+    before = mesh_positions(raw, model, model["meshes"][0])
+    assert list(before.values()) == [tuple(QUAD[2]), tuple(QUAD[3])]
+    moved, stats = deform_heights(raw, lambda x, y, z: 7.0)
+    assert stats["vertices"] == stats["moved"] == 2
+    vbuf = struct.unpack_from("<I", raw, 0x34)[0]
+    assert moved[vbuf : vbuf + 2 * 28] == raw[vbuf : vbuf + 2 * 28]
+    after = parse_mod(moved)
+    assert [p[1] for p in mesh_positions(moved, after, after["meshes"][0]).values()] == [p[1] + 7.0 for p in before.values()]
+
+
+def test_level_brush_flattens_toward_a_height_and_applies_in_order():
+    default = brush_delta([{"x": 0.0, "z": 0.0, "radius": 10.0, "level": 50.0, "inner_radius": 4.0}])
+    assert default(0.0, 20.0, 0.0) == pytest.approx(29.4) and default(0.0, 50.0, 0.0) == 0.0
+    level = brush_delta([{"x": 0.0, "z": 0.0, "radius": 10.0, "level": 50.0, "inner_radius": 4.0, "strength": 1.0}])
+    assert level(0.0, 20.0, 0.0) == 30.0 and level(3.0, 80.0, 0.0) == -30.0
+    assert level(7.0, 20.0, 0.0) == pytest.approx(15.0) and level(10.0, 20.0, 0.0) == 0.0
+    assert level.reaches(9.9, 0.0) and not level.reaches(10.0, 0.0)
+    twice = brush_delta([{"x": 0.0, "z": 0.0, "radius": 10.0, "level": 50.0, "inner_radius": 9.0, "strength": 1.0}] * 2)
+    assert twice(0.0, 20.0, 0.0) == 30.0
+    mixed = brush_delta(
+        [
+            {"x": 0.0, "z": 0.0, "radius": 10.0, "level": 50.0, "inner_radius": 9.0, "strength": 1.0},
+            {"x": 0.0, "z": 0.0, "radius": 10.0, "height": 5.0, "inner_radius": 9.0},
+        ]
+    )
+    assert mixed(0.0, 20.0, 0.0) == 35.0
+    for bad in (
+        [{"x": 0.0, "z": 0.0, "radius": 5.0}],
+        [{"x": 0.0, "z": 0.0, "radius": 5.0, "height": 1.0, "level": 2.0}],
+        [{"x": 0.0, "z": 0.0, "radius": 5.0, "level": 1e9}],
+        [{"x": 0.0, "z": 0.0, "radius": 5.0, "level": 1.0, "strength": 1.5}],
+        [{"x": 0.0, "z": 0.0, "radius": 5.0, "height": 1.0, "strength": 0.5}],
+    ):
+        with pytest.raises(ToolFailure):
+            brush_delta(bad)
+
+
+def test_level_brush_flattens_a_model_and_keeps_normals_upright():
+    raw = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    flat = brush_delta([{"x": 5.0, "z": 5.0, "radius": 100.0, "level": 9.0, "inner_radius": 50.0, "strength": 1.0}])
+    moved, stats = deform_heights(raw, flat)
+    after = parse_mod(moved)
+    assert {p[1] for p in mesh_positions(moved, after, after["meshes"][0]).values()} == {9.0}
+    assert after["box_min"][1] == after["box_max"][1] == 9.0 and stats["moved"] >= 1
+    vbuf = struct.unpack_from("<I", moved, 0x34)[0]
+    for vertex in range(4):
+        nx, ny, nz = (moved[vbuf + 28 * vertex + 12 + k] for k in range(3))
+        assert abs(nx - 127) <= 1 and abs(nz - 127) <= 1 and ny > 200
+
+
+def test_placements_follow_the_ground_under_them_not_their_own_height(development):
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    # The window holds the collision surface (y 0-5) but not a placement hovering at y 100.
+    target = development.game / "nativePC/rom/stage/stage100/lot/m50/st100_51m52n_lot.arc"
+    from ddda_mcp.game_parameters import patch
+
+    layout = lot([light_record(0), target_record(1)])
+    layout, _ = patch(
+        layout,
+        [
+            {"path": "$/0/mPosition/0", "expected": 0.0, "value": 20001.0},
+            {"path": "$/0/mPosition/1", "expected": 0.0, "value": 100.0},
+            {"path": "$/0/mPosition/2", "expected": 0.0, "value": 10001.0},
+        ],
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(archive([("scr\\st100\\etc\\st100_51m52n_e145", LOT, layout)]))
+    brush = [{"x": 20001.0, "z": 10001.0, "radius": 50.0, "inner_radius": 40.0, "height": 7.0, "min_y": -1.0, "max_y": 6.0}]
+    result = sculpt_stage(assets, development, 100, brush)
+    changed = {a["target"].rsplit("/", 1)[-1]: a for a in result["archives"]}
+    _, raw = assets.read(changed["st100_51m52n_lot.arc"]["repacked_archive_id"], "asset_archive")
+    values = {f.path: f.value for f in encounter_fields(unpack_entry(raw, arc_table(raw)[0]))[1]}
+    assert values["$/0/mPosition/1"] == 107.0
+
+
+def test_full_strength_level_is_refused_on_a_vertical_collision_face_and_reported(development):
+    from ddda_mcp.terrain import sculpt_report
+
+    files = open_world(development)
+    wall = build_sbc(
+        [(0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (0.0, 0.0, 4.0), (4.0, 0.0, 4.0), (0.0, 3.0, 4.0), (4.0, 3.0, 4.0)],
+        [(0, 2, 1), (1, 2, 3), (2, 4, 3), (3, 4, 5)],
+    )
+    with pytest.raises(ToolFailure):
+        deform_collision(wall, brush_delta([{"x": 2.0, "z": 2.0, "radius": 90.0, "inner_radius": 50.0, "level": 1.0, "strength": 1.0}]))
+    softened, _ = deform_collision(wall, brush_delta([{"x": 2.0, "z": 2.0, "radius": 90.0, "inner_radius": 50.0, "level": 1.0}]))
+    heights = sorted({round(v[1], 3) for v in collision_vertices(softened, parse_sbc(softened))})
+    assert heights == [0.98, 1.04]
+
+    cell = development.game / "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc"
+    rows = arc_table(files["stage/stage100/split/m50/n50/st100_51m52n.arc"])
+    model = unpack_entry(files["stage/stage100/split/m50/n50/st100_51m52n.arc"], rows[0])
+    cell.write_bytes(
+        archive(
+            [
+                ("scr\\st100\\model\\m50\\st100_51m52n", MOD, model),
+                ("scr\\st100\\collision\\m50\\marge\\st100h_51m52n_mrg00", SBC, wall),
+            ]
+        )
+    )
+    assets = Assets(development, Artifacts(development))
+    brush = {"x": 20002.0, "z": 10002.0, "radius": 90.0, "inner_radius": 50.0, "level": 1.0, "strength": 1.0}
+    report = sculpt_report(assets, development, 100, [brush])
+    assert report["consistent"] is False and "Not usable" in report["warnings"][0]
+    assert report["not_editable"][0]["format"] == "sbc"
+    assert sculpt_report(assets, development, 100, [{**brush, "strength": 0.9}])["consistent"] is True
+
+
+class _Field:
+    def __init__(self, path, value):
+        self.path, self.value = path, value
+
+
+def _fake_start_file(monkeypatch, values):
+    """Stand in for the XFS reader: a start-position file is the repr of its {path: value} table."""
+    import ast
+
+    def parse(raw):
+        return {}, [_Field(path, value) for path, value in ast.literal_eval(raw.decode()).items()]
+
+    def patch(raw, edits):
+        table = ast.literal_eval(raw.decode())
+        for edit in edits:
+            assert table[edit["path"]] == edit["expected"]
+            table[edit["path"]] = edit["value"]
+        return repr(table).encode(), edits
+
+    monkeypatch.setattr("ddda_mcp.game_parameters.parse", parse)
+    monkeypatch.setattr("ddda_mcp.game_parameters.patch", patch)
+    return repr(values).encode()
+
+
+START = {
+    "$/0:mQuality": 2,
+    "$/1:InfoList/1:mpArray/0/0:Pos/0": 20001.0,
+    "$/1:InfoList/1:mpArray/0/0:Pos/1": 0.5,
+    "$/1:InfoList/1:mpArray/0/0:Pos/2": 10001.0,
+    "$/1:InfoList/1:mpArray/0/0:Pos/3": 0.0,
+    "$/1:InfoList/1:mpArray/0/1:Ang": 1.5,
+    "$/1:InfoList/1:mpArray/0/2:OfsPos/0/0": 20001.0,
+    "$/1:InfoList/1:mpArray/0/2:OfsPos/0/1": 0.0,
+    "$/1:InfoList/1:mpArray/0/2:OfsPos/0/2": 10001.0,
+    "$/1:InfoList/1:mpArray/1/0:Pos/0": 0.0,
+    "$/1:InfoList/1:mpArray/1/0:Pos/1": 0.0,
+    "$/1:InfoList/1:mpArray/1/0:Pos/2": 0.0,
+    "$/1:InfoList/1:mpArray/2/0:Pos/0": 90000.0,
+    "$/1:InfoList/1:mpArray/2/0:Pos/1": 4.0,
+    "$/1:InfoList/1:mpArray/2/0:Pos/2": 90000.0,
+}
+
+
+def test_start_points_shift_only_the_position_height_of_used_records(monkeypatch):
+    import ast
+
+    from ddda_mcp.terrain import _shift_start_points
+
+    raw = _fake_start_file(monkeypatch, START)
+    delta = brush_delta([{"x": 20001.0, "z": 10001.0, "radius": 50.0, "inner_radius": 40.0, "height": 7.0}])
+    moved, stats = _shift_start_points(raw, delta)
+    assert stats == {"points": 2, "moved": 1, "largest_shift": 7.0}
+    after = ast.literal_eval(moved.decode())
+    assert after["$/1:InfoList/1:mpArray/0/0:Pos/1"] == 7.5
+    assert {k: v for k, v in after.items() if k != "$/1:InfoList/1:mpArray/0/0:Pos/1"} == {
+        k: v for k, v in START.items() if k != "$/1:InfoList/1:mpArray/0/0:Pos/1"
+    }
+    assert _shift_start_points(raw, lambda x, y, z: 0.0)[0] == raw
+    # a change everywhere still leaves the unused record at the origin alone
+    everywhere, stats = _shift_start_points(raw, lambda x, y, z: 3.0)
+    assert stats["moved"] == 2 and ast.literal_eval(everywhere.decode())["$/1:InfoList/1:mpArray/1/0:Pos/1"] == 0.0
+
+
+def test_sculpt_stage_moves_start_points_and_touches_only_this_stage_in_the_shared_archive(development, monkeypatch):
+    from ddda_mcp.terrain import sculpt_report
+
+    files = open_world(development)
+    raw = _fake_start_file(monkeypatch, START)
+    stp = 0x671F21DA
+    master = development.game / "nativePC/rom/stage/stage100/stage100.arc"
+    model = unpack_entry(files["stage/stage100/stage100.arc"], arc_table(files["stage/stage100/stage100.arc"])[0])
+    master.write_bytes(
+        archive([("scr\\st100\\model\\st100_all00", MOD, model), ("scr\\st100\\etc\\st100_autosave", stp, raw)])
+    )
+    shared = development.game / "nativePC/rom/game_main.arc"
+    shared_raw = archive(
+        [
+            ("scr\\st100\\etc\\st100", stp, raw),
+            ("scr\\st200\\etc\\st200", stp, raw),
+            ("scr\\st100\\etc\\st100_00m00n_e06", LOT, lot([light_record(0)])),
+        ]
+    )
+    shared.write_bytes(shared_raw)
+    assets = Assets(development, Artifacts(development))
+    brush = {"x": 20001.0, "z": 10001.0, "radius": 50.0, "inner_radius": 40.0, "height": 7.0}
+    report = sculpt_report(assets, development, 100, [brush])
+    assert report["changed_entries"]["stp"] == 2 and report["consistent"] is True
+    by_layer = {a["layer"]: a for a in report["archives"]}
+    assert [e["name"] for e in by_layer["master"]["changed"]] == ["scr\\st100\\etc\\st100_autosave"]
+    assert [e["name"] for e in by_layer["shared"]["changed"]] == ["scr\\st100\\etc\\st100"]
+    assert by_layer["shared"]["target"] == "nativePC/rom/game_main.arc" and by_layer["shared"]["verdict"] == "clean"
+    assert any("game_main.arc" in warning for warning in report["warnings"])
+    _, built = assets.read(by_layer["shared"]["repacked_archive_id"], "asset_archive")
+    old_rows, new_rows = arc_table(shared_raw), arc_table(built)
+    assert unpack_entry(built, new_rows[0]) != raw
+    assert unpack_entry(built, new_rows[1]) == raw
+    assert unpack_entry(built, new_rows[2]) == unpack_entry(shared_raw, old_rows[2])
+    assert shared.read_bytes() == shared_raw
+    # away from every start point the shared archive is not part of the result
+    away = sculpt_report(assets, development, 100, [{"x": 20005.0, "z": 10005.0, "radius": 1.5, "height": 2.0}])
+    assert "shared" not in {a["layer"] for a in away["archives"]}
