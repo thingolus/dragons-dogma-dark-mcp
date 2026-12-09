@@ -1,4 +1,4 @@
-"""Local stage viewer with a placement move queue and terrain brushes (map editor M3/M9).
+"""Local stage viewer with a placement move queue, terrain brushes and new ground (map editor M3/M9).
 
 Serves a single-page top-down map of a stage's LOT placements with the st100
 grid, minimap underlay and geometry/collision/navmesh overlays. Binds
@@ -27,6 +27,12 @@ from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.game_parameters import GameParameters  # noqa: E402
+from ddda_mcp.new_place import (  # noqa: E402
+    candidate_record_path,
+    ground_options,
+    replace_stage_ground,
+    save_candidate_record,
+)
 from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
@@ -104,6 +110,27 @@ PAGE = """<!doctype html>
  <div>name <input id="bname" size="9" placeholder="optional"></div>
  <div><button id="sculpt">build sculpt candidate</button> <button id="bclear">clear</button></div>
  <div id="sresult" class="k"></div>
+ <h3>New ground</h3>
+ <div><button id="gload">load stage parts</button></div>
+ <div id="gparts" class="k"></div>
+ <div>model <select id="gmodel" style="width:auto"></select></div>
+ <div>material from mesh <select id="gtemplate" style="width:auto"></select></div>
+ <div class="k">remove meshes</div><div id="gremove"></div>
+ <div class="k">add to collision</div><div id="gcoll"></div>
+ <div>map clicks <select id="gmode" style="width:auto"><option value="off">do nothing here</option>
+  <option value="area">drag the ground area</option><option value="hill">add a hill</option></select></div>
+ <div>grid <select id="gside" style="width:auto"><option>17</option><option selected>33</option>
+  <option>65</option></select> base height <input id="gbase" size="6" value="0"></div>
+ <div>hill height <input id="ghh" size="6" value="200"> radius <input id="ghr" size="6" value="500"></div>
+ <div id="ghills"></div>
+ <div>texture repeats <input id="guv" size="6" placeholder="auto"></div>
+ <label><input type="checkbox" id="gcut" checked> cut the old floor inside the area</label>
+ <label><input type="checkbox" id="gtouch"> also floor triangles that only reach into it (large floors)</label>
+ <label><input type="checkbox" id="gnav"> regenerate navmesh, wall inset <input id="ginset" size="4" value="30"></label>
+ <label><input type="checkbox" id="greseat" checked> move placements onto the new ground</label>
+ <div>name <input id="gname" size="9" placeholder="optional"></div>
+ <div><button id="gbuild">build new ground candidate</button> <button id="gclear">clear</button></div>
+ <div id="gresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
 </div>
@@ -236,6 +263,7 @@ function draw(){
       if (view.scale > 0.02){ ctx.fillStyle = '#e8ecf2'; ctx.fillText(p.role + ' ' + p.record + ' y ' + Math.round(p.position[1]), sx + 9, sz + 4); }
     }
   }
+  drawGround();
   for (const b of brushes) drawBrush(b, false);
   if (brushMode() && cursor){
     const ghost = brushFromInputs(cursor[0], cursor[1]);
@@ -244,6 +272,82 @@ function draw(){
   if (hover){
     const [sx, sz] = worldToScreen(hover.position[0], hover.position[2]);
     ctx.fillStyle = '#e8ecf2'; ctx.fillText((hover.name || hover.group) + ' #' + hover.index, sx + 8, sz - 6);
+  }
+}
+
+const ground = {rect: null, hills: [], options: null, start: null};
+const groundMode = () => document.getElementById('gmode').value;
+const gnum = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+
+function groundHeights(){
+  const r = ground.rect, n = parseInt(document.getElementById('gside').value), base = gnum('gbase') ?? 0;
+  const rows = [];
+  for (let i = 0; i < n; i++){
+    const z = r.z0 + (r.z1 - r.z0) * i / (n - 1), row = [];
+    for (let j = 0; j < n; j++){
+      const x = r.x0 + (r.x1 - r.x0) * j / (n - 1);
+      let h = base;
+      for (const hill of ground.hills){
+        const d = Math.hypot(x - hill.x, z - hill.z);
+        if (d < hill.radius) h += hill.height * 0.5 * (1 + Math.cos(Math.PI * d / hill.radius));
+      }
+      row.push(Math.round(h * 100) / 100);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function drawGround(){
+  if (ground.rect){
+    const [ax, az] = worldToScreen(ground.rect.x0, ground.rect.z0);
+    const [bx, bz] = worldToScreen(ground.rect.x1, ground.rect.z1);
+    ctx.save(); ctx.setLineDash([8, 4]); ctx.strokeStyle = '#7ee787'; ctx.lineWidth = 2;
+    ctx.strokeRect(ax, az, bx - ax, bz - az); ctx.restore();
+    ctx.fillStyle = '#7ee787';
+    ctx.fillText('new ground ' + Math.round(ground.rect.x1 - ground.rect.x0) + ' x ' +
+      Math.round(ground.rect.z1 - ground.rect.z0), ax + 4, az - 4);
+  }
+  for (const hill of ground.hills){
+    const [sx, sz] = worldToScreen(hill.x, hill.z);
+    ctx.strokeStyle = ctx.fillStyle = hill.height >= 0 ? '#7ee787' : '#4fc3f7';
+    ctx.beginPath(); ctx.arc(sx, sz, hill.radius * view.scale, 0, 7); ctx.stroke();
+    ctx.fillText((hill.height > 0 ? '+' : '') + hill.height, sx + 4, sz - 4);
+  }
+}
+
+function showHills(){
+  const list = document.getElementById('ghills');
+  list.innerHTML = ground.hills.map((h, i) =>
+    `<div>hill ${i + 1}: x ${h.x}, z ${h.z}, ${h.height > 0 ? '+' : ''}${h.height}, r ${h.radius}` +
+    ` <button data-hill="${i}">remove</button></div>`).join('');
+  for (const button of list.querySelectorAll('button'))
+    button.onclick = () => { ground.hills.splice(parseInt(button.dataset.hill), 1); showHills(); draw(); };
+}
+
+function addHill(x, z){
+  const out = document.getElementById('gresult');
+  const hill = {x: Math.round(x), z: Math.round(z), height: gnum('ghh'), radius: gnum('ghr')};
+  if (!Number.isFinite(hill.height) || !Number.isFinite(hill.radius) || hill.radius <= 0){
+    out.textContent = 'hill height must be a number and its radius positive'; return;
+  }
+  if (ground.hills.length >= 64){ out.textContent = 'at most 64 hills'; return; }
+  ground.hills.push(hill); showHills(); draw();
+}
+
+function fillGroundModel(){
+  const model = (ground.options?.models || []).find(m => m.name === document.getElementById('gmodel').value);
+  const template = document.getElementById('gtemplate'), remove = document.getElementById('gremove');
+  template.innerHTML = ''; remove.innerHTML = '';
+  if (!model) return;
+  for (const m of model.meshes){
+    if (m.writable){
+      const option = document.createElement('option');
+      option.value = m.mesh; option.textContent = m.mesh + ': ' + m.material + ' (' + m.vertices + ' vertices)';
+      template.appendChild(option);
+    }
+    remove.innerHTML += `<label style="width:auto;display:block"><input type="checkbox" data-mesh="${m.mesh}"> ` +
+      `${m.mesh}: ${esc(m.material)} (${m.vertices})</label>`;
   }
 }
 
@@ -363,13 +467,25 @@ function showSelection(){
 
 canvas.addEventListener('mousedown', e => {
   moved = false;
+  if (groundMode() === 'area' && scene){
+    ground.start = screenToWorld(e.offsetX, e.offsetY);
+    return;
+  }
   if (document.getElementById('dragmode').checked && selected && nearest(e.offsetX, e.offsetY) === selected)
     moving = selected;
   else drag = [e.offsetX, e.offsetY];
 });
-window.addEventListener('mouseup', () => { drag = null; if (moving){ moving = null; showSelection(); } });
+window.addEventListener('mouseup', () => {
+  drag = null; ground.start = null;
+  if (moving){ moving = null; showSelection(); }
+});
 canvas.addEventListener('mousemove', e => {
-  if (moving){
+  if (ground.start){
+    const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), [sx, sz] = ground.start;
+    ground.rect = {x0: Math.round(Math.min(sx, wx)), x1: Math.round(Math.max(sx, wx)),
+                   z0: Math.round(Math.min(sz, wz)), z1: Math.round(Math.max(sz, wz))};
+    moved = true;
+  } else if (moving){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY);
     setPosition(moving, wx, moving.position[1], wz);
     moved = true;
@@ -386,6 +502,7 @@ canvas.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('click', e => {
   if (moved) return;
+  if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (brushMode() && scene){ addBrush(...screenToWorld(e.offsetX, e.offsetY)); return; }
   selected = nearest(e.offsetX, e.offsetY);
   showSelection();
@@ -438,6 +555,68 @@ document.getElementById('sculpt').onclick = async () => {
     body.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     (body.consistent ? '' : '<div style="color:#ff5d5d">not saved: the files disagree with each other</div>') +
     (body.record ? `<div>saved as candidate <b>${esc(body.record)}</b>: scripts/stage_profile.py check --candidate ${esc(body.record)}</div>` : '') +
+    '<div>private only — nothing deployed, not seen in the game</div>';
+};
+
+document.getElementById('gload').onclick = async () => {
+  const info = document.getElementById('gparts');
+  if (!scene){ info.textContent = 'pick a stage first'; return; }
+  info.textContent = 'reading the stage master archive…';
+  const r = await fetch('/api/ground/' + scene.stage);
+  const body = await r.json();
+  if (!r.ok){ info.textContent = 'unavailable: ' + (body.message || body.error); return; }
+  ground.options = body;
+  const models = document.getElementById('gmodel');
+  models.innerHTML = body.models.map(m => `<option>${esc(m.name)}</option>`).join('');
+  models.onchange = fillGroundModel; fillGroundModel();
+  document.getElementById('gcoll').innerHTML = body.collision.map(c =>
+    `<label style="width:auto;display:block"><input type="checkbox" data-coll="${esc(c.name)}"` +
+    `${c.name.includes('h_') ? ' checked' : ''}> ${esc(c.name)} (${c.triangles} triangles; ` +
+    c.groups.map(g => g.flags + ' ' + g.floor + ' floor').join(', ') + ')</label>').join('');
+  document.getElementById('gnav').disabled = !body.navigation_archive;
+  info.textContent = body.models.length + ' model(s), ' + body.collision.length + ' collision file(s)' +
+    (body.navigation_archive ? ', a navmesh' : ', no navmesh archive');
+};
+document.getElementById('gmode').onchange = () => draw();
+document.getElementById('gclear').onclick = () => {
+  ground.rect = null; ground.hills.length = 0; showHills();
+  document.getElementById('gresult').textContent = ''; draw();
+};
+document.getElementById('gbuild').onclick = async () => {
+  const out = document.getElementById('gresult');
+  if (!scene || !ground.options){ out.textContent = 'load the stage parts first'; return; }
+  if (!ground.rect || ground.rect.x1 - ground.rect.x0 < 10 || ground.rect.z1 - ground.rect.z0 < 10){
+    out.textContent = 'drag the ground area on the map first'; return;
+  }
+  const checked = attr => [...document.querySelectorAll(`[data-${attr}]`)].filter(e => e.checked)
+    .map(e => e.dataset[attr]);
+  const sizeX = ground.rect.x1 - ground.rect.x0, sizeZ = ground.rect.z1 - ground.rect.z0;
+  const uv = gnum('guv');
+  const body = {
+    stage: scene.stage, model: document.getElementById('gmodel').value,
+    template_mesh: parseInt(document.getElementById('gtemplate').value),
+    remove_meshes: checked('mesh').map(Number), collision: checked('coll'),
+    heights: groundHeights(), size_x: sizeX, size_z: sizeZ, origin: [ground.rect.x0, ground.rect.z0],
+    uv_repeat: uv ?? Math.max(sizeX, sizeZ) / 640, cut: document.getElementById('gcut').checked, cut_touching: document.getElementById('gtouch').checked,
+    navigation: document.getElementById('gnav').checked && !document.getElementById('gnav').disabled,
+    wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked,
+    name: document.getElementById('gname').value.trim() || null,
+  };
+  out.textContent = 'building… (can take a minute)';
+  const r = await fetch('/api/new_ground', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  const res = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  out.innerHTML = `<div>model meshes ${res.model.meshes.join(' → ')}, new mesh ${res.model.new_mesh}</div>` +
+    res.collision.map(c => `<div>${esc(c.entry)}: cut ${c.cut ? c.cut.removed_triangles : 0}, ` +
+      `added ${c.new_part.triangles} triangles</div>`).join('') +
+    (res.placements ? `<div>placements moved: ${res.placements.moved}</div>` : '') +
+    (res.navigation ? `<div>navmesh ${res.navigation.generated.nodes} nodes (was ${res.navigation.shipped.nodes})</div>` : '') +
+    res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}<br>` +
+      `candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
+    res.start_positions.map(s => `<div>${esc(s.role)} ${s.record}: ground ${s.ground.map(h => Math.round(h)).join(', ')}</div>`).join('') +
+    res.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
+    (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
 
@@ -516,6 +695,61 @@ def list_stages():
     return sorted(stages)
 
 
+def new_ground(body):
+    """Build new ground candidates from the page's area, hills and choices; optionally record them by name."""
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    stage, name = body.get("stage"), body.get("name")
+    if not isinstance(stage, int) or isinstance(stage, bool) or not 0 <= stage <= 999:
+        raise ToolFailure("invalid_parameters", "Expected a stage number.")
+    numbers = [body.get(k) for k in ("size_x", "size_z", "uv_repeat", "wall_inset")] + list(body.get("origin") or [None])
+    if len(body.get("origin") or []) != 2 or not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) for v in numbers
+    ):
+        raise ToolFailure("invalid_parameters", "Expected numeric size_x, size_z, origin [x, z], uv_repeat, wall_inset.")
+    if not (0 < body["size_x"] <= 1e6 and 0 < body["size_z"] <= 1e6 and 0 < body["uv_repeat"] <= 1000 and 0 <= body["wall_inset"] <= 1000):
+        raise ToolFailure("invalid_parameters", "Size, texture repeats or wall inset are out of bounds.")
+    x0, z0 = body["origin"]
+    spec = {
+        "model": body.get("model"),
+        "heights": body.get("heights"),
+        "size_x": body["size_x"],
+        "size_z": body["size_z"],
+        "origin": [x0, z0],
+        "uv_repeat": body["uv_repeat"],
+        "template_mesh": body.get("template_mesh"),
+        "remove_meshes": body.get("remove_meshes") or [],
+        "collision": body.get("collision") or [],
+        "cut_regions": [{"x_min": x0, "x_max": x0 + body["size_x"], "z_min": z0, "z_max": z0 + body["size_z"]}]
+        if body.get("cut")
+        else [],
+        "cut_touching": bool(body.get("cut_touching")),
+        "navigation": bool(body.get("navigation")),
+        "wall_inset": body["wall_inset"],
+        "reseat_placements": bool(body.get("reseat")),
+    }
+    if not isinstance(spec["model"], str) or not isinstance(spec["template_mesh"], int):
+        raise ToolFailure("invalid_parameters", "Choose a model and a material mesh.")
+    if not isinstance(spec["collision"], list) or not all(isinstance(c, str) for c in spec["collision"]):
+        raise ToolFailure("invalid_parameters", "Collision entries are names.")
+    with LOCK:
+        CONFIG.require_development()
+        if name is not None:
+            candidate_record_path(RECORDS, name)
+        assets = Assets(CONFIG, Artifacts(CONFIG))
+        result = replace_stage_ground(assets, CONFIG, stage, spec)
+        result["record"] = None
+        if name:
+            edit = (
+                f"New ground over x {x0:.0f}..{x0 + body['size_x']:.0f}, z {z0:.0f}..{z0 + body['size_z']:.0f} "
+                f"in stage {stage} (viewer), meshes removed {spec['remove_meshes']}."
+            )
+            save_candidate_record(RECORDS, name, result, edit)
+            result["record"] = name
+    print(f"new ground built: {[a['repacked_archive_id'] for a in result['archives']]}")
+    return result
+
+
 def sculpt(body):
     """Build private sculpt archives from the page's brushes; optionally record them under a name."""
     stage, brushes, name = body.get("stage"), body.get("brushes"), body.get("name")
@@ -573,6 +807,11 @@ class Handler(BaseHTTPRequestHandler):
                     if key not in TILES:
                         TILES[key] = json.dumps(stage_geometry(CONFIG, stage)).encode()
                 return self.send(200, TILES[key])
+            match = re.fullmatch(r"/api/ground/(\d{1,3})", self.path)
+            if match:
+                with LOCK:
+                    result = ground_options(CONFIG, int(match.group(1)))
+                return self.send(200, json.dumps(result).encode())
             match = re.fullmatch(r"/api/navigation/(\d{1,3})", self.path)
             if match:
                 stage = int(match.group(1))
@@ -611,7 +850,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if self.path not in ("/api/candidate", "/api/sculpt") or not secrets.compare_digest(
+        if self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -622,6 +861,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if self.path == "/api/sculpt":
                 return self.send(200, json.dumps(sculpt(body)).encode())
+            if self.path == "/api/new_ground":
+                return self.send(200, json.dumps(new_ground(body)).encode())
             moves = body.get("moves")
             if not isinstance(moves, list):
                 return self.send(400, b'{"error":"invalid_parameters","message":"Expected a moves list."}')

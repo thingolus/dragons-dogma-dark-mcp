@@ -47,16 +47,38 @@ def _base_of(assets, config, target, bases):
     return assets.open(target), (config.game / target).read_bytes()
 
 
+def _in_region(point, region):
+    """A region is a vertical cylinder {x, z, radius} or a box {x_min, x_max, z_min, z_max}; min_y / max_y optional."""
+    if "radius" in region:
+        flat = math.hypot(point[0] - region["x"], point[2] - region["z"]) < region["radius"]
+    else:
+        flat = region["x_min"] <= point[0] <= region["x_max"] and region["z_min"] <= point[2] <= region["z_max"]
+    return (
+        flat
+        and (region.get("min_y") is None or point[1] >= region["min_y"])
+        and (region.get("max_y") is None or point[1] <= region["max_y"])
+    )
+
+
+def _check_regions(regions):
+    if not isinstance(regions, list) or len(regions) > 16:
+        invalid("Give at most 16 cut regions.")
+    for region in regions:
+        if not isinstance(region, dict):
+            invalid("A cut region is an object.")
+        keys = {"radius", "x", "z"} if "radius" in region else {"x_min", "x_max", "z_min", "z_max"}
+        values = [region.get(k) for k in keys] + [region.get(k) for k in ("min_y", "max_y") if region.get(k) is not None]
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+            invalid("A cut region is {x, z, radius} or {x_min, x_max, z_min, z_max} with finite numbers.")
+        if ("radius" in region and region["radius"] <= 0) or (
+            "radius" not in region and (region["x_min"] >= region["x_max"] or region["z_min"] >= region["z_max"])
+        ):
+            invalid("A cut region needs a positive radius or a box with min below max.")
+
+
 def _cutter(regions, touching, flags):
     def inside(point):
-        for region in regions:
-            if (
-                math.hypot(point[0] - region["x"], point[2] - region["z"]) < region["radius"]
-                and (region.get("min_y") is None or point[1] >= region["min_y"])
-                and (region.get("max_y") is None or point[1] <= region["max_y"])
-            ):
-                return True
-        return False
+        return any(_in_region(point, region) for region in regions)
 
     def drop(_part, word, positions):
         if word not in flags:
@@ -74,7 +96,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     size_x, size_z, origin [x, z], uv_repeat, template_mesh, remove_meshes
     (indices in the model as it is now; may include template_mesh, since the
     new mesh has taken its material and format by then), collision (entry names or last
-    parts), cut_regions ([{x, z, radius, min_y?, max_y?}]), cut_touching,
+    parts), cut_regions ([{x, z, radius} or {x_min, x_max, z_min, z_max}, each
+    with optional min_y / max_y]), cut_touching,
     floor_flag, navigation (bool; built from the first collision entry),
     wall_inset, reseat_placements (bool).
     """
@@ -88,6 +111,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     from .terrain import _shift_layout, surface_query, terrain_model
 
     floor_flag = spec.get("floor_flag", 1)
+    _check_regions(spec.get("cut_regions") or [])
     collision_names = [_tail(n) for n in spec.get("collision", [])]
     if not 1 <= len(collision_names) <= 4 or len(set(collision_names)) != len(collision_names):
         invalid("Name 1-4 distinct collision entries of the master archive.")
@@ -304,3 +328,105 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         "limitations": LIMITS,
         "native_acceptance": "unverified",
     }
+
+
+def ground_options(config, stage):
+    """What replace_stage_ground can work with in a stage: models, their meshes, collision entries."""
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE
+    from .sbc import collision_summary
+    from .stage_scene import stage_archive_rows, stage_start_points
+
+    models, collisions = [], []
+    navigation = False
+    for path, row in stage_archive_rows(config, stage):
+        if row["layer"] != "master":
+            continue
+        relative = path.relative_to(config.game).as_posix()
+        raw = path.read_bytes()
+        for entry in arc_table(raw):
+            if entry["type_hash"] == MOD_TYPE:
+                try:
+                    summary = model_summary(unpack_entry(raw, entry))
+                except ToolFailure:
+                    continue
+                models.append(
+                    {
+                        "archive": relative,
+                        "name": _tail(entry["name"]),
+                        "meshes": [
+                            {
+                                "mesh": m["mesh"],
+                                "vertices": m["vertices"],
+                                "format": m["format"],
+                                "writable": WRITABLE.get(int(m["format"], 16)) == m["stride"],
+                                "material": m["material"],
+                            }
+                            for m in summary["meshes"]
+                        ],
+                        "box_min": summary["box_min"],
+                        "box_max": summary["box_max"],
+                    }
+                )
+            elif entry["type_hash"] == SBC_TYPE:
+                try:
+                    summary = collision_summary(unpack_entry(raw, entry))
+                except ToolFailure:
+                    continue
+                collisions.append(
+                    {
+                        "archive": relative,
+                        "name": _tail(entry["name"]),
+                        "triangles": sum(g["triangles"] for g in summary["groups"]),
+                        "groups": summary["groups"],
+                    }
+                )
+        nav_path = path.with_name(path.stem + "_nav.arc")
+        if nav_path.is_file():
+            navigation = sum(1 for r in arc_table(nav_path.read_bytes()) if r["type_hash"] == NAV_TYPE) == 1
+    return {
+        "stage": stage,
+        "models": models,
+        "collision": collisions,
+        "navigation_archive": navigation,
+        "start_positions": [
+            {"role": p["role"], "record": p["record"], "position": p["position"]}
+            for p in stage_start_points(config, stage)
+            if p["used"]
+        ],
+    }
+
+
+CANDIDATE_FORMAT = "ddda_candidate_v1"
+
+
+def candidate_record_path(folder, name):
+    """Path for a new candidate_<name>.json; refuses bad, built-in and already used names."""
+    from .terrain import RECORD_NAME, RESERVED_RECORDS
+
+    if not isinstance(name, str) or RECORD_NAME.fullmatch(name) is None or name.upper() in RESERVED_RECORDS:
+        invalid("Candidate names are 1-24 letters, digits or underscores and not a built-in candidate key.")
+    target = folder / f"candidate_{name}.json"
+    if target.exists() or (folder / f"sculpt_{name}.json").exists():
+        invalid(f"A candidate named {name} already exists.")
+    return target
+
+
+def save_candidate_record(folder, name, report, edit):
+    """Store a result as candidate_<name>.json so the trial scripts can take --candidate <name>."""
+    import json
+
+    target = candidate_record_path(folder, name)
+    if any(a.get("verdict") != "clean" or a.get("new_findings") for a in report["archives"]):
+        invalid("Only results whose archives all validate clean are saved as candidates.")
+    folder.mkdir(parents=True, exist_ok=True)
+    record = {
+        "format": CANDIDATE_FORMAT,
+        "stage": report["stage"],
+        "edit": edit,
+        "archives": [{"target": a["target"], "asset": a["repacked_archive_id"]} for a in report["archives"]],
+        "native_acceptance": "unverified",
+    }
+    target.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return target

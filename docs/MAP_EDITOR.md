@@ -54,6 +54,22 @@ Start positions are drawn as diamonds (white entry, blue autosave, pink
 restart) and place areas as dashed circles labelled with the place name
 they point at; both can be switched off.
 
+**New ground** builds `replace_stage_ground` candidates from the page.
+Press **load stage parts** to list the stage's models, their meshes and
+the collision files. Pick the model, the mesh whose material the new
+ground takes, the meshes to remove and the collision files to add it to.
+Set **map clicks** to *drag the ground area* and drag a rectangle on the
+map, then to *add a hill* and click to place hills (height and radius from
+the fields; negative heights dig). The grid size and base height set the
+heightfield. **cut the old floor inside the area** removes floor
+triangles that lie inside the rectangle; large floors such as the Rift's,
+whose few triangles reach far beyond any area, need **also floor
+triangles that only reach into it**, which can leave old floor missing
+just outside the rectangle. **build new ground candidate** reports the
+meshes, cut and added triangles, moved placements, the navmesh, each
+archive's check and the ground under the start positions; with a name it
+is saved for `scripts/stage_profile.py check --candidate <name>`.
+
 To reshape ground, tick **brush mode**, choose raise / lower (negative digs)
 or level to a height, set a radius and click the map: each click places a
 brush, drawn as a circle, and the panel shows the collision heights under

@@ -251,3 +251,50 @@ def test_replace_stage_ground_tool(stage):
             assert outside.is_error
 
     asyncio.run(run())
+
+
+def test_box_regions_cut_like_cylinders(stage):
+    config, assets, _master = stage
+    box = replace_stage_ground(
+        assets, config, 900, spec(cut_regions=[{"x_min": 1.5, "x_max": 4.5, "z_min": 1.5, "z_max": 4.5}])
+    )
+    assert box["collision"][0]["cut"]["removed_triangles"] > 0
+    for bad in (
+        [{"x_min": 4.0, "x_max": 1.0, "z_min": 0.0, "z_max": 1.0}],
+        [{"x_min": 0.0, "x_max": 1.0, "z_min": 0.0}],
+        [{"x": 0.0, "z": 0.0, "radius": -1.0}],
+        [{"x": 0.0, "z": float("nan"), "radius": 1.0}],
+        "everywhere",
+    ):
+        with pytest.raises(ToolFailure):
+            replace_stage_ground(assets, config, 900, spec(cut_regions=bad))
+
+
+def test_ground_options_list_models_meshes_and_collision(stage):
+    from ddda_mcp.new_place import ground_options
+
+    config, _assets, _master = stage
+    options = ground_options(config, 900)
+    (model,) = options["models"]
+    assert model["name"] == "st900_md00" and model["archive"] == MASTER
+    assert [m["mesh"] for m in model["meshes"]] == [0, 1, 2] and all(m["writable"] for m in model["meshes"])
+    assert [c["name"] for c in options["collision"]] == ["st900h_mrg00", "st900e_mrg00"]
+    assert options["collision"][0]["groups"][0]["flags"] == "0x1"
+    assert options["navigation_archive"] is True
+
+
+def test_results_are_saved_as_named_candidates(stage, tmp_path):
+    from ddda_mcp.new_place import save_candidate_record
+    from ddda_mcp.stage_check import named_candidate
+
+    config, assets, _master = stage
+    report = replace_stage_ground(assets, config, 900, spec())
+    path = save_candidate_record(tmp_path, "arena1", report, "test edit")
+    assert path.name == "candidate_arena1.json"
+    assert named_candidate(tmp_path, "arena1") == [(MASTER, report["archives"][0]["repacked_archive_id"])]
+    for name in ("arena1", "R1", "1bad", "x" * 30):
+        with pytest.raises(ToolFailure):
+            save_candidate_record(tmp_path, name, report, "again")
+    dirty = {**report, "archives": [{**report["archives"][0], "verdict": "findings"}]}
+    with pytest.raises(ToolFailure):
+        save_candidate_record(tmp_path, "arena2", dirty, "dirty")
