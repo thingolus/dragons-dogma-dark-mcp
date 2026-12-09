@@ -128,6 +128,17 @@ def test_build_sbc_reparses_and_covers_every_face_once():
     assert {f["group"] for f in faces} == {0, 1}
 
 
+def test_reference_surface_reports_the_dominant_group():
+    from ddda_mcp.sbc import reference_surface
+
+    vertices, triangles = grid(6)
+    groups = [1 if i < 50 else 0 for i in range(72)]
+    raw = build_sbc(vertices, triangles, group_flags=[7, 0x2050], group_id=49, kind=3, triangle_groups=groups)
+    surface = reference_surface(raw)
+    assert (surface["group_flags"], surface["group_id"], surface["kind"], surface["group_index"]) == (0x2050, 49, 3, 1)
+    assert surface["share_of_triangles"] == 50 / 72
+
+
 def test_build_sbc_edge_bytes_mark_boundary_and_concave():
     vertices, triangles = grid(4)
     raw = build_sbc(vertices, triangles)

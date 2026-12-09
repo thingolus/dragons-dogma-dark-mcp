@@ -129,6 +129,37 @@ def test_edit_refuses_stale_or_invalid_operations():
         edit_waypoints(raw, [])
 
 
+def test_drape_reseats_nodes_on_a_surface_and_recosts_links():
+    from ddda_mcp.terrain import heightfield_geometry, surface_query
+    from ddda_mcp.way import drape_waypoints
+
+    raw = graph()
+    # a slope over local x 0..50 (world x 0..50 with origin 0): y = 100 + 2 * x; nodes 0 and 1 lie over it
+    positions, triangles, _ = heightfield_geometry([[100.0, 200.0], [100.0, 200.0]], 50.0, 100.0)
+    draped, stats = drape_waypoints(raw, surface_query(positions, triangles))
+    nodes = parse_way(draped)["nodes"]
+    assert stats == {"nodes": 4, "moved": 2, "no_surface": 2, "held_by_max_shift": 0, "largest_shift": 165.0, "median_shift": 165.0}
+    limited, stats = drape_waypoints(raw, surface_query(positions, triangles), max_shift=120.0)
+    assert (stats["moved"], stats["held_by_max_shift"]) == (1, 1)
+    assert parse_way(limited)["nodes"][1]["position"] == parse_way(raw)["nodes"][1]["position"]
+    assert nodes[0]["position"] == (10.0, 120.0, 20.0) and nodes[1]["position"] == (35.0, 170.0, 40.0)
+    assert nodes[2]["position"] == parse_way(raw)["nodes"][2]["position"]
+    assert nodes[0]["edges"][0]["cost"] == edge_cost(nodes[0]["position"], nodes[1]["position"])
+    assert nodes[2]["edges"][0]["cost"] == edge_cost(nodes[2]["position"], nodes[1]["position"])
+    assert nodes[0]["refs"] == [(7, 5)]
+    # the same surface placed at world x 1000 covers no node
+    untouched, stats = drape_waypoints(raw, surface_query(positions, triangles), origin=(1000.0, 0.0))
+    assert untouched == raw and stats["moved"] == 0 and stats["no_surface"] == 4
+    # two layers: nearest keeps the lower one near y = 5, highest takes the top
+    low, tri_low, _ = heightfield_geometry([[6.0, 6.0], [6.0, 6.0]], 100.0, 100.0)
+    high, tri_high, _ = heightfield_geometry([[900.0, 900.0], [900.0, 900.0]], 100.0, 100.0)
+    both = surface_query(low + high, tri_low + [tuple(i + 4 for i in t) for t in tri_high])
+    assert parse_way(drape_waypoints(raw, both)[0])["nodes"][3]["position"][1] == 6.0
+    assert parse_way(drape_waypoints(raw, both, pick="highest")[0])["nodes"][3]["position"][1] == 900.0
+    with pytest.raises(ToolFailure):
+        drape_waypoints(raw, both, pick="lowest")
+
+
 def test_inconsistent_resources_refused():
     raw = build_way(NODES)
     with pytest.raises(ToolFailure):

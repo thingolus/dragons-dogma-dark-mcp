@@ -101,9 +101,22 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
    expected_sha256, base_height, height_range)` turns a PGM (or a JSON
    `{"heights": [[...]]}` grid of absolute heights) into a single-mesh
    model. Use the cell's own model as donor so the material stays valid.
-3. `generate_collision(model)` makes it walkable; repack model and the
-   cell's `st100h_<m>m<n>n_mrg00` collision entry together, then
-   `validate_stage_archive`.
+3. `generate_collision(model, reference_collision_entry_id=<the cell's
+   st100h_<m>m<n>n_mrg00 entry>)` makes it walkable and copies the surface
+   flags most of the original uses; repack model and collision together,
+   then `validate_stage_archive`.
+4. `drape_waypoints(waypoint_entry, new_collision_entry)` re-seats AI
+   waypoints on the new surface. Waypoint tiles are on a different grid
+   from terrain cells, so one cell is overlapped by up to four tiles
+   (`split_way/.../st100_<m>m<n>n_way.arc`); drape each. Set `max_shift`
+   (for example 500) so nodes standing on bridges or buildings the
+   heightfield lacks stay where they are.
+
+A full dry run of these steps on cell 49m47n (65 by 65 resample plus a
+400-unit mound, cell edges unchanged) produced a cell archive and three
+waypoint archives that all validate clean; they are recorded in
+`private/native-trial/open_world_terrain_candidate.json` and have not been
+tried in the game.
 
 Measured on cell 49m47n: export at 65 by 65, regenerate, and compare on a
 129 by 129 grid — median height difference 0, 99% of points within 44 units

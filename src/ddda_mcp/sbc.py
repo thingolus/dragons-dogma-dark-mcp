@@ -479,6 +479,35 @@ def collision_from_model(mod_raw, lod=None, group_flags=1, group_id=0, kind=0):
     return raw, stats
 
 
+def reference_surface(raw):
+    """The surface settings most triangles of an existing collision file use.
+
+    Returns the flag word of the group that covers the most triangles, the
+    most common part group id and the file kind, for generating a
+    replacement that behaves like the original's dominant surface. What the
+    flag bits mean is unknown; they are copied, not interpreted.
+    """
+    from collections import Counter
+
+    model = parse_sbc(raw)
+    usage = Counter()
+    for face in collision_faces(raw, model):
+        usage[face["group"]] += len(face["triangles"])
+    if not usage or max(usage) >= model["group_count"]:
+        invalid("Collision file has no usable surface group.")
+    group = usage.most_common(1)[0][0]
+    parts = Counter()
+    for part in model["parts"]:
+        parts[part["group"]] += part["triangle_count"]
+    return {
+        "group_flags": struct.unpack_from("<I", raw, model["groups_off"] + 32 * group)[0],
+        "group_id": parts.most_common(1)[0][0],
+        "kind": model["kind"],
+        "group_index": group,
+        "share_of_triangles": usage[group] / sum(usage.values()),
+    }
+
+
 def model_triangles(mod_raw, lod=None, meshes=None):
     """Welded vertices and triangles of a MOD v212 model's reviewed meshes.
 

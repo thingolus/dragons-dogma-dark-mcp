@@ -278,6 +278,14 @@ byte: 98,381 nodes and 550,876 edges.
   the three examples looked at by growing to cover nodes beyond the tile
   edge. The writer therefore keeps a file's stored bounds.
 
+- Coordinates are world coordinates, and nodes stand on the terrain `h`
+  collision: for three tiles (742 nodes) compared with the collision of the
+  terrain cell under each node (cell-local + 10000 * (n - 50, m - 50)),
+  node height minus surface height has median 0.0 and 62-75% of nodes are
+  within 5 units; outliers reach a few hundred units. A waypoint tile
+  overlaps up to four terrain cells because the two grids differ.
+  `drape_waypoints` uses this to re-seat nodes after a terrain edit.
+
 Writer: `build_way` rebuilds **309 of 309** shipped files byte for byte from
 their parsed form. `edit_waypoints` (MCP tool of the same name) moves or adds
 nodes, sets flags and adds or removes symmetric links inside one tile; ids

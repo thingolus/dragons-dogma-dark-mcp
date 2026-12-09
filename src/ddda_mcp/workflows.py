@@ -223,6 +223,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "generate_terrain_model",
             "export_terrain_heightmap",
             "edit_waypoints",
+            "drape_waypoints",
             "inspect_collision",
             "generate_collision",
             "append_collision_part",

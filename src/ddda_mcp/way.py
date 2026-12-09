@@ -260,6 +260,65 @@ def edit_waypoints(raw, operations):
     return build_way(nodes, model["bounds"], levels)
 
 
+def drape_waypoints(raw, heights_at, origin=(0.0, 0.0), pick="nearest", max_shift=None):
+    """Re-seat nodes on a surface: each node over it takes a surface height at its x/z.
+
+    heights_at(x, z) returns the surface heights over a point in the
+    surface's own coordinates; origin is that surface's world x/z offset
+    (an open-world cell's corner). With several layers over a node, pick
+    "nearest" keeps the one closest to the node's current height and
+    "highest" takes the top one. Nodes with no surface under them are left
+    alone, and so are nodes that would move by more than max_shift (they
+    usually stand on something the surface does not contain, such as a
+    bridge). Ids, links and references are unchanged; costs of links
+    touching a moved node are recomputed.
+    """
+    if pick not in ("nearest", "highest"):
+        invalid("pick must be nearest or highest.")
+    if max_shift is not None and not (math.isfinite(max_shift) and max_shift >= 0):
+        invalid("max_shift must be a non-negative number.")
+    model = parse_way(raw)
+    nodes = [
+        {"position": n["position"], "flags": n["flags"], "edges": [dict(e) for e in n["edges"]], "refs": list(n["refs"])}
+        for n in model["nodes"]
+    ]
+    moved, shifts, uncovered, held = set(), [], 0, 0
+    for index, node in enumerate(nodes):
+        x, y, z = node["position"]
+        found = heights_at(x - origin[0], z - origin[1])
+        if not found:
+            uncovered += 1
+            continue
+        target = max(found) if pick == "highest" else min(found, key=lambda h: abs(h - y))
+        target = struct.unpack("<f", struct.pack("<f", target))[0]
+        if not 0.0 <= target <= 300000.0:
+            invalid("A draped waypoint would leave the tile's height bounds.")
+        if max_shift is not None and abs(target - y) > max_shift:
+            held += 1
+            continue
+        if target != y:
+            node["position"] = (x, target, z)
+            moved.add(index)
+            shifts.append(abs(target - y))
+    for index in moved:
+        for edge in nodes[index]["edges"]:
+            cost = edge_cost(nodes[index]["position"], nodes[edge["target"]]["position"])
+            edge["cost"] = cost
+            for back in nodes[edge["target"]]["edges"]:
+                if back["target"] == index:
+                    back["cost"] = cost
+    shifts.sort()
+    stats = {
+        "nodes": len(nodes),
+        "moved": len(moved),
+        "no_surface": uncovered,
+        "held_by_max_shift": held,
+        "largest_shift": shifts[-1] if shifts else 0.0,
+        "median_shift": shifts[len(shifts) // 2] if shifts else 0.0,
+    }
+    return build_way(nodes, model["bounds"], model["levels"]), stats
+
+
 def waypoint_nodes(raw, offset=0, limit=50):
     model = parse_way(raw)
     return {

@@ -372,23 +372,36 @@ def register_tools(mcp, app):
         group_flags: Annotated[int, Field(ge=0, le=4294967295)] = 1,
         group_id: Annotated[int, Field(ge=0, le=4294967295)] = 0,
         kind: Annotated[int, Field(ge=0, le=3)] = 0,
+        reference_collision_entry_id: str | None = None,
     ) -> Result:
-        """Generate a private single-part SBC collision resource from a MOD v212 model's reviewed meshes (welded, with a 4-way BVH). Synthetic until a native trial."""
+        """Generate a private single-part SBC collision resource from a MOD v212 model's reviewed meshes (welded, with a 4-way BVH). With a reference collision entry (normally the one being replaced), its dominant surface group's flag word, part group id and kind are copied instead of the numeric arguments. Synthetic until a native trial."""
 
         def run():
-            from .sbc import collision_from_model, collision_summary
+            from .sbc import collision_from_model, collision_summary, reference_surface
 
             app.config.require_development()
             _, raw = app.assets.read(model_entry_id, "asset_blob")
-            generated, stats = collision_from_model(
-                raw, lod=lod, group_flags=group_flags, group_id=group_id, kind=kind
-            )
-            stored = app.assets.blob(
-                generated, {"format": "ddda_generated_collision_v1", "source_entry": model_entry_id}
-            )
+            surface = {"group_flags": group_flags, "group_id": group_id, "kind": kind}
+            metadata = {"format": "ddda_generated_collision_v1", "source_entry": model_entry_id}
+            copied = None
+            if reference_collision_entry_id:
+                data, reference = app.assets.read(reference_collision_entry_id, "asset_blob")
+                copied = reference_surface(reference)
+                surface = {key: copied[key] for key in surface}
+                metadata.update(
+                    {
+                        "base_id": reference_collision_entry_id,
+                        "base_sha256": data["sha256"],
+                        "entry": data.get("entry"),
+                        "game_path": data.get("game_path"),
+                    }
+                )
+            generated, stats = collision_from_model(raw, lod=lod, **surface)
+            stored = app.assets.blob(generated, metadata)
             return {
                 **stored,
                 "stats": stats,
+                "surface": copied or surface,
                 "summary": collision_summary(generated),
                 "native_acceptance": "unverified",
                 "limitations": "Single part, one group, single-triangle faces; edge bytes follow a "
@@ -541,6 +554,74 @@ def register_tools(mcp, app):
             }
 
         return await app.invoke("edit_waypoints", run)
+
+    @mcp.tool(annotations=Write)
+    async def drape_waypoints(
+        waypoint_entry_id: str,
+        collision_entry_id: str,
+        origin_x: Annotated[float | None, Field(ge=-10000000, le=10000000)] = None,
+        origin_z: Annotated[float | None, Field(ge=-10000000, le=10000000)] = None,
+        pick: Literal["nearest", "highest"] = "nearest",
+        max_shift: Annotated[float | None, Field(ge=0, le=300000)] = None,
+    ) -> Result:
+        """Re-seat the nodes of a WAY v38 tile on an SBC collision surface after a terrain edit: every node over the surface takes its height, link costs are recomputed, ids/links/references stay. Nodes that would move more than max_shift are left alone (they usually stand on something the surface lacks). The collision's world origin comes from an open-world cell name (st100h_<m>m<n>n) unless origin_x/origin_z are given. Synthetic until a native trial."""
+
+        def run():
+            import re
+
+            from .common import ToolFailure
+            from .sbc import collision_triangles, collision_vertices, parse_sbc
+            from .stage_scene import GRID_BASE, GRID_SCALE
+            from .terrain import surface_query
+            from .way import drape_waypoints as drape
+
+            app.config.require_development()
+            data, raw = app.assets.read(waypoint_entry_id, "asset_blob")
+            collision_data, collision = app.assets.read(collision_entry_id, "asset_blob")
+            if (origin_x is None) != (origin_z is None):
+                raise ToolFailure("invalid_parameters", "Give both origin_x and origin_z or neither.")
+            if origin_x is None:
+                name = str((collision_data.get("entry") or {}).get("name", ""))
+                match = re.search(r"st\d{3}[a-z]?_(\d{1,3})m(\d{1,3})n", name)
+                if match is None:
+                    raise ToolFailure(
+                        "invalid_parameters", "The collision entry names no cell; give origin_x and origin_z."
+                    )
+                origin = (
+                    GRID_SCALE * (int(match.group(2)) - GRID_BASE),
+                    GRID_SCALE * (int(match.group(1)) - GRID_BASE),
+                )
+            else:
+                origin = (origin_x, origin_z)
+            model = parse_sbc(collision)
+            query = surface_query(
+                collision_vertices(collision, model),
+                [t["indices"] for t in collision_triangles(collision, model)],
+            )
+            changed, stats = drape(raw, query, origin, pick, max_shift)
+            stored = app.assets.blob(
+                changed,
+                {
+                    "format": "ddda_way_drape_v1",
+                    "base_id": waypoint_entry_id,
+                    "base_sha256": data["sha256"],
+                    "collision_entry": collision_entry_id,
+                    "origin": list(origin),
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            return {
+                **stored,
+                **stats,
+                "origin": list(origin),
+                "native_acceptance": "unverified",
+                "limitations": "Only heights change. A waypoint tile overlaps several terrain cells, so "
+                "drape it once per edited cell. Nodes are not added, removed or re-linked, so steep new "
+                "slopes keep their old links.",
+            }
+
+        return await app.invoke("drape_waypoints", run)
 
     @mcp.tool(annotations=Write)
     async def export_model(

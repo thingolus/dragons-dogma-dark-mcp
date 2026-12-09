@@ -198,3 +198,44 @@ def heightmap_pgm(heights):
     values = [round((v - low) / span * 65535) if span else 0 for row in heights for v in row]
     header = f"P5\n{len(heights[0])} {len(heights)}\n65535\n".encode()
     return header + struct.pack(f">{len(values)}H", *values), low, span
+
+
+def surface_query(vertices, triangles, buckets=32):
+    """Return a function (x, z) -> list of surface heights over that point."""
+    if not triangles:
+        invalid("There is no geometry to query.")
+    xs = [v[0] for v in vertices]
+    zs = [v[2] for v in vertices]
+    x0, z0 = min(xs), min(zs)
+    span_x, span_z = (max(xs) - x0) or 1.0, (max(zs) - z0) or 1.0
+    grid = {}
+
+    def slot(x, z):
+        return (
+            max(0, min(buckets - 1, int((x - x0) / span_x * buckets))),
+            max(0, min(buckets - 1, int((z - z0) / span_z * buckets))),
+        )
+
+    for triangle in triangles:
+        pa, pb, pc = (vertices[i] for i in triangle)
+        lo = slot(min(pa[0], pb[0], pc[0]), min(pa[2], pb[2], pc[2]))
+        hi = slot(max(pa[0], pb[0], pc[0]), max(pa[2], pb[2], pc[2]))
+        for i in range(lo[0], hi[0] + 1):
+            for j in range(lo[1], hi[1] + 1):
+                grid.setdefault((i, j), []).append((pa, pb, pc))
+
+    def heights(x, z):
+        if not (x0 - 1e-3 <= x <= x0 + span_x + 1e-3 and z0 - 1e-3 <= z <= z0 + span_z + 1e-3):
+            return []
+        out = []
+        for pa, pb, pc in grid.get(slot(x, z), ()):
+            det = (pb[2] - pc[2]) * (pa[0] - pc[0]) + (pc[0] - pb[0]) * (pa[2] - pc[2])
+            if abs(det) < 1e-9:
+                continue
+            wa = ((pb[2] - pc[2]) * (x - pc[0]) + (pc[0] - pb[0]) * (z - pc[2])) / det
+            wb = ((pc[2] - pa[2]) * (x - pc[0]) + (pa[0] - pc[0]) * (z - pc[2])) / det
+            if min(wa, wb, 1.0 - wa - wb) >= -1e-4:
+                out.append(wa * pa[1] + wb * pb[1] + (1.0 - wa - wb) * pc[1])
+        return out
+
+    return heights
