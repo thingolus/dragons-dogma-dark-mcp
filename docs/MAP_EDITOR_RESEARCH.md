@@ -91,6 +91,26 @@ checks on shipped files; parser `src/ddda_mcp/mod_mesh.py`):
   LOT placements (verified visually in the stage viewer for st700);
   st100 split-cell terrain is cell-local with the lot-grid calibration.
 
+## Stage registration (M5b) — status
+
+The executable keeps archive paths in a data table of `{path, id}` records
+(13,061 entries covering every game archive, stage archives included) that is
+reached through a global rather than by direct code references. Stage-internal
+resource names are additionally built from format strings such as
+`scr\st%03d\etc\st%03d%s`. Work on registering a new stage ID stopped at this
+point on 9 December 2026 and needs the owner's direction before it continues;
+no hook or patch was written. M5a (replacing the payloads of an already
+registered stage) does not depend on it.
+
+## M5a candidate prepared (file side only)
+
+`stage220.arc`, layout `scr\st220\etc\st220_00m00n_p07`: the placeable nearest
+the stage origin (`om7570`, record 4) cloned three times with identities
+9000-9002 at +150/+300/+450 units on x, through `edit_stage_layout` +
+`edit_game_parameters` + `repack_asset_archive`. Nothing was deployed. The
+native trial (apply through a journaled profile, load the stage, observe,
+roll back) is still to run.
+
 ## Open probes queued
 
 - Unidentified frequent entry type `0x73850d05` in st100 cell archives
