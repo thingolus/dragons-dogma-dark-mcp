@@ -289,7 +289,14 @@ the natively recorded player height at that checkpoint is 550.11.
 - **C2 — custom mesh + appended collision part**: D and E together. This
   is the conservative form of C and should be tried before B and C.
 
-Suggested trial order: A, D, E, C2, B, C.
+- **D2 — existing mesh moved in place**: mesh 42 of `st220_md35` (713
+  vertices, about 1,040 units from the spawn, LOD 1 only) raised 120 units
+  by `offset_mesh`. No structure changes at all, only vertex positions and
+  bounds — the fallback that separates "any geometry edit works" from "a
+  new mesh works" if D does not render. It may be out of sight from the
+  spawn.
+
+Suggested trial order: A, D2, D, E, C2, B, C.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline

@@ -158,6 +158,27 @@ def test_gltf_embedded_and_glb_import():
     assert positions[1] == (1005.0, 0.0, 0.0)
 
 
+def test_offset_mesh_moves_only_the_selected_mesh():
+    from ddda_mcp.mod_write import append_static_mesh, offset_mesh
+
+    donor = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    records = [encode_vertex((x + 100.0, y, z), (0.0, 1.0, 0.0)) for x, y, z in QUAD]
+    two = append_static_mesh(donor, records, TRIANGLES)
+    moved = offset_mesh(two, 1, (0.0, 50.0, 0.0))
+    model = parse_mod(moved)
+    first, second = model["meshes"]
+    assert [mesh_positions(moved, model, first)[i] for i in range(4)] == QUAD
+    assert mesh_positions(moved, model, second)[0] == (100.0, 50.0, 0.0)
+    assert tuple(model["box_max"])[1] == 52.0
+    assert len(moved) == len(two)
+    changed = sum(a != b for a, b in zip(two, moved, strict=True))
+    assert 0 < changed < 200
+    with pytest.raises(ToolFailure):
+        offset_mesh(two, 7, (0.0, 1.0, 0.0))
+    with pytest.raises(ToolFailure):
+        offset_mesh(two, 0, (0.0, float("nan"), 0.0))
+
+
 def test_append_mesh_from_gltf_adds_double_sided_mesh():
     from ddda_mcp.mod_write import append_mesh_from_gltf
 

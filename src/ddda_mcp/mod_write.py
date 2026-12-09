@@ -164,6 +164,62 @@ def build_static_mod(donor_raw, vertex_records, triangles):
     return raw
 
 
+def offset_mesh(raw, mesh_index, offset):
+    """Translate one float-position mesh in place; nothing else in the file moves.
+
+    Only the mesh's own vertex positions, its envelope bounds and the model
+    bounds (grown to include the moved mesh) change. Refused when another
+    mesh shares the same vertices, so no other geometry moves by accident.
+    """
+    from .mod_mesh import F32_POSITION_FORMATS
+
+    model = parse_mod(raw)
+    if len(offset) != 3 or not all(math.isfinite(c) for c in offset):
+        invalid("Offset needs three finite components.")
+    target = next((m for m in model["meshes"] if m["mesh"] == mesh_index), None)
+    if target is None or target["format"] not in F32_POSITION_FORMATS:
+        invalid("Select a mesh in a float-position vertex format.")
+    start = target["vertex_offset"] + target["min_vertex"] * target["stride"]
+    end = target["vertex_offset"] + (target["max_vertex"] + 1) * target["stride"]
+    for other in model["meshes"]:
+        if other["mesh"] == mesh_index:
+            continue
+        a = other["vertex_offset"] + other["min_vertex"] * other["stride"]
+        b = other["vertex_offset"] + (other["max_vertex"] + 1) * other["stride"]
+        if a < end and start < b:
+            invalid("Another mesh shares these vertices; moving them would move it too.")
+    mesh_off = struct.unpack_from("<I", raw, 0x30)[0]
+    if model["vbuf_off"] != mesh_off + 192 * model["mesh_count"]:
+        invalid("Model does not use the reviewed static layout.")
+    result = bytearray(raw)
+    base = model["vbuf_off"] + target["vertex_offset"]
+    moved = []
+    for index in range(target["min_vertex"], target["max_vertex"] + 1):
+        at = base + index * target["stride"]
+        position = struct.unpack_from("<3f", raw, at)
+        new = tuple(position[k] + offset[k] for k in range(3))
+        struct.pack_into("<3f", result, at, *new)
+        moved.append(new)
+    lo = [min(p[k] for p in moved) for k in range(3)]
+    hi = [max(p[k] for p in moved) for k in range(3)]
+    envelope = mesh_off + 48 * model["mesh_count"] + 144 * mesh_index
+    for at in (envelope + 16, envelope + 32, envelope + 48, envelope + 112):
+        values = struct.unpack_from("<3f", raw, at)
+        struct.pack_into("<3f", result, at, *(values[k] + offset[k] for k in range(3)))
+    box_min = [min(model["box_min"][k], lo[k]) for k in range(3)]
+    box_max = [max(model["box_max"][k], hi[k]) for k in range(3)]
+    center = [(box_min[k] + box_max[k]) / 2 for k in range(3)]
+    struct.pack_into("<4f", result, 0x40, *center, math.dist(center, box_max))
+    struct.pack_into("<3f", result, 0x50, *box_min)
+    struct.pack_into("<3f", result, 0x60, *box_max)
+    result = bytes(result)
+    verified = parse_mod(result)
+    for before, after in zip(model["meshes"], verified["meshes"], strict=True):
+        if mesh_strip(raw, model, before) != mesh_strip(result, verified, after):
+            invalid("Index data changed while moving a mesh.")
+    return result
+
+
 def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None):
     """Add one mesh to a multi-mesh model, leaving every existing mesh's bytes unchanged.
 
