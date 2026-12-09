@@ -110,6 +110,39 @@ def register_tools(mcp, app):
 
         return await app.invoke("inspect_collision", run)
 
+    @mcp.tool(annotations=Write)
+    async def generate_collision(
+        model_entry_id: str,
+        lod: Annotated[int | None, Field(ge=0, le=255)] = None,
+        group_flags: Annotated[int, Field(ge=0, le=4294967295)] = 1,
+        group_id: Annotated[int, Field(ge=0, le=4294967295)] = 0,
+        kind: Annotated[int, Field(ge=0, le=3)] = 0,
+    ) -> Result:
+        """Generate a private single-part SBC collision resource from a MOD v212 model's reviewed meshes (welded, with a 4-way BVH). Synthetic until a native trial."""
+
+        def run():
+            from .sbc import collision_from_model, collision_summary
+
+            app.config.require_development()
+            _, raw = app.assets.read(model_entry_id, "asset_blob")
+            generated, stats = collision_from_model(
+                raw, lod=lod, group_flags=group_flags, group_id=group_id, kind=kind
+            )
+            stored = app.assets.blob(
+                generated, {"format": "ddda_generated_collision_v1", "source_entry": model_entry_id}
+            )
+            return {
+                **stored,
+                "stats": stats,
+                "summary": collision_summary(generated),
+                "native_acceptance": "unverified",
+                "limitations": "Single part, one group, single-triangle faces; edge bytes follow a "
+                "measured rule (about 97% agreement with shipped files). Surface group flags and "
+                "engine acceptance are unverified.",
+            }
+
+        return await app.invoke("generate_collision", run)
+
     @mcp.tool(annotations=Read)
     async def inspect_navigation(entry_id: str) -> Result:
         """Summarize a NAV v33 interior navmesh: vertices, polygon nodes, neighbor links and the undecoded tail size."""

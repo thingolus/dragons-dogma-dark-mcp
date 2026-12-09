@@ -26,7 +26,7 @@ async def main():
         checks = {}
         async with Client(parameters, read_timeout_seconds=30) as client:
             tools = await client.list_tools()
-            assert len(tools.tools) == 118
+            assert len(tools.tools) == 119
             assert all(tool.output_schema for tool in tools.tools)
             for name, arguments in [
                 ("project_status", {}),

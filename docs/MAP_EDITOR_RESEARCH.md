@@ -117,10 +117,33 @@ part bounds, confirming part-relative vertex indices.
 - st100 cell collision is cell-local like the terrain; interiors are in
   world coordinates.
 
-Not yet interpreted: attribute bytes, group records, face records, node
-type codes, and the difference between the face and triangle counts.
-Writing collision (the walkable-geometry gate) additionally needs a 4-way
-BVH builder and a native trial; nothing here is native evidence.
+Further decoded for the writer (validated game-wide unless noted):
+
+- **BVH nodes**: the node type byte (repeated four times) is two slot
+  masks — low nibble = slots referencing child nodes, high nibble = slots
+  referencing leaves. Masks never overlap, child nodes always follow their
+  parent, and unmasked slots hold stale values. In per-part trees a leaf is
+  a part-relative *face* index; every part's leaves cover its faces exactly
+  once (25,647 of 25,647 parts). The last chunk is a tree over parts. Leaf
+  boxes equal the face bounds, widened by one unit on a zero-extent axis.
+- **Faces** (10 bytes): one triangle `(tri, ffff, ffff, ffff, group)` or a
+  two-triangle quad `(triA, triB, 2, shared-edge word, group)`; the last
+  word indexes the 32-byte group records, whose first u32 is a flag word
+  (observed 1, 2, 0x2050, 0x2080, 0x12090 …; meaning unknown).
+- **Edge bytes** (three per triangle, fourth always 0), correlated with
+  welded adjacency on 15,637 triangles: 0 for every boundary and
+  non-manifold edge, 1 only on coplanar quad diagonals, 4 only on concave
+  neighbors, 2 on convex/flat neighbors. Thresholds are not known exactly.
+
+Writer: `build_sbc` (single part, single-triangle faces, zeroed residue
+words) and `collision_from_model` (welds a MOD's reviewed meshes). Checks:
+74 shipped single-part files rebuilt from their own triangles reproduce
+vertices, triangles and normals, with 96.8% edge-byte agreement and header
+differences only in residue words, node bytes and group counts; and the
+collision generated from the `st100_47m35n` terrain model alone has the
+same triangle set, vertex count and byte size as the shipped file.
+**None of this is native evidence**: whether the engine accepts generated
+collision, and what the group flag words do, needs the walk-on-it trial.
 
 ## NAV interior navmesh (M7 read path, partly decoded)
 
