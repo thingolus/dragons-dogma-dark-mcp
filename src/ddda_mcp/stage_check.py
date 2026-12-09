@@ -392,16 +392,17 @@ def preflight(config, assets, pairs):
 
 
 def named_candidate(folder, key):
-    """Resolve a prepared trial candidate (A, D2, C2, ... or T) to [(target, archive id)].
+    """Resolve a prepared trial candidate (A, D2, C2, T, S or a saved sculpt name) to [(target, archive id)].
 
-    Reads the private notes the preparation scripts wrote: candidates.json
-    for the single-archive stage candidates, whose entries are named
-    "<key>_<description>", and open_world_terrain_candidate.json for T.
+    Reads the private notes the preparation scripts wrote: sculpt_<key>.json
+    for sculpt results, candidates.json for the single-archive stage
+    candidates, whose entries are named "<key>_<description>", and
+    open_world_terrain_candidate.json for T.
     """
     import json
     import re
 
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,7}", key):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", key):
         raise ToolFailure("invalid_parameters", "Candidate keys are short names such as A, D2 or T.")
     try:
         sculpt = folder / f"sculpt_{key}.json"

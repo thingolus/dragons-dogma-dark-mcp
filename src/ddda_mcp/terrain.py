@@ -487,3 +487,81 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
         "geometry_in_unknown_coordinates": unknown_space,
         "native_acceptance": "unverified",
     }
+
+
+SCULPT_LIMITS = (
+    "Only heights of existing vertices change. Normals are adjusted for the 28-byte terrain "
+    "vertex format only. Quest-specific layouts, effects, sounds, zones, water and far-distance "
+    "models are not moved, and neighbouring archives are edited only where a brush reaches them."
+)
+
+
+def sculpt_report(assets, config, stage, brushes):
+    """sculpt_stage plus an offline check of every produced archive against the game's copy."""
+    from .stage_check import validate
+    from .stages import classify
+
+    result = sculpt_stage(assets, config, stage, brushes)
+    moved_vertices = 0
+    for archive in result["archives"]:
+        base = (config.game / archive["target"]).read_bytes()
+        _, raw = assets.read(archive["repacked_archive_id"], "asset_archive")
+        row = classify(archive["target"].split("nativePC/", 1)[-1])
+        cell_local = bool(row and row["cell_m"] is not None and row["layer"] == "split")
+        check = validate(raw, base, cell_local=cell_local)
+        archive["verdict"] = check["verdict"]
+        archive["new_findings"] = [f for f in check["findings"] if not f.get("pre_existing")][:10]
+        moved_vertices += sum(e["moved"] for e in archive["changed"] if e["format"] == "mod")
+    warnings = []
+    if moved_vertices < 8:
+        warnings.append(
+            "Fewer than 8 model vertices lie under the brushes. Sculpting moves existing "
+            "vertices only, so large flat polygons cannot be shaped without adding geometry."
+        )
+    if result["geometry_in_unknown_coordinates"]:
+        warnings.append(
+            "Some models or collision files in the affected archives use coordinates that are "
+            "not established (water planes, backdrops) and were left as they are."
+        )
+    return {
+        **result,
+        "warnings": warnings,
+        "next_step": "Check with scripts/stage_profile.py check, giving every archive as a "
+        "--target <target> --asset <repacked_archive_id> pair; apply them together.",
+        "limitations": SCULPT_LIMITS,
+    }
+
+
+RECORD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
+RESERVED_RECORDS = {"A", "B", "C", "C2", "D", "D2", "E", "T"}
+
+
+def sculpt_record_path(folder, name):
+    """Path for a new named sculpt record; refuses bad, built-in and already used names."""
+    if not isinstance(name, str) or RECORD_NAME.fullmatch(name) is None or name.upper() in RESERVED_RECORDS:
+        invalid("Candidate names are 1-24 letters, digits or underscores and not a built-in candidate key.")
+    target = folder / f"sculpt_{name}.json"
+    if target.exists():
+        invalid(f"A sculpt candidate named {name} already exists.")
+    return target
+
+
+def save_sculpt_record(folder, name, report, brushes):
+    """Store a sculpt result as sculpt_<name>.json so the trial scripts can take --candidate <name>."""
+    import json
+
+    target = sculpt_record_path(folder, name)
+    folder.mkdir(parents=True, exist_ok=True)
+    record = {
+        "format": SCULPT_FORMAT,
+        "stage": report["stage"],
+        "brushes": brushes,
+        "archives": [
+            {"target": a["target"], "asset": a["repacked_archive_id"], "verdict": a.get("verdict")}
+            for a in report["archives"]
+        ],
+        "changed_entries": report["changed_entries"],
+        "native_acceptance": "unverified",
+    }
+    target.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    return target

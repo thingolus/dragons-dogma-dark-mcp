@@ -1,10 +1,11 @@
-"""Local stage viewer with a placement move queue (map editor M3/M9).
+"""Local stage viewer with a placement move queue and terrain brushes (map editor M3/M9).
 
 Serves a single-page top-down map of a stage's LOT placements with the st100
 grid, minimap underlay and geometry/collision/navmesh overlays. Binds
-127.0.0.1 only and reads the game read-only. Queued moves can be built into
-private repacked archives through the project's validated editors; the
-viewer never writes to the game directory and never deploys.
+127.0.0.1 only and reads the game read-only. Queued moves and terrain
+brushes can be built into private repacked archives through the project's
+validated editors; the viewer never writes to the game directory and never
+deploys.
 
 Run: .venv/Scripts/python.exe scripts/stage_viewer.py [--port 8787]
 """
@@ -29,6 +30,7 @@ from ddda_mcp.game_parameters import GameParameters  # noqa: E402
 from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
+    ground_heights,
     minimap_tile,
     scene_summary,
     stage_collision,
@@ -36,12 +38,15 @@ from ddda_mcp.stage_scene import (  # noqa: E402
     stage_navigation,
 )
 from ddda_mcp.stages import classify  # noqa: E402
+from ddda_mcp.terrain import save_sculpt_record, sculpt_record_path, sculpt_report  # noqa: E402
 from ddda_mcp.textures import png  # noqa: E402
 
 CONFIG = Config.load(ROOT)
 LOCK = threading.Lock()
 SCENES: dict[int, dict] = {}
 TILES: dict[tuple, bytes] = {}
+GROUND: dict = {}
+RECORDS = ROOT / "private" / "native-trial"
 TOKEN = secrets.token_hex(16)
 
 PAGE = """<!doctype html>
@@ -84,6 +89,16 @@ PAGE = """<!doctype html>
  <h3>Queued moves <span id="qcount">0</span></h3>
  <div><button id="build">build private candidate</button> <button id="clear">clear</button></div>
  <div id="result" class="k"></div>
+ <h3>Terrain brushes <span id="bcount">0</span></h3>
+ <label><input type="checkbox" id="brushmode"> brush mode: click the map to add a brush</label>
+ <div>radius <input id="br" size="7" value="1500"> height <input id="bh" size="7" value="200"></div>
+ <div>flat top radius <input id="bi" size="7" value="0"></div>
+ <div>only between y <input id="bmin" size="6" placeholder="any"> and <input id="bmax" size="6" placeholder="any"></div>
+ <div id="ground" class="k"></div>
+ <div id="brushes"></div>
+ <div>name <input id="bname" size="9" placeholder="optional"></div>
+ <div><button id="sculpt">build sculpt candidate</button> <button id="bclear">clear</button></div>
+ <div id="sresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
 </div>
@@ -188,10 +203,78 @@ function draw(){
       ctx.beginPath(); ctx.arc(sx, sz, 7, 0, 7); ctx.stroke();
     }
   }
+  for (const b of brushes) drawBrush(b, false);
+  if (brushMode() && cursor){
+    const ghost = brushFromInputs(cursor[0], cursor[1]);
+    if (ghost) drawBrush(ghost, true);
+  }
   if (hover){
     const [sx, sz] = worldToScreen(hover.position[0], hover.position[2]);
     ctx.fillStyle = '#e8ecf2'; ctx.fillText((hover.name || hover.group) + ' #' + hover.index, sx + 8, sz - 6);
   }
+}
+
+const brushes = [];
+let cursor = null;
+const brushMode = () => document.getElementById('brushmode').checked;
+
+function brushFromInputs(x, z){
+  const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : Number(v); };
+  const b = {x: Math.round(x), z: Math.round(z), radius: num('br'), height: num('bh'), inner_radius: num('bi') || 0};
+  const lo = num('bmin'), hi = num('bmax');
+  if (lo !== null) b.min_y = lo;
+  if (hi !== null) b.max_y = hi;
+  const ok = Number.isFinite(b.radius) && b.radius > 0 && Number.isFinite(b.height) && b.height !== 0 &&
+    Number.isFinite(b.inner_radius) && b.inner_radius >= 0 && b.inner_radius < b.radius &&
+    (lo === null || Number.isFinite(lo)) && (hi === null || Number.isFinite(hi)) &&
+    (lo === null || hi === null || lo <= hi);
+  return ok ? b : null;
+}
+
+function drawBrush(b, ghost){
+  const [sx, sz] = worldToScreen(b.x, b.z);
+  ctx.save();
+  ctx.globalAlpha = ghost ? 0.5 : 1;
+  ctx.strokeStyle = ctx.fillStyle = b.height > 0 ? '#ff9f1c' : '#4fc3f7';
+  ctx.lineWidth = ghost ? 1 : 2;
+  ctx.beginPath(); ctx.arc(sx, sz, b.radius * view.scale, 0, 7); ctx.stroke();
+  if (b.inner_radius > 0){
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(sx, sz, b.inner_radius * view.scale, 0, 7); ctx.stroke();
+  }
+  if (!ghost){
+    ctx.beginPath(); ctx.arc(sx, sz, 2, 0, 7); ctx.fill();
+    ctx.fillText((b.height > 0 ? '+' : '') + b.height, sx + 5, sz - 5);
+  }
+  ctx.restore();
+}
+
+function showBrushes(){
+  document.getElementById('bcount').textContent = brushes.length;
+  const list = document.getElementById('brushes');
+  list.innerHTML = brushes.map((b, i) =>
+    `<div>${i + 1}. x ${b.x}, z ${b.z}, r ${b.radius}, ${b.height > 0 ? '+' : ''}${b.height}` +
+    (b.inner_radius ? `, flat ${b.inner_radius}` : '') +
+    (b.min_y !== undefined || b.max_y !== undefined ? `, y ${b.min_y ?? 'any'} to ${b.max_y ?? 'any'}` : '') +
+    ` <button data-brush="${i}">remove</button></div>`).join('');
+  for (const button of list.querySelectorAll('button'))
+    button.onclick = () => { brushes.splice(parseInt(button.dataset.brush), 1); showBrushes(); draw(); };
+}
+
+async function addBrush(x, z){
+  const out = document.getElementById('ground');
+  const b = brushFromInputs(x, z);
+  if (!b){ out.textContent = 'radius must be positive, height not zero, flat top smaller than radius'; return; }
+  if (brushes.length >= 32){ out.textContent = 'at most 32 brushes'; return; }
+  brushes.push(b); showBrushes(); draw();
+  out.textContent = 'reading ground height…';
+  try {
+    const r = await fetch(`/api/height/${scene.stage}?x=${b.x}&z=${b.z}`);
+    const body = await r.json();
+    out.textContent = !r.ok ? 'ground height unavailable'
+      : body.heights.length ? 'collision heights there: ' + body.heights.join(', ')
+      : 'no collision surface under that point';
+  } catch (err) { out.textContent = 'ground height unavailable'; }
 }
 
 function nearest(px, py){
@@ -260,10 +343,12 @@ canvas.addEventListener('mousemove', e => {
   } else {
     hover = nearest(e.offsetX, e.offsetY);
   }
+  cursor = screenToWorld(e.offsetX, e.offsetY);
   draw();
 });
 canvas.addEventListener('click', e => {
   if (moved) return;
+  if (brushMode() && scene){ addBrush(...screenToWorld(e.offsetX, e.offsetY)); return; }
   selected = nearest(e.offsetX, e.offsetY);
   showSelection();
   draw();
@@ -293,9 +378,33 @@ document.getElementById('build').onclick = async () => {
     : 'refused: ' + esc(body.message || body.error);
 };
 
+document.getElementById('brushmode').onchange = () => draw();
+document.getElementById('bclear').onclick = () => {
+  brushes.length = 0; showBrushes();
+  document.getElementById('sresult').textContent = ''; document.getElementById('ground').textContent = ''; draw();
+};
+document.getElementById('sculpt').onclick = async () => {
+  const out = document.getElementById('sresult');
+  if (!scene || !brushes.length){ out.textContent = 'no brushes placed'; return; }
+  out.textContent = 'sculpting… (can take a minute)';
+  const name = document.getElementById('bname').value.trim();
+  const r = await fetch('/api/sculpt', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'},
+    body: JSON.stringify({stage: scene.stage, brushes, name: name || null})});
+  const body = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (body.message || body.error); return; }
+  const totals = Object.entries(body.changed_entries).filter(e => e[1]).map(e => e[1] + ' ' + e[0]).join(', ');
+  out.innerHTML = `<div>changed ${esc(totals)} in ${body.archives.length} archive(s)</div>` +
+    body.archives.map(a => `<div>${esc(a.target.split('/').pop())} — check ${esc(a.verdict)}<br>` +
+      `candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
+    body.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
+    (body.record ? `<div>saved as candidate <b>${esc(body.record)}</b>: scripts/stage_profile.py check --candidate ${esc(body.record)}</div>` : '') +
+    '<div>private only — nothing deployed, not seen in the game</div>';
+};
+
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
-  scene = null; images.clear(); selected = null; queue.clear();
+  scene = null; images.clear(); selected = null; queue.clear(); brushes.length = 0; showBrushes();
   document.getElementById('qcount').textContent = 0; showSelection(); draw();
   const r = await fetch('/api/scene/' + stage);
   scene = await r.json();
@@ -366,6 +475,29 @@ def list_stages():
     return sorted(stages)
 
 
+def sculpt(body):
+    """Build private sculpt archives from the page's brushes; optionally record them under a name."""
+    stage, brushes, name = body.get("stage"), body.get("brushes"), body.get("name")
+    if not isinstance(stage, int) or not 0 <= stage <= 999 or not isinstance(brushes, list):
+        raise ToolFailure("invalid_parameters", "Expected a stage number and a brushes list.")
+    if not 1 <= len(brushes) <= 32 or not all(isinstance(b, dict) for b in brushes):
+        raise ToolFailure("invalid_parameters", "Give 1-32 brushes.")
+    allowed = {"x", "z", "radius", "height", "inner_radius", "min_y", "max_y"}
+    brushes = [{k: v for k, v in b.items() if k in allowed and v is not None} for b in brushes]
+    with LOCK:
+        CONFIG.require_development()
+        if name is not None:
+            sculpt_record_path(RECORDS, name)
+        assets = Assets(CONFIG, Artifacts(CONFIG))
+        result = sculpt_report(assets, CONFIG, stage, brushes)
+        result["record"] = None
+        if name:
+            save_sculpt_record(RECORDS, name, result, brushes)
+            result["record"] = name
+    print(f"sculpt built: {[a['repacked_archive_id'] for a in result['archives']]}")
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -416,6 +548,12 @@ class Handler(BaseHTTPRequestHandler):
                     if key not in TILES:
                         TILES[key] = json.dumps(stage_collision(CONFIG, stage)).encode()
                 return self.send(200, TILES[key])
+            match = re.fullmatch(r"/api/height/(\d{1,3})\?x=(-?\d{1,8})&z=(-?\d{1,8})", self.path)
+            if match:
+                stage, x, z = (int(g) for g in match.groups())
+                with LOCK:
+                    result = ground_heights(CONFIG, stage, float(x), float(z), GROUND)
+                return self.send(200, json.dumps(result).encode())
             match = re.fullmatch(r"/api/tile/(\d{1,3})/(\d{1,3})/(\d{1,3})\.png", self.path)
             if match:
                 key = tuple(int(g) for g in match.groups())
@@ -432,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if self.path != "/api/candidate" or not secrets.compare_digest(
+        if self.path not in ("/api/candidate", "/api/sculpt") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -440,7 +578,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 2 <= length <= 1_000_000:
                 return self.send(400, b'{"error":"invalid_parameters","message":"Body size is out of bounds."}')
-            moves = json.loads(self.rfile.read(length)).get("moves")
+            body = json.loads(self.rfile.read(length))
+            if self.path == "/api/sculpt":
+                return self.send(200, json.dumps(sculpt(body)).encode())
+            moves = body.get("moves")
             if not isinstance(moves, list):
                 return self.send(400, b'{"error":"invalid_parameters","message":"Expected a moves list."}')
             with LOCK:
@@ -450,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(result).encode())
         except ToolFailure as exc:
             return self.send(400, json.dumps({"error": exc.code, "message": str(exc)}).encode())
-        except (ValueError, AttributeError) as exc:
+        except (ValueError, AttributeError, TypeError) as exc:
             return self.send(400, json.dumps({"error": "invalid_parameters", "message": str(exc)[:200]}).encode())
         except Exception as exc:  # pragma: no cover - surface errors to the page
             return self.send(500, json.dumps({"error": "internal", "message": str(exc)[:200]}).encode())

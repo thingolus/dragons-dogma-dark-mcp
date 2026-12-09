@@ -294,3 +294,33 @@ def test_named_candidate_reads_a_sculpt_record(tmp_path):
     assert named_candidate(tmp_path, "S") == [("nativePC/rom/a.arc", "1"), ("nativePC/rom/b.arc", "2")]
     with pytest.raises(ToolFailure):
         named_candidate(tmp_path, "Q")
+
+
+def test_ground_heights_reads_cell_collision_in_world_coordinates(development):
+    from ddda_mcp.stage_scene import ground_heights
+
+    open_world(development)
+    cache = {}
+    on_ridge = ground_heights(development, 100, 20001.0, 10003.0, cache)
+    assert on_ridge["heights"] == [5.0] and on_ridge["collision_files"] == 1
+    assert ground_heights(development, 100, 20000.5, 10000.5, cache)["heights"] == [0.0]
+    assert ground_heights(development, 100, 20900.0, 10900.0, cache)["heights"] == []
+    assert ground_heights(development, 100, -400000.0, 0.0, cache)["collision_files"] == 0
+    assert ("rows", 100) in cache
+
+
+def test_sculpt_record_round_trips_through_named_candidate(development, tmp_path):
+    from ddda_mcp.terrain import save_sculpt_record, sculpt_record_path, sculpt_report
+
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = sculpt_report(assets, development, 100, BRUSHES)
+    assert [a["verdict"] for a in report["archives"]] == ["clean"] * 3 and len(report["warnings"]) == 2
+    folder = tmp_path / "records"
+    path = save_sculpt_record(folder, "hill_1", report, BRUSHES)
+    assert path.name == "sculpt_hill_1.json"
+    pairs = named_candidate(folder, "hill_1")
+    assert pairs == [(a["target"], a["repacked_archive_id"]) for a in report["archives"]]
+    for bad in ("hill_1", "T", "d2", "", "1st", "a b", "x" * 25, None, "../up"):
+        with pytest.raises(ToolFailure):
+            sculpt_record_path(folder, bad)

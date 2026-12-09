@@ -274,6 +274,62 @@ def stage_collision(config, stage, max_triangles=200000):
     }
 
 
+def ground_heights(config, stage, x, z, cache=None):
+    """Collision surface heights over one world point, lowest first.
+
+    Reads the stage's own collision files: the master archive of a stage
+    without cells (world coordinates) or the cell archives around the point
+    in the open world (cell-local, translated with the grid calibration).
+    `cache` may be a dict kept between calls to avoid re-reading archives.
+    """
+    from .sbc import collision_triangles, collision_vertices, parse_sbc
+    from .terrain import CELL_NAME, STAGE_GEOMETRY, surface_query
+
+    cache = {} if cache is None else cache
+    rows = cache.get(("rows", stage))
+    if rows is None:
+        rows = cache[("rows", stage)] = stage_archive_rows(config, stage)
+    open_world = any(row["cell_m"] is not None for _path, row in rows)
+    found, resources = set(), 0
+    for path, row in rows:
+        if row["layer"] != ("split" if open_world else "master"):
+            continue
+        if open_world:
+            if row["cell_m"] is None:
+                continue
+            x0 = GRID_SCALE * (row["cell_n"] - GRID_BASE)
+            z0 = GRID_SCALE * (row["cell_m"] - GRID_BASE)
+            if not (x0 - 2000 <= x <= x0 + GRID_SCALE + 2000 and z0 - 2000 <= z <= z0 + GRID_SCALE + 2000):
+                continue
+        surfaces = cache.get(("surfaces", path))
+        if surfaces is None:
+            surfaces = []
+            raw = path.read_bytes()
+            for _entry, name, kind, offset, packed, size in iter_arc(raw):
+                if kind != 0x51FC779F or size > MAX_ENTRY or STAGE_GEOMETRY.match(name) is None:
+                    continue
+                cell = CELL_NAME.search(name.rsplit("\\", 1)[-1])
+                if open_world and cell is None:
+                    continue
+                dx = GRID_SCALE * (int(cell.group(2)) - GRID_BASE) if cell else 0.0
+                dz = GRID_SCALE * (int(cell.group(1)) - GRID_BASE) if cell else 0.0
+                try:
+                    payload = zlib.decompress(raw[offset : offset + packed])
+                    model = parse_sbc(payload)
+                    query = surface_query(
+                        collision_vertices(payload, model),
+                        [t["indices"] for t in collision_triangles(payload, model)],
+                    )
+                except (ToolFailure, zlib.error):
+                    continue
+                surfaces.append((dx, dz, query))
+            cache[("surfaces", path)] = surfaces
+        for dx, dz, query in surfaces:
+            resources += 1
+            found.update(round(h, 1) for h in query(x - dx, z - dz))
+    return {"stage": stage, "x": x, "z": z, "heights": sorted(found), "collision_files": resources}
+
+
 def stage_navigation(config, stage):
     """Top-down navmesh polygons (x,z triples per node) and link count for an interior stage."""
     from .nav import nav_vertices, parse_nav

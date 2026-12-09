@@ -24,7 +24,7 @@ artifacts that a journaled profile can apply and roll back.
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model) | One vertex format; donor supplies materials |
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
-| Raise or lower existing ground | `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
+| Raise or lower existing ground | viewer brush mode; `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
@@ -46,6 +46,15 @@ it. **build private candidate** runs every queued move through the same
 validated editors the MCP tools use and reports a repacked-archive artifact id
 per touched archive. The viewer binds to localhost only, never writes to the
 game directory and never deploys.
+
+To reshape ground, tick **brush mode**, set a radius and a height (negative
+digs) and click the map: each click places a brush, drawn as a circle, and
+the panel shows the collision heights under it, which helps when choosing
+the `only between y` limits indoors. **build sculpt candidate** runs
+`sculpt_terrain` (described below) on every archive the brushes reach and
+lists a private archive and its check result for each. Give it a name and
+the set is saved so `scripts/stage_profile.py check --candidate <name>` and
+the trial script can take all its archives at once.
 
 Coordinates: for the open world (stage 100), cell `(m, n)` spans world
 x in `[10000*(n-50), +10000)` and z in `[10000*(m-50), +10000)`; terrain and
