@@ -1,0 +1,333 @@
+"""Offline consistency checks and diffs for stage archives (map editor M2/M9).
+
+Copyright (c) 2026 Thingolus. MIT.
+
+A candidate archive is checked with the project's own readers before anyone
+launches the game with it: every entry of a reviewed format must parse, the
+internal references each format carries must hold, and the bounds of
+models, collision, navigation and placements are compared. When the
+original archive is supplied, findings it already has are marked
+pre-existing, so only what an edit introduced stands out. Everything here
+is structural evidence; it cannot show that the engine accepts a file.
+"""
+
+import math
+from collections import Counter
+
+from .assets import arc_table, unpack_entry
+from .common import ToolFailure
+from .game_parameters import parse as parse_parameters
+from .gpl import group_overview
+from .mod_mesh import (
+    F32_POSITION_FORMATS,
+    QUANTIZED_POSITION_FORMATS,
+    mesh_positions,
+    mesh_strip,
+    parse_mod,
+    strip_triangles,
+)
+from .nav import nav_vertices, parse_nav, parse_tree
+from .sbc import bvh_leaves, collision_faces, collision_triangles, collision_vertices, parse_sbc
+from .stage_layout import group_name, record_table
+from .way import parse_way
+
+FORMATS = {
+    0x58A15856: "mod",
+    0x51FC779F: "sbc",
+    0x4EF19843: "nav",
+    0x15302EF4: "lot",
+    0x2A37242D: "gpl",
+    0x5F36B659: "way",
+    0x671F21DA: "stp",
+    0x65B275E5: "sce",
+    0x1823137D: "mlm",
+    0x66B45610: "fsm",
+}
+MAX_ENTRIES = 4096
+MAX_FINDINGS = 100
+MARGIN = 500.0  # five metres at the inferred 100 units per metre
+
+
+def _box(points):
+    points = list(points)
+    if not points:
+        return None
+    return (
+        [min(p[k] for p in points) for k in range(3)],
+        [max(p[k] for p in points) for k in range(3)],
+    )
+
+
+def _union(a, b):
+    if a is None or b is None:
+        return a or b
+    return ([min(a[0][k], b[0][k]) for k in range(3)], [max(a[1][k], b[1][k]) for k in range(3)])
+
+
+def _outside(inner, outer, axes=(0, 1, 2), margin=MARGIN):
+    """Largest distance by which inner leaves outer on the given axes (0 when contained)."""
+    worst = 0.0
+    for k in axes:
+        worst = max(worst, outer[0][k] - margin - inner[0][k], inner[1][k] - outer[1][k] - margin)
+    return worst
+
+
+def check_model(raw):
+    model = parse_mod(raw)
+    findings, triangles, reviewed, box = [], 0, 0, None
+    for mesh in model["meshes"]:
+        if mesh["format"] not in F32_POSITION_FORMATS and mesh["format"] not in QUANTIZED_POSITION_FORMATS:
+            continue
+        reviewed += 1
+        triangles += len(strip_triangles(mesh_strip(raw, model, mesh)))
+        if mesh["format"] in F32_POSITION_FORMATS:
+            box = _union(box, _box(mesh_positions(raw, model, mesh).values()))
+    declared = (list(model["box_min"]), list(model["box_max"]))
+    if not all(math.isfinite(c) for c in (*declared[0], *declared[1])):
+        findings.append(("error", "model_bounds_not_finite", "Model bounding box holds a non-finite value."))
+    elif box is not None:
+        excess = _outside(box, declared, margin=1.0)
+        if excess > 0:
+            findings.append(
+                ("warning", "geometry_outside_model_bounds", f"Float-position vertices leave the model box by {excess:.1f} units.")
+            )
+    stats = {"meshes": len(model["meshes"]), "reviewed_meshes": reviewed, "triangles": triangles}
+    return stats, findings, declared if all(math.isfinite(c) for c in (*declared[0], *declared[1])) else None
+
+
+def check_collision(raw):
+    model = parse_sbc(raw)
+    vertices = collision_vertices(raw, model)
+    triangles = collision_triangles(raw, model)
+    faces = collision_faces(raw, model)
+    leaves = bvh_leaves(raw, model)
+    findings = []
+    for part, part_leaves in zip(model["parts"], leaves, strict=False):
+        if sorted(part_leaves) != list(range(part["face_count"])):
+            findings.append(("error", "collision_tree_incomplete", f"Part {part['part']} tree does not cover each face exactly once."))
+    if any(face["group"] >= model["group_count"] for face in faces):
+        findings.append(("error", "collision_group_missing", "A face names a surface group that does not exist."))
+    used = Counter(index for face in faces for index in [(face["part"], t) for t in face["triangles"]])
+    if len(used) != len(triangles) or any(n != 1 for n in used.values()):
+        findings.append(("warning", "collision_triangle_coverage", "Faces do not use every triangle exactly once."))
+    flat = 0
+    for triangle in triangles:
+        a, b, c = (vertices[i] for i in triangle["indices"])
+        u = [b[k] - a[k] for k in range(3)]
+        v = [c[k] - a[k] for k in range(3)]
+        cross = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        flat += math.sqrt(sum(x * x for x in cross)) < 1e-6
+    if flat:
+        findings.append(("info", "collision_degenerate_triangles", f"{flat} triangles have no area."))
+    stats = {"parts": model["part_count"], "triangles": len(triangles), "vertices": len(vertices), "groups": model["group_count"]}
+    return stats, findings, _box(vertices)
+
+
+def check_navigation(raw):
+    model = parse_nav(raw)
+    vertices = nav_vertices(raw, model)
+    tree = parse_tree(raw, model)
+    findings = []
+    links = {(node["node"], link["target"]) for node in model["nodes"] for link in node["links"]}
+    one_way = sum(1 for a, b in links if (b, a) not in links)
+    if one_way:
+        findings.append(("info", "navigation_one_way_links", f"{one_way} links have no return link."))
+    bucketed = {node for cell in tree["cells"] for node in cell}
+    missing = model["node_count"] - len(bucketed)
+    if missing:
+        findings.append(("warning", "navigation_nodes_not_in_tree", f"{missing} nodes are in no tree bucket."))
+    stats = {"nodes": model["node_count"], "vertices": model["vertex_count"], "links": len(links)}
+    return stats, findings, _box(vertices)
+
+
+def check_layout(raw):
+    meta, fields, rows = record_table(raw)
+    values = {f.path: f.value for f in fields}
+    findings, points = [], []
+    counts = Counter(row["index"] for row in rows)
+    repeated = sorted(index for index, n in counts.items() if n > 1)
+    if repeated:
+        findings.append(("warning", "layout_duplicate_identity", f"Record identities used more than once: {repeated[:8]}."))
+    for row in rows:
+        position = [values.get(f"$/{row['record']}/mPosition/{axis}") for axis in range(3)]
+        if all(isinstance(c, (int, float)) and math.isfinite(c) for c in position):
+            points.append(position)
+    groups = Counter(group_name(row["type"]) for row in rows)
+    return {"records": len(rows), "groups": dict(sorted(groups.items()))}, findings, _box(points)
+
+
+def check_groups(raw):
+    parse_parameters(raw)
+    overview = group_overview(raw, 0, 1)
+    return {"groups": overview["total"]}, [], None
+
+
+def check_waypoints(raw):
+    model = parse_way(raw)
+    findings = []
+    links = {(n["node"], e["target"]) for n in model["nodes"] for e in n["edges"]}
+    one_way = sum(1 for a, b in links if (b, a) not in links)
+    if one_way:
+        findings.append(("warning", "waypoint_one_way_links", f"{one_way} links have no return link."))
+    return {"nodes": len(model["nodes"]), "links": len(links), "refs": model["ref_count"]}, findings, None
+
+
+def check_parameters(raw):
+    meta, fields = parse_parameters(raw)
+    return {"fields": len(fields)}, [], None
+
+
+CHECKS = {
+    "mod": check_model,
+    "sbc": check_collision,
+    "nav": check_navigation,
+    "lot": check_layout,
+    "gpl": check_groups,
+    "way": check_waypoints,
+    "stp": check_parameters,
+    "sce": check_parameters,
+    "mlm": check_parameters,
+    "fsm": check_parameters,
+}
+BOX_ROLE = {"mod": "models", "sbc": "collision", "nav": "navigation", "lot": "placements"}
+
+
+def scan_archive(raw, cell_local=False):
+    """Check every reviewed entry; returns per-entry stats, findings and role bounds.
+
+    cell_local marks open-world cell archives, whose collision is stored
+    relative to the cell while placements are in world coordinates, so the
+    two cannot be compared.
+    """
+    rows = arc_table(raw)
+    if len(rows) > MAX_ENTRIES:
+        raise ToolFailure("stage_check_limit", "A stage check covers at most 4,096 entries.")
+    entries, findings, boxes, checked, unreviewed = {}, [], {}, Counter(), 0
+    for row in rows:
+        fmt = FORMATS.get(row["type_hash"])
+        key = f"{row['name']}|{row['type_hash']:08x}"
+        record = {"index": row["index"], "name": row["name"], "format": fmt, "bytes": row["size"]}
+        entries[key] = record
+        if fmt is None:
+            unreviewed += 1
+            continue
+        payload = unpack_entry(raw, row)
+        try:
+            stats, found, box = CHECKS[fmt](payload)
+        except ToolFailure as exc:
+            findings.append(
+                {"severity": "error", "code": "entry_refused", "entry": row["index"], "name": row["name"], "format": fmt, "detail": f"{exc.code}: {exc}"[:200]}
+            )
+            record["refused"] = exc.code
+            continue
+        checked[fmt] += 1
+        record["stats"] = stats
+        if box is not None and fmt in BOX_ROLE:
+            boxes[BOX_ROLE[fmt]] = _union(boxes.get(BOX_ROLE[fmt]), box)
+        for severity, code, detail in found:
+            findings.append({"severity": severity, "code": code, "entry": row["index"], "name": row["name"], "format": fmt, "detail": detail})
+    collision, placements, navigation = boxes.get("collision"), boxes.get("placements"), boxes.get("navigation")
+    if collision and placements and not cell_local:
+        excess = _outside(placements, collision, axes=(0, 2))
+        if excess > 0:
+            findings.append(
+                {"severity": "info", "code": "placements_outside_collision", "detail": f"Placements leave the collision footprint by {excess:.0f} units."}
+            )
+    if collision and navigation:
+        excess = _outside(navigation, collision)
+        if excess > 0:
+            findings.append(
+                {"severity": "warning", "code": "navigation_outside_collision", "detail": f"Navigation leaves the collision bounds by {excess:.0f} units."}
+            )
+    return {
+        "entries": entries,
+        "checked": dict(sorted(checked.items())),
+        "unreviewed": unreviewed,
+        "bounds": {role: {"min": box[0], "max": box[1]} for role, box in sorted(boxes.items())},
+        "findings": findings,
+    }
+
+
+def _finding_key(finding):
+    if "name" not in finding:  # archive-level comparison; its measured distance varies with any edit
+        return (finding["code"],)
+    return (finding["code"], finding["name"], finding.get("format"), finding.get("detail"))
+
+
+def diff_scans(base, candidate):
+    added, removed, changed = [], [], []
+    for key, record in candidate["entries"].items():
+        before = base["entries"].get(key)
+        if before is None:
+            added.append({"name": record["name"], "format": record["format"], "bytes": record["bytes"]})
+        elif (before["bytes"], before.get("stats"), before.get("refused")) != (record["bytes"], record.get("stats"), record.get("refused")):
+            changed.append(
+                {
+                    "name": record["name"],
+                    "format": record["format"],
+                    "bytes": [before["bytes"], record["bytes"]],
+                    "stats": [before.get("stats"), record.get("stats")],
+                }
+            )
+    for key, record in base["entries"].items():
+        if key not in candidate["entries"]:
+            removed.append({"name": record["name"], "format": record["format"], "bytes": record["bytes"]})
+    return {
+        "added": added[:50],
+        "removed": removed[:50],
+        "changed_size_or_structure": changed[:50],
+        "totals": {"added": len(added), "removed": len(removed), "changed_size_or_structure": len(changed)},
+        "note": "Entries whose bytes changed without a size or structure change are found by content hash below.",
+    }
+
+
+def validate(raw, base_raw=None, cell_local=False):
+    scan = scan_archive(raw, cell_local)
+    findings = scan["findings"]
+    result = {
+        "entry_count": len(scan["entries"]),
+        "checked": scan["checked"],
+        "unreviewed_entries": scan["unreviewed"],
+        "bounds": scan["bounds"],
+    }
+    if base_raw is not None:
+        base = scan_archive(base_raw, cell_local)
+        known = Counter(_finding_key(f) for f in base["findings"])
+        for finding in findings:
+            key = _finding_key(finding)
+            finding["pre_existing"] = known[key] > 0
+            known[key] -= 1
+        result["diff"] = diff_scans(base, scan)
+        result["diff"]["content_changed"] = _content_changes(base_raw, raw)
+        result["base_bounds"] = base["bounds"]
+    order = {"error": 0, "warning": 1, "info": 2}
+    findings.sort(key=lambda f: (f.get("pre_existing", False), order[f["severity"]], f.get("entry", -1)))
+    new = [f for f in findings if not f.get("pre_existing")]
+    result.update(
+        {
+            "findings": findings[:MAX_FINDINGS],
+            "finding_totals": dict(Counter(f["severity"] for f in new)),
+            "pre_existing_findings": len(findings) - len(new),
+            "verdict": "errors" if any(f["severity"] == "error" for f in new) else ("warnings" if any(f["severity"] == "warning" for f in new) else "clean"),
+            "native_acceptance": "unverified",
+            "limitations": "Structural checks with this project's readers only. A clean result does not "
+            "show that the engine loads, renders or collides with the archive; shipped archives "
+            "themselves produce some findings, which is why a base comparison marks them pre-existing.",
+        }
+    )
+    return result
+
+
+def _content_changes(base_raw, raw):
+    import hashlib
+
+    def hashes(blob):
+        return {f"{row['name']}|{row['type_hash']:08x}": (row, hashlib.sha256(unpack_entry(blob, row)).hexdigest()) for row in arc_table(blob)}
+
+    before, after = hashes(base_raw), hashes(raw)
+    changed = [
+        {"index": row["index"], "name": row["name"], "format": FORMATS.get(row["type_hash"])}
+        for key, (row, sha) in after.items()
+        if key in before and before[key][1] != sha
+    ]
+    return {"total": len(changed), "entries": changed[:50]}

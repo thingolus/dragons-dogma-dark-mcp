@@ -25,6 +25,7 @@ artifacts that a journaled profile can apply and roll back.
 | Make geometry walkable | `inspect_collision`, `generate_collision`, `append_collision_part` | SBC; generated single-part files or a new part on an existing file |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` | NAV v33 interiors; no off-mesh links |
 | Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
+| Check a candidate before launching | `validate_stage_archive` | Parses every reviewed entry, checks internal references and bounds, diffs against the original |
 | Package and try a change | `repack_asset_archive`, `scripts/stage_profile.py`, `scripts/native_stage_trial.py` | Journaled apply/restore with save backup |
 
 ## The viewer
@@ -82,6 +83,23 @@ Custom geometry, the conservative way:
    (existing parts stay byte-identical), choosing the surface group of nearby
    floor.
 4. Repack both entries into one archive and try it with the trial script.
+
+## Checking a candidate offline
+
+`validate_stage_archive(archive_id)` runs every MOD, SBC, NAV, LOT, GPL, WAY
+and stage XFS entry of a private archive through this project's readers. An
+entry a reader refuses is an error; broken internal references (a collision
+tree that misses faces, a face naming a missing surface group, repeated
+layout identities, one-way waypoint links, navigation outside the collision
+bounds) are warnings. For a repacked archive it compares against the
+original automatically: it lists added, removed and changed entries with
+before/after counts and marks findings the original already had.
+
+For scale: the 1,543 shipped stage archives hold 37,766 entries of these
+formats; none is refused, and the only findings game-wide are one layout
+with a repeated identity and one navmesh with a one-way link. So an error
+or warning on a candidate almost certainly comes from the edit. A clean
+result still says nothing about whether the engine accepts the file.
 
 ## Trying a change in the game
 

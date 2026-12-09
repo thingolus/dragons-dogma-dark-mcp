@@ -26,6 +26,10 @@ and probes: `docs/MAP_EDITOR_RESEARCH.md`; generated census:
 | M7 navigation | read + write done file side; native trial open | NAV nodes, links and the quadtree decoded on 53/53 files; `generate_navigation` builds a navmesh from collision. No off-mesh links or node attributes. WAY v38 open-world waypoint graphs read on 309/309 files; the writer rebuilds all 309 byte for byte and `edit_waypoints` edits nodes and links inside a tile |
 | M8-M10 | not started | User guide written early: `docs/MAP_EDITOR.md` |
 
+Offline validation: `validate_stage_archive` checks and diffs a candidate
+archive; all 37,766 reviewed entries of the 1,543 shipped stage archives
+pass it without a refusal, and the seven prepared candidates validate clean.
+
 Robustness: `tests/test_format_fuzz.py` mutates valid MOD, SBC, NAV, GPL, LOT,
 WAY and glTF inputs and requires acceptance or a typed refusal; a one-off
 70,000-input campaign found no unexpected exception after two fixes.

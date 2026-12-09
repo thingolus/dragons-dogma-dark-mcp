@@ -459,6 +459,35 @@ def register_tools(mcp, app):
         return await app.invoke("export_model", run)
 
     @mcp.tool(annotations=Read)
+    async def validate_stage_archive(archive_id: str, base_archive_id: str | None = None) -> Result:
+        """Check a private stage archive offline: every MOD, SBC, NAV, LOT, GPL, WAY and stage XFS entry must parse and keep its internal references, and bounds are compared. With a base archive (given, or the one a repack recorded) it lists changed entries and marks findings the original already has. Structural evidence only."""
+
+        def run():
+            from .stage_check import validate
+            from .stages import classify
+
+            data, raw = app.assets.read(archive_id, "asset_archive")
+            base_id = base_archive_id or data.get("base_id")
+            base_raw = None
+            if base_id:
+                base_data, base_raw = app.assets.read(base_id, "asset_archive")
+                if base_data.get("game_path") != data.get("game_path"):
+                    from .common import ToolFailure
+
+                    raise ToolFailure("asset_invalid", "Base archive belongs to a different game path.")
+            relative = str(data.get("game_path", "")).removeprefix("nativePC/")
+            row = classify(relative)
+            cell_local = bool(row and row.get("cell_m") is not None)
+            return {
+                "archive_id": archive_id,
+                "base_archive_id": base_id,
+                "game_path": data.get("game_path"),
+                **validate(raw, base_raw, cell_local),
+            }
+
+        return await app.invoke("validate_stage_archive", run)
+
+    @mcp.tool(annotations=Read)
     async def inspect_layout_groups(
         entry_id: str,
         offset: Annotated[int, Field(ge=0, le=512)] = 0,

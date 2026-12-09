@@ -271,6 +271,22 @@ point on 9 December 2026 and needs the owner's direction before it continues;
 no hook or patch was written. M5a (replacing the payloads of an already
 registered stage) does not depend on it.
 
+## Offline validator base rates (9 December 2026)
+
+`stage_check.scan_archive` over all 1,543 archives under `rom/stage`
+(593 s): 16,711 MOD, 7,518 LOT, 6,808 SBC, 3,250 MLM, 2,646 FSM, 309 WAY,
+216 SCE, 197 GPL, 58 STP and 53 NAV entries checked, **0 refused**. Findings:
+one layout with a repeated record identity (`st100_66m46n_t09`, identity
+86), one navmesh with a single one-way link (`st200_nav`). No model has
+float-position vertices outside its bounding box, every collision part's
+tree covers its faces exactly once, and every waypoint link has a return
+link. (Open-world cell archives also report placements outside the
+collision footprint, because their collision is cell-local; the tool skips
+that comparison for cell archives.)
+
+All seven prepared stage-220 candidates validate clean against the
+original archive, each differing only in its intended entries.
+
 ## Native trial candidates (prepared; no in-game observation yet)
 
 The owner's current save is the Gran Soren inn save: stage 220, player at
