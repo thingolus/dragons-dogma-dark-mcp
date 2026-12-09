@@ -186,10 +186,13 @@ not trial such a set.
 Compared with the heightmap route above: sculpting keeps everything the
 cell had and cannot make shapes finer than the existing vertices allow;
 the heightmap route makes a clean new surface at any resolution but
-replaces the cell's model with one mesh and one texture. Sculpting does
-not move quest-specific layouts, enemy group areas, effects, sounds, water
-or far-distance models, and it warns when a brush finds almost no vertices (large flat
-polygons, as in most interiors).
+replaces the cell's model with one mesh and one texture. Every layout
+of the stage is moved, including the sets quests switch on, because they
+all live in the stage's own archives. Sculpting does not move positions
+written inside quest and AI scripts, enemy group areas (which normally
+reach more than 1,000 units above the ground), effects, sounds, water or
+far-distance models, and it warns when a brush finds almost no
+vertices (large flat polygons, as in most interiors).
 
 ## Checking a candidate offline
 

@@ -312,6 +312,25 @@ the input bytes.
   by the change at the collision height nearest to them, not at their own
   height, so a height limit on a brush cannot separate a prop from the
   floor it stands on.
+- **Quest layouts are stage layouts** (`quest_lot_probe.py`): all 7,524 LOT
+  entries of the game are in stage archives (master 3,187, `split_sub`
+  3,151, `lot` 657, `split` 523) plus 6 in the two DLC set archives. The
+  279 archives under `rom/quest` hold none; they hold text, AI stage action
+  tables (`sap`), quest control (`qct`), state machines (`fsm`) and types
+  not yet named. So a sculpt reaches every placement set of a stage,
+  including sets a quest switches on. Positions written inside those
+  script and AI files are not read or moved.
+- **Enemy group areas have room to spare** (`gpl_shape_probe.py`): the
+  shipped group files hold 2,902 area shapes: 1,605 kill-area and 1,076 life-area
+  capsules, and 221 area-hit shapes (140 spheres, 47 capsules, 34 prisms
+  whose four vertices all sit at `mBottom`). Measured on stages 100, 220
+  and 320 against the collision under each shape's centre: all 391 life
+  areas and 495 of 498 kill areas contain a ground height, and the ground
+  is less than 1,000 units below the top of the shape in only 18 life and
+  16 kill areas (less than 400 units in 8 and 6). A sculpt leaves these
+  shapes where they are; a rise of a few hundred units stays inside almost
+  all of them. Their coordinates are editable fields of
+  `edit_game_parameters` when a larger change needs them moved.
 - **Start positions** (`stp_probe.py`, `stp_e2e.py`): 126 rStartPos files
   hold 506 records, each a `Pos` (x, y, z, 0), an angle and three party
   offsets (`OfsPos`, relative). 68 files named `stNNN` (entry points) are

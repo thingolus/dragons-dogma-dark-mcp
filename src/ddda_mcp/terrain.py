@@ -591,9 +591,9 @@ def sculpt_stage(assets, config, stage, brushes, max_archives=600):
 
 
 SCULPT_LIMITS = (
-    "Only heights of existing vertices change. Quest-specific layouts, enemy group areas, effects, sounds, zones, water "
-    "and far-distance models are not moved, and neighbouring archives are edited only where a "
-    "brush reaches them."
+    "Only heights of existing vertices change. Positions inside quest and AI scripts, enemy group "
+    "areas, effects, sounds, zones, water and far-distance models are not moved, and neighbouring "
+    "archives are edited only where a brush reaches them."
 )
 
 
