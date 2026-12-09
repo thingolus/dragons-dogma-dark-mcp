@@ -72,6 +72,7 @@ PAGE = """<!doctype html>
  <label><input type="checkbox" id="coll"> collision footprint</label>
  <label><input type="checkbox" id="nav"> navmesh</label>
  <label><input type="checkbox" id="starts" checked> start positions</label>
+ <label><input type="checkbox" id="areas" checked> place areas</label>
  <div class="legend">
   <div><span style="background:#e5484d"></span>enemy</div>
   <div><span style="background:#46a758"></span>npc</div>
@@ -206,6 +207,22 @@ function draw(){
       ctx.beginPath(); ctx.moveTo(ox, oz); ctx.lineTo(sx, sz); ctx.stroke();
       ctx.beginPath(); ctx.arc(sx, sz, 7, 0, 7); ctx.stroke();
     }
+  }
+  if (document.getElementById('areas').checked){
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    for (const a of scene.place_areas || []){
+      const [sx, sz] = worldToScreen(a.position[0], a.position[2]);
+      const r = a.radius * view.scale;
+      if (sx + r < 0 || sz + r < 0 || sx - r > canvas.width || sz - r > canvas.height) continue;
+      ctx.strokeStyle = '#c792ea';
+      ctx.beginPath(); ctx.arc(sx, sz, Math.max(r, 3), 0, 7); ctx.stroke();
+      if (r > 12 || view.scale > 0.02){
+        ctx.fillStyle = '#c792ea';
+        ctx.fillText((a.name_text || ('name ' + a.name)) + ' (area ' + a.record + ')', sx + 4, sz - 4);
+      }
+    }
+    ctx.restore();
   }
   if (document.getElementById('starts').checked){
     for (const p of scene.start_points || []){
@@ -447,6 +464,7 @@ async function load(stage){
   sel.onchange = () => load(parseInt(sel.value));
   document.getElementById('tiles').onchange = () => draw();
   document.getElementById('starts').onchange = () => draw();
+  document.getElementById('areas').onchange = () => draw();
   document.getElementById('nav').onchange = async e => {
     if (e.target.checked && scene && navmeshFor !== scene.stage){
       document.getElementById('status').textContent = 'loading navmesh…';

@@ -183,10 +183,18 @@ def build_scene(config, stage):
             sources.append({"archive": relative, "layer": row["layer"], "lot_entries": lots})
     xs = [p["position"][0] for p in placements if p["position"][0] is not None]
     zs = [p["position"][2] for p in placements if p["position"][2] is not None]
+    try:
+        from .place_areas import describe
+
+        place_areas = describe(config, stage)["areas"]
+    except ToolFailure as exc:
+        place_areas = []
+        failures.append({"archive": None, "entry": "place areas", "error": str(exc)[:120]})
     return {
         "stage": stage,
         "placements": placements,
         "start_points": stage_start_points(config, stage),
+        "place_areas": place_areas,
         "cells": sorted(cells, key=lambda c: (c["m"], c["n"])),
         "sources": sources,
         "failures": failures[:50],
@@ -209,6 +217,7 @@ def scene_summary(scene):
         "stage": scene["stage"],
         "placements": len(scene["placements"]),
         "start_points": sum(1 for p in scene["start_points"] if p["used"]),
+        "place_areas": len(scene.get("place_areas", [])),
         "groups": groups,
         "cells": len(scene["cells"]),
         "sources": len(scene["sources"]),

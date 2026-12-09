@@ -50,6 +50,10 @@ validated editors the MCP tools use and reports a repacked-archive artifact id
 per touched archive. The viewer binds to localhost only, never writes to the
 game directory and never deploys.
 
+Start positions are drawn as diamonds (white entry, blue autosave, pink
+restart) and place areas as dashed circles labelled with the place name
+they point at; both can be switched off.
+
 To reshape ground, tick **brush mode**, choose raise / lower (negative digs)
 or level to a height, set a radius and click the map: each click places a
 brush, drawn as a circle, and the panel shows the collision heights under
