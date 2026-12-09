@@ -11,6 +11,15 @@ from .gameplay_data import Contract
 from .stages import format_registry
 
 
+class UnitOperation(Contract):
+    op: Literal["set", "add", "remove"]
+    group_index: Annotated[StrictInt, Field(ge=0, le=511)]
+    unit: Annotated[StrictInt | None, Field(ge=0, le=63)] = None
+    expected_name: Annotated[str | None, Field(max_length=8)] = None
+    name: Annotated[str | None, Field(pattern=r"^[a-z]{2}[0-9]{4,5}$")] = None
+    is_belong: Annotated[StrictInt, Field(ge=0, le=1)] = 1
+
+
 class LayoutOperation(Contract):
     op: Literal["clone_record", "remove_record"]
     record: Annotated[StrictInt, Field(ge=0, le=9999)]
@@ -311,6 +320,57 @@ def register_tools(mcp, app):
             }
 
         return await app.invoke("export_model", run)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_layout_groups(
+        entry_id: str,
+        offset: Annotated[int, Field(ge=0, le=512)] = 0,
+        limit: Annotated[int, Field(ge=1, le=100)] = 50,
+    ) -> Result:
+        """Summarize a GPL layout-group file: group ids, priority, unit (enemy) kinds, layout ids and spawn/respawn conditions. Field-level detail is in inspect_game_parameters."""
+
+        def run():
+            from .gpl import group_overview
+
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            return {"sha256": data["sha256"], **group_overview(raw, offset, limit)}
+
+        return await app.invoke("inspect_layout_groups", run)
+
+    @mcp.tool(annotations=Write)
+    async def edit_layout_group_units(
+        entry_id: str,
+        operations: Annotated[list[UnitOperation], Field(min_length=1, max_length=50)],
+    ) -> Result:
+        """Set, add or remove the unit (enemy) kinds a GPL group lists; the file is re-spliced and must reparse exactly. Numeric conditions stay with edit_game_parameters."""
+
+        def run():
+            from .gpl import edit_units, group_overview
+
+            app.config.require_development()
+            data, raw = app.assets.read(entry_id, "asset_blob")
+            changed, applied = edit_units(raw, [op.model_dump(exclude_none=True) for op in operations])
+            stored = app.assets.blob(
+                changed,
+                {
+                    "format": "ddda_gpl_units_v1",
+                    "base_id": entry_id,
+                    "base_sha256": data["sha256"],
+                    "operations": applied,
+                    "entry": data.get("entry"),
+                    "game_path": data.get("game_path"),
+                },
+            )
+            return {
+                **stored,
+                "operations": applied,
+                "groups": group_overview(changed, 0, 1)["total"],
+                "native_acceptance": "unverified",
+                "limitations": "Structural edit of the unit-kind list only. Whether a stage can "
+                "actually spawn a listed kind (model residency, layouts) needs a native trial.",
+            }
+
+        return await app.invoke("edit_layout_group_units", run)
 
     @mcp.tool(annotations=Write)
     async def export_stage_scene(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:

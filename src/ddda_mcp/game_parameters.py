@@ -296,8 +296,12 @@ def parse(raw):
         from .encounters import encounter_fields
 
         return encounter_fields(raw)
+    if raw[:4] == b"gpl\0":
+        from .gpl import group_fields
+
+        return group_fields(raw)
     raise ToolFailure(
-        "parameter_unsupported", "Use XFS 0x109 (including PRPZ), SKL 0x200, IST v0 or LOT v16."
+        "parameter_unsupported", "Use XFS 0x109 (including PRPZ), SKL 0x200, IST v0, LOT v16 or GPL v158."
     )
 
 

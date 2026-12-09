@@ -31,7 +31,7 @@ QUEST_FILE = re.compile(r"^q(\d{4})(?:_st(\d{3}))?.*$")
 # Evidence and references: MAP_EDITOR_PLAN.md section 2.3.
 STAGE_FORMATS: tuple[dict, ...] = (
     {"type_hash": 0x15302EF4, "extension": "lot", "class_name": "rLayout", "role": "placement layout", "name_source": "gibbed_config", "write_path": "reviewed_fields_editable"},
-    {"type_hash": 0x2A37242D, "extension": "gpl", "class_name": "rLayoutGroupParamList", "role": "layout group residency", "name_source": "gibbed_config", "write_path": "xfs_candidate_untested"},
+    {"type_hash": 0x2A37242D, "extension": "gpl", "class_name": "rLayoutGroupParamList", "role": "layout group residency", "name_source": "gibbed_config", "write_path": "named_fields_and_unit_edit"},
     {"type_hash": 0x58A15856, "extension": "mod", "class_name": "rModel", "role": "geometry", "name_source": "gibbed_config", "write_path": "none_import_research_m4"},
     {"type_hash": 0x2749C8A8, "extension": "mrl", "class_name": "rMaterial", "role": "materials", "name_source": "gibbed_config", "write_path": "none_reference_converters_exist"},
     {"type_hash": 0x241F5DEB, "extension": "tex", "class_name": "rTexture", "role": "textures and minimap tiles", "name_source": "gibbed_config", "write_path": "tex99_dds_round_trip"},

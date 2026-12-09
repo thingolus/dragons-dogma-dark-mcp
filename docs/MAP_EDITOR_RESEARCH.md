@@ -32,37 +32,41 @@ native acceptance. Each finding names its probe so it can be reproduced.
   header. `.sdl`, `.sap`, `.wfp`, `.wep`, `.gpl`, `.spn`, `.qct` are custom
   binary tables, not XFS wrappers.
 
-## GPL (rLayoutGroupParamList) — partial structure, parked for Ghidra
+## GPL (rLayoutGroupParamList) — decoded
 
-199 payloads game-wide, all `gpl\0` + u32 0x9E + u32 0x127 (=295), then a
-295-slot u32 table (observed values only 0 or 0x80000000 = slot occupied),
-then a 76-byte block whose first u32 is 16 and whose last u32 is the count of
-variable entries that follow at offset 1268.
+Parser: `src/ddda_mcp/gpl.py`. **197 of 197** shipped files walk exactly to
+their last byte (3,919 groups, 2,678 unit kinds, 2,896 shapes). Field order
+was reconciled against the read order of dd-tools `gpl2xml` (that repository
+has no license, so nothing was copied; the parser is independent).
 
-Entry prefix (validated against the first entries of `st100_e` and six empty
-GPLs, which are exactly 1,268 bytes):
+The format is byte-packed and strictly sequential, with no offset tables:
 
-- u32 unknown (observed 0)
-- u32 bitfield — low 9 bits group id (observed 0,1,2… matching slot order),
-  next 18 bits priority (observed 10)
-- u32 unit count, then fixed 8-byte unit records: char[7] enemy kind name
-  (`em0101`…, NUL-terminated, garbage after the NUL) + u8 flag (observed 1)
-- u32 cell count, then 16-byte records {u32 weight? (100/0x64), u32 unknown,
-  u32 cell m, u32 cell n} matching st100 grid coordinates
+- `gpl\0`, s32 version 158, `mGroupList` (s32 count 295 + s32 each; nonzero
+  = group present), `mSetBit` (count 16 + s32 each), s32 `mDLCNo`, s32 group
+  count, then the groups.
+- Group: s32 `mGroupClass`; u32 bits (group id 9 bits, priority 18, disable
+  split 1, DLC 4); unit list (count + NUL-terminated kind name + u8
+  `isBelong`); layout ids (count + {layout/stage id, set number, split x,
+  split z}); 25 scalars (92 bytes: load/appear/set conditions, set hours);
+  `mAreaHitShapeList`; 15 scalars (60 bytes: `mSetCountMax`, delete and
+  respawn conditions); `mLifeAreaArray` (count + per area count + shapes);
+  s32 `mKillAreaType`; `mKillAreaList`; 10 trailing bytes (two share flags
+  and group numbers).
+- Shape: NUL-terminated name, three floats, two flag bytes, s32 type, f32
+  decay, one flag byte, then type 1 (height, bottom, four vertices, concave
+  cross position, flag, status — 93 bytes), type 2 (one vector whose w is a
+  radius — 16 bytes) or type 3 (two points, radius, 12 pad bytes — 48 bytes).
 
-After the cell list the entry carries further fixed-size structures that do
-not parse yet: scalar flags, a -1 sentinel, and shape records (`u32 kind==3` +
-floats + 12 bytes of 0xCD uninitialized padding — fixed-size unions, so the
-on-disk layout comes from engine structs, not counts alone). The dd-tools
-`gpl2xml` field inventory (mUnitKindList, mLayoutIDArray, mAreaHitShapeList,
-mLifeAreaArray, mKillAreaList; shape types 1/2/3) matches what is visible but
-not the exact byte layout of the tail.
+Observations: a layout id's second field equals the group's own number in
+interior stages, which ties a group to a LOT set file (`…_e31`); the
+`-1` seen in most groups is `mSetCountMax`; `mAppearBgn`/`mAppearEnd` look
+like quest-progress windows (e.g. 7200-7600). What any of these does in the
+engine is unverified.
 
-**Decision**: GPL editing is deferred until the DTI reflection pass
-(MAP_EDITOR_PLAN.md M6 Ghidra work) recovers `rLayoutGroupParamList`'s struct
-layout; the same pass targets `rCollision` and `rNavigationMesh`. Probes:
-scratchpad `gpl_dump/gpl_walk2/gpl_anchor.py`.
-
+Editing: reviewed numeric fields through `edit_game_parameters`; unit kinds
+through `edit_layout_group_units` (set/add/remove with re-splice and exact
+reparse). Whether a stage can actually spawn a kind added this way (model
+residency) needs a native trial.
 ## MOD v212 geometry (M4, decoded)
 
 All stage/om models are MOD version 212. Verified layout (byte arithmetic

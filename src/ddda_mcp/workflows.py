@@ -213,6 +213,8 @@ WORKFLOWS: tuple[Workflow, ...] = (
         (
             "inspect_stage_layout",
             "edit_stage_layout",
+            "inspect_layout_groups",
+            "edit_layout_group_units",
             "export_stage_scene",
             "inspect_model",
             "export_model",
