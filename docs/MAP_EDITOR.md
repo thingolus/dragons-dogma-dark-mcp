@@ -12,6 +12,27 @@ research notes describe, but engine acceptance is unverified until the native
 trials run. Tools never write to the game directory; they create private
 artifacts that a journaled profile can apply and roll back.
 
+## Quick start: a new place in ten minutes
+
+1. Start the viewer (`.venv/Scripts/python.exe scripts/stage_viewer.py`)
+   and open `http://127.0.0.1:8787/`. Pick a stage (the Rift is 615; for the
+   open world pick 100 and use a cell such as `49m47n`).
+2. **New ground**: load the stage parts, choose the model, the mesh whose
+   material the ground takes and the meshes to remove, drag the area, click
+   hills, set an edge blend (for example 300) so the ground meets its
+   surroundings, give a name and build.
+3. Follow **view in 3D** under the result to look at it. Lower **skip
+   meshes wider than** or set **cut away above y** if sky layers hide it.
+4. Populate it: select a placement and **copy to next map click**, or move
+   placements, then **build private candidate**.
+5. `scripts/stage_profile.py check --candidate <name>` checks the saved
+   candidate offline; `scripts/native_stage_trial.py --candidate <name>`
+   tries it in the game with saves and files restored afterwards.
+
+The same steps exist as MCP tools (`replace_stage_ground`,
+`edit_stage_layout`, `edit_start_points` and the rest below) for scripted
+or agent-driven work.
+
 ## What you can do
 
 | Goal | Tools | State |
@@ -29,6 +50,8 @@ artifacts that a journaled profile can apply and roll back.
 | Choose a texture for new geometry | `inspect_materials` | MRL v32, read only: which textures each material and mesh of a model uses; pass the chosen mesh as `template_mesh` |
 | Raise or lower existing ground | viewer brush mode; `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
+| Replace the ground of a place in one step | viewer New ground panel; `replace_stage_ground` | Heightfield in, old meshes and floor collision out, edges blended, navmesh or waypoints, placements and start positions moved; interior stages and open-world cells |
+| Look at a stage or candidate in 3D | viewer `/3d` page | Model and both collision files; installed or candidate; no textures |
 | Make geometry walkable | `inspect_collision` (lists surface groups with their flag words), `generate_collision` (optionally from chosen meshes), `append_collision_part`, `remove_collision_triangles` | SBC; generated single-part files, a new part on an existing file, or triangles cut out of one |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` (optionally from chosen surface groups) | NAV v33 interiors; no off-mesh links |
 | Read and edit open-world navigation | `inspect_waypoints`, `edit_waypoints` | WAY v38; move/add nodes, flags and links inside one tile. No node removal, no cross-tile links |
