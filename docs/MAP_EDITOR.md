@@ -437,14 +437,25 @@ buttons.
   material the donor already has. New geometry is written in the format of
   the mesh whose material it takes (`template_mesh`, or the first mesh in
   a writable format), so the material's shader gets the vertex layout it
-  already uses. One normal byte has unknown meaning. Materials can be read (texture bindings only) but not written,
-  so there are no new textures or shaders.
+  already uses. One normal byte has unknown meaning. Materials can be read
+  (texture bindings only) but not written, so there are no new shaders or
+  material slots; a texture a material already uses can be exchanged
+  (`export_texture`, `import_texture_dds`), which changes every mesh that
+  uses it.
 - Generated collision uses single-triangle faces and a generated edge rule
-  (about 97% agreement with shipped data); surface group flag meanings are
-  unknown, so reuse a group from nearby geometry.
+  (about 97% agreement with shipped data). Surface group flag words are
+  counted, not decoded: `0x1` is on floors and `0x2000` on walls, so put new
+  ground in the `0x1` group. Old collision can be cut out
+  (`remove_collision_triangles`); parts the cut touches are rebuilt the
+  same generated way. Which collision file the player walks on is `h`; the
+  second file (`e`) looks like camera collision (see the research notes).
 - Generated navmeshes have no off-mesh links (jumps, drops, doors), no node
-  attributes, no simplification and no inset from walls.
-- Zone (`.zon`), scheduler (`.sdl`), fog/weather, place-name and quest-control
-  files are not editable here.
+  attributes and no simplification; the inset from walls is optional
+  (`wall_inset`) and moves border vertices only.
+- Zone (`.zon`: object, sound, effect, light-and-fog and character zones),
+  scheduler (`.sdl`), fog/weather, music and quest-control files are not
+  editable here; a place built inside an existing stage keeps that stage's
+  zones, ambience and music. Place names and place areas are editable
+  (see "Place names"); interior maps cannot be redrawn yet.
 - Save impact of changed worlds has not been studied. Keep backups; the trial
   scripts take and restore one automatically.
