@@ -785,7 +785,17 @@ reader refuses it (some bodies embed XFS further in). By class:
 | StrongWind | 1 | |
 
 So zones also carry object (`OM`), lighting and fog, character and
-effect regions, not just sound. The Rift has sound and effect zones but no
+effect regions, not just sound.
+
+`OM` files, as far as read (48 in the stage master archives, all the same
+shape): after the class name come the word `0x16A7FD63`, the 16-bit words
+`0x97FF` and `1`, a zone count (10 in stage 210, 48 in stage 100, 100 in
+stage 220), one small number per zone (1 to 6; perhaps a shape kind or a
+number of shapes), 28 further bytes, and then an embedded XFS block whose
+field names include `mZoneContentsArray`, `mGroupID`, `mFlgNativeData`,
+`mZoneType` and `mInDoors`, followed by data with box-like float ranges.
+Read as zones that group objects, with an indoor flag; the body after the
+XFS header is not decoded. The Rift has sound and effect zones but no
 `OM`, `LightAndFog` or `Character` zone. A place built inside an existing
 stage keeps all of its zones as they are until the body is decoded.
 
