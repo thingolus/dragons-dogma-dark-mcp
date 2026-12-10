@@ -169,7 +169,7 @@ PAGE = """<!doctype html>
  <div><label><input type="checkbox" id="lmini" checked> minimap</label> walkable up to slope <input id="lwalk" size="4" value="0.45"></div>
  <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
   <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
- <div>call it <input id="lplace" size="14" placeholder="optional place name"></div>
+ <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div id="lresult" class="k"></div>
@@ -823,6 +823,7 @@ document.getElementById('lbuild').onclick = async () => {
   }
   if (text('lprop')) body.props = [{cell: text('lpropto') || body.cell, donor: text('lprop')}];
   if (text('lplace')) body.place_name = text('lplace');
+  body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
@@ -835,6 +836,7 @@ document.getElementById('lbuild').onclick = async () => {
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
     (res.layouts || []).map(l => `<div>enemies on ${esc(l.cell)}: ${l.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>`).join('') +
     (res.props || []).map(p => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, ${p.resources} resources</div>`).join('') +
+    ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
     (res.name ? `<div>named ${esc(res.name.text.eng || Object.values(res.name.text)[0])} (place-name slot ${res.name.slot})</div>` : '') +
     (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + (t.shipped ? ' (shipped, joined)' : '')).join(', ')}</div>` : '') +
     (res.linked ? `<div>links: ${res.linked.links.map(l => l.tiles.map(esc).join('-') + ' ' + l.links).join(', ') || 'none'}` +
@@ -1242,6 +1244,7 @@ def new_land_request(body):
         "link_waypoints": body.get("link_waypoints") is not False,
         "bridge_old_ground": body.get("bridge_old_ground") is True,
         "ambience": body.get("ambience") is True,
+        "map": body.get("map") is True,
         "materials": "auto" if body.get("materials") == "auto" else None,
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
         "shape_from": body.get("shape_from") if isinstance(body.get("shape_from"), str) else None,

@@ -100,6 +100,18 @@ def patch_positions(raw, edits):
     return raw
 
 
+def _model_meshes(assets, archive_id, cell):
+    """Mesh numbers of a new cell's terrain model (one, or two with grass and rock)."""
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import parse_mod
+
+    _data, raw = assets.read(archive_id, "asset_archive")
+    row = next(
+        r for r in arc_table(raw) if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{cell}")
+    )
+    return list(range(parse_mod(unpack_entry(raw, row))["mesh_count"]))
+
+
 def grass_and_rock(model_raw, mrl_raw):
     """(gentle, steep) writable mesh numbers whose materials bind grass and rock textures, or None."""
     from .mod_mesh import model_summary
@@ -1142,7 +1154,8 @@ def new_land(assets, config, spec):
     keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells;
     props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props);
     name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place);
-    shape_from: a cell whose block of the same size lends its ground shape (block_heights); waypoints (bool) with spacing, max_slope, minimap, walkable, and
+    shape_from: a cell whose block of the same size lends its ground shape (block_heights);
+    map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
@@ -1342,6 +1355,33 @@ def new_land(assets, config, spec):
             tiles = linked["archives"]
             report["waypoints"] = tiles
         archives += tiles
+    report["map_tiles"] = []
+    if spec.get("map"):
+        # Draw every new cell on the world map (stage 100's measured calibration); shared tiles accumulate.
+        from .map_tiles import redraw_map_tiles
+        from .stage_check import candidate_bases
+
+        drawn = {}
+        for cell in block["cells"]:
+            cm, cn = parse_cell(cell["cell"])
+            bases = candidate_bases(
+                config, assets, [(t, a["repacked_archive_id"]) for t, a in drawn.items()], 64
+            )
+            result = redraw_map_tiles(
+                config,
+                assets,
+                100,
+                cell["repacked_archive_id"],
+                f"st100_{cell['cell']}",
+                _model_meshes(assets, cell["repacked_archive_id"], cell["cell"]),
+                contour=spec.get("contour", 500.0),
+                bases=bases,
+                offset=(CELL * (cn - 50), CELL * (cm - 50)),
+            )
+            for tile in result["tiles"]:
+                drawn[tile["target"]] = tile
+        report["map_tiles"] = list(drawn.values())
+        archives += report["map_tiles"]
     within_budget(len(archives), "The new land")
     report["archives"] = archives
     return report

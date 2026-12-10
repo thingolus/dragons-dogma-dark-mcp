@@ -842,17 +842,42 @@ except for one building's lower level with its stairs (13% of its pixels
 drawn), and stage 240 has `u01` to `u03` and `d01a` tiles at many
 positions. Surface ground is drawn on the plain tiles only.
 
-The open world's map (`map\st100`, 66 tiles) did not fit the same way:
-the edge score against wall collision gathered from every cell
-(`map_fit_world.py`) found no placement that traces the coast (best
-two-way score 40.9, against 7 to 15 for the interiors). It needs
-landmarks, and possibly a different projection; region edits are not
-drawn on the world map. The coarse fit of Cassardis (stage 200) gives a similar scale
+### The open world's map
+
+The open world's map (`map\st100`) is 8 by 8 tiles of 512 pixels: rows 00-07,
+columns 01-08, and two `a` variants. Matching its edges against wall
+collision found no placement (best two-way score 40.9, against 7 to 15 for
+the interiors).
+
+What does match is the picture itself. The map's pale clearings and paths
+correspond to the minimaps' walkable (white) areas. A world mask was built
+from every minimap tile, each over its terrain cell with row 0 at the south
+edge. An FFT cross-correlation against the map's pale pixels was run over
+eight orientations and scales of 40-140 units per pixel. Every threshold
+gave the same answer:
+
+- rows run along +z and columns along +x;
+- about 116-118 units per full-resolution pixel;
+- one offset.
+
+A direct search around that (every 300 units, every half unit of scale)
+peaks at 117.0-117.5 with the map's corner at about x -260,000,
+z -140,000. That fits round numbers: 480,000 units over 4,096 pixels is
+117.1875 per pixel, with the corner at exactly (-260,000, -140,000). An
+overlay of the walkable mask at those values sits on the pale areas
+everywhere the minimaps reach. In the code's convention (x at tile column 0,
+with columns named from 01) the calibration is (117.1875, -320000,
+-140000).
+
+The map shows south at the top in these terms: smaller z is higher on the
+image. Probes: scratch `worldmap_masks.py`, `worldfit/fit.py`,
+`worldfit/refine.py`, `worldfit/overlay.py`.
+
+The coarse fit of Cassardis (stage 200) gives a similar scale
 (11.2 at 1/12, where Gran Soren gave 11.0), so the scale may be shared,
 but each stage's offset differs and has to be found per stage. With a
-calibration a map tile could be redrawn for new ground; that still needs
-a BC1 encoder for the TEX writer (the round trip today takes DDS files
-made elsewhere).
+calibration a map tile can be redrawn for new ground (`redraw_map_tiles`,
+which has its own BC1 encoder); the open world's tiles now can be too.
 
 ## Zones (`.zon`)
 

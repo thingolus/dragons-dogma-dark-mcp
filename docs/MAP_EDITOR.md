@@ -636,7 +636,7 @@ cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
 minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
 the old ground between. NC6 is NC4 with the objects of two shipped cells
 on two of the new ones, and NC7 is NC6 with a place name. NC8 is a single
-cloned cell.
+cloned cell, and NC9 is NC8 drawn on the world map.
 
 ## The map screen
 
@@ -650,6 +650,13 @@ contour lines every `contour` units. Each touched tile comes back as its
 own private repacked archive, to be applied with the stage's archives. Tiles with a
 `d<NN>` or `u<NN>` suffix are other floors of the map (a lower level, an
 upper storey) and are left alone.
+
+The open world's map is calibrated too (stage 100: 117.1875 units per
+pixel). It was fitted by matching the map's pale clearings against the
+minimaps' walkable areas. For a new cell, give `cell`, since its model is
+cell-local; contours every 500 units suit that scale. `new_land` draws
+every new cell with `map`, and so does the viewer's "draw on the world
+map" box. Tiles shared by several cells accumulate the drawing.
 
 The calibration is not in the game files and is measured per stage (see
 the research notes). Gran Soren (220, and 230 after the dragon) is `11.6, -17568, -23841`, Cassardis (200) `12.2, -15756, -18803`, the Encampment (210) `11.46, -17447, -11981`. Drawing

@@ -636,8 +636,9 @@ def register_tools(mcp, app):
         x_at_column_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
         z_at_row_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
         contour: Annotated[float, Field(ge=1, le=100000)] = 50.0,
+        cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")] | None = None,
     ) -> Result:
-        """Draw a candidate's new ground (one mesh, or several, of a model in a candidate master archive, e.g. the new_meshes replace_stage_ground reports: grass and rock are two) onto the stage's map-screen tiles as relief shading and contour lines, re-encoding each touched tile; returns private repacked tile archives. The calibration (units per map pixel, world x of tile column 0, world z of row 0) is measured per stage, not read from the game; leave it out for a stage with a measured one (Cassardis, 200: 12.2, -15756, -18803; Gran Soren, 220: 11.6, -17568, -23841). Not seen in the game."""
+        """Draw a candidate's new ground (one mesh, or several, of a model in a candidate master archive, e.g. the new_meshes replace_stage_ground reports: grass and rock are two) onto the stage's map-screen tiles as relief shading and contour lines, re-encoding each touched tile; returns private repacked tile archives. The calibration (units per map pixel, world x of tile column 0, world z of row 0) is measured per stage, not read from the game; leave it out for a stage with a measured one (Cassardis, 200: 12.2, -15756, -18803; Gran Soren, 220: 11.6, -17568, -23841; the open world, 100: 117.1875, -320000, -140000, fitted against the minimaps). For an open-world cell's model, which is cell-local, give its cell; contours every 500 suit the world map's scale. Not seen in the game."""
 
         def run():
             from .common import ToolFailure
@@ -650,6 +651,12 @@ def register_tools(mcp, app):
                     "invalid_parameters", "Give units_per_pixel, x_at_column_0 and z_at_row_0 together, or none."
                 )
             calibration = None if units_per_pixel is None else tuple(given)
+            offset = (0.0, 0.0)
+            if cell is not None:  # an open-world cell's model is cell-local
+                from .new_cells import parse_cell
+
+                cm, cn = parse_cell(cell)
+                offset = (10000.0 * (cn - 50), 10000.0 * (cm - 50))
             return draw(
                 app.config,
                 app.assets,
@@ -659,6 +666,7 @@ def register_tools(mcp, app):
                 mesh,
                 calibration,
                 contour,
+                offset=offset,
             )
 
         return await app.invoke("redraw_map_tiles", run)

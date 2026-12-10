@@ -959,3 +959,45 @@ def test_one_new_land_run_never_gives_two_entries_the_same_set_number(developmen
     )
     entries = [e["entry"].rsplit("_", 1)[-1] for item in report["layouts"] for e in item["entries"]]
     assert entries == ["e146", "e147"]
+
+
+def test_new_land_draws_its_cells_on_the_world_map(development):
+    from test_png_import import gradient, tex
+    from test_stage_check import archive
+
+    from ddda_mcp.map_tiles import KNOWN_CALIBRATIONS
+    from ddda_mcp.new_cells import new_land
+    from ddda_mcp.textures import decode, from_image
+
+    scale, x0, z0 = KNOWN_CALIBRATIONS[100]
+    assert scale == pytest.approx(117.1875) and (x0, z0) == (-320000.0, -140000.0)
+    donor_world(development)
+    # Cell 51m53n spans x 30000-40000, z 10000-20000: tile column (30000 + 320000) // 60000 = 5, row 2.
+    folder = development.game / "nativePC/rom/map/st100"
+    folder.mkdir(parents=True)
+    texture = from_image(tex(512, 512, 1), 512, 512, gradient(512, 512))
+    (folder / "map100_0205_ID.arc").write_bytes(
+        archive([("id/map/st100/map100_0205_ID", 0x241F5DEB, texture)])
+    )
+    (folder / "map100_0201_ID.arc").write_bytes(
+        archive([("id/map/st100/map100_0201_ID", 0x241F5DEB, texture)])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m53n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "map": True,
+        "hills": [{"x": 35000.0, "z": 15000.0, "height": 2000.0, "radius": 3000.0}],
+    }
+    report = new_land(assets, development, spec)
+    assert [t["tile"] for t in report["map_tiles"]] == [[2, 5]]  # the far tile is left alone
+    _, raw = assets.read(report["map_tiles"][0]["repacked_archive_id"], "asset_archive")
+    _w, _h, after = decode(unpack_entry(raw, arc_table(raw)[0]))
+    _w, _h, before = decode(texture)
+    # The hill's centre: map pixel ((35000 - x0) / scale - 5 * 512, (15000 - z0) / scale - 2 * 512).
+    px, py = int((35000 - x0) / scale) - 5 * 512, int((15000 - z0) / scale) - 2 * 512
+    i = 4 * (py * 512 + px)
+    assert after[i : i + 3] != before[i : i + 3]
+    assert report["map_tiles"][0]["verdict"] == "clean"

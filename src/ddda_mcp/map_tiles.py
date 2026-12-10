@@ -27,6 +27,10 @@ KNOWN_CALIBRATIONS = {
     210: (11.46, -17447.0, -11981.0),  # the Encampment
     220: (11.6, -17568.0, -23841.0),  # Gran Soren
     230: (11.6, -17568.0, -23841.0),  # Gran Soren after the dragon: same map frame as 220
+    # The open world: 480,000 units over the 4,096-pixel map (8 by 8 tiles, columns named 01-08), its
+    # corner at x -260,000, z -140,000; column 0 would start one tile further west. Fitted against the
+    # minimaps' walkable areas (docs/MAP_EDITOR_RESEARCH.md, "The open world's map").
+    100: (480000.0 / 4096, -320000.0, -140000.0),
 }
 LIGHT = (0.45, 0.8, 0.4)
 
@@ -77,7 +81,7 @@ def draw_tile(rgba, w, h, row, col, calibration, height_at, contour=50.0, streng
 
 
 def redraw_map_tiles(
-    config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0, bases=None
+    config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0, bases=None, offset=(0.0, 0.0)
 ):
     """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives.
 
@@ -85,7 +89,8 @@ def redraw_map_tiles(
     grid position is drawn: the d<NN> and u<NN> variants are other floors of the map (a d01 tile of
     Gran Soren shows one building's lower level on blank parchment), and surface ground does not
     belong on them; they are listed as skipped. `bases` ({target: (archive id, bytes)}, from
-    candidate_bases) makes tiles continue from earlier candidates, so drawings accumulate.
+    candidate_bases) makes tiles continue from earlier candidates, so drawings accumulate. `offset`
+    (x, z) is added to the model's coordinates: open-world cell models are cell-local.
     """
     bases = bases or {}
     if calibration is None:
@@ -118,6 +123,9 @@ def redraw_map_tiles(
         invalid(f"The candidate holds no single model called {model_name}.")
     meshes = set(mesh) if isinstance(mesh, (list, tuple, set)) else {mesh}  # one mesh or several
     vertices, triangles, _ = model_triangles(unpack_entry(raw, rows[0]), meshes=meshes)
+    dx, dz = (float(v) for v in offset)
+    if dx or dz:
+        vertices = [(x + dx, y, z + dz) for x, y, z in vertices]
     if not triangles:
         invalid(f"Mesh {mesh} of {model_name} has no readable triangles.")
     query = surface_query(vertices, triangles)
