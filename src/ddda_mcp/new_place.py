@@ -309,6 +309,13 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                 cut_stats = {"removed_triangles": 0}
         replaced[collisions[name]["index"]] = (raw, "ddda_collision_new_ground_v1")
         physics = raw if physics is None else physics
+        if cut_stats and cut_stats.get("removed_triangles"):
+            # Rebuilt parts move to the end, so find the new part again in the file as written.
+            after = [
+                p for p in collision_summary(raw)["parts"]
+                if p["triangles"] == new_part["triangles"] and p["group"] == new_part["group"] and p["box_min"] == new_part["box_min"]
+            ]
+            new_part = after[-1] if after else new_part
         collision_report.append({"entry": name, "cut": cut_stats, "new_part": new_part})
 
     placements, layout_archives = None, []
@@ -499,7 +506,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         if edits:
             ours = {a["target"]: a["repacked_archive_id"] for a in archives}
             pairs = list(ours.items()) + [(t, i) for t, (i, _raw) in bases.items() if t not in ours]
-            snapped = edit_start_points(assets, config, stage, edits, pairs)
+            snapped = edit_start_points(assets, config, stage, edits, pairs, base_limit)
             by_target = {a["target"]: a for a in archives}
             for moved in snapped["archives"]:
                 by_target[moved["target"]] = {
@@ -806,7 +813,8 @@ def replace_world_region(assets, config, spec):
                     "template_mesh": next(mesh["mesh"] for mesh in model["meshes"] if mesh["writable"]),
                     "remove_meshes": [mesh["mesh"] for mesh in model["meshes"]],
                     "collision": [f"st100h_{cell}_mrg00"],
-                    "cut_regions": [{"x": cx + GRID_SCALE / 2, "z": cz + GRID_SCALE / 2, "radius": GRID_SCALE * 0.75}],
+                    # Exactly the cell: floor triangles of the collision file that lie outside it stay.
+                    "cut_regions": [{"x_min": cx, "x_max": cx + GRID_SCALE, "z_min": cz, "z_max": cz + GRID_SCALE}],
                     "drape_waypoints": bool(spec.get("drape_waypoints")),
                     "reseat_placements": bool(spec.get("reseat_placements")),
                     "snap_start_points": bool(spec.get("snap_start_points")),
@@ -816,8 +824,8 @@ def replace_world_region(assets, config, spec):
                 base_limit=256,
             )
             for archive in report["archives"]:
-                if "/split/" not in archive["target"]:
-                    chain[archive["target"]] = archive  # with its own check result
+                # Rebuilt cell archives go into the chain too, so later cells read their new collision.
+                chain[archive["target"]] = archive  # with its own check result
             cells.append(
                 {
                     "cell": cell,
@@ -832,11 +840,20 @@ def replace_world_region(assets, config, spec):
     built = [c for c in cells if "archive" in c]
     if not built:
         raise ToolFailure("invalid_parameters", "No cell of the region could be rebuilt.")
-    archives = [c["archive"] for c in built] + [archive for _target, archive in sorted(chain.items())]
+    done = {c["cell"] for c in built}
+    warnings = []
+    for c in cells:
+        if "skipped" not in c:
+            continue
+        m, n = (int(v) for v in c["cell"][:-1].split("m"))
+        if any(f"{m + dm}m{n + dn}n" in done for dm, dn in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            warnings.append(f"Cell {c['cell']} was skipped ({c['skipped']}); its rebuilt neighbours meet its old ground without blending.")
+    archives = [archive for _target, archive in sorted(chain.items())]
     return {
         "region": {"m": [m0, m1], "n": [n0, n1], "origin": [x0, z0], "size": [size_x, size_z]},
         "edge_blend": blend_stats,
         "cells": cells,
+        "warnings": warnings,
         "archives": archives,
         "next_step": "Check every archive together with scripts/stage_profile.py check (one --target/--asset pair "
         "each) or save them as one candidate; apply them together.",

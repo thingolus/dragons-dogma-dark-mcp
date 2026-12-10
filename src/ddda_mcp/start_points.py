@@ -32,7 +32,7 @@ def _f32(value):
     return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
-def edit_start_points(assets, config, stage, edits, base_archives=()):
+def edit_start_points(assets, config, stage, edits, base_archives=(), base_limit=16):
     """Move start positions of a stage. Returns private repacked archives; nothing is deployed.
 
     Each edit names a record by role and record number and must give the
@@ -48,7 +48,7 @@ def edit_start_points(assets, config, stage, edits, base_archives=()):
 
     if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
         invalid("Give 1-32 start position edits.")
-    bases = candidate_bases(config, assets, list(base_archives))
+    bases = candidate_bases(config, assets, list(base_archives), base_limit)
     overrides = {target: raw for target, (_id, raw) in bases.items()}
     known = {}
     for point in stage_start_points(config, stage, overrides):
