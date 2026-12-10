@@ -49,20 +49,29 @@ def iter_arc(raw):
         yield i, name.split(b"\0", 1)[0].decode("ascii", "replace"), kind, offset, packed, flags & 0x1FFFFFFF
 
 
+_ROWS_CACHE = {}  # (root, stage) -> (listing, rows): resolving every path is most of the cost
+
+
 def stage_archive_rows(config, stage):
     root = native_root(config)
-    rows = []
+    listing = []
     for pattern in ("rom/stage/**/*.arc", "rom/dl1/**/*.arc"):
         for path in sorted(root.glob(pattern)):
             row = classify(path.relative_to(root).as_posix())
             if row is None or row["stage"] != stage or row["domain"] not in {"stage", "dl1"}:
                 continue
-            rows.append((contained(root, path), row))
-            if len(rows) > MAX_SCENE_ARCHIVES:
+            listing.append((path, row))
+            if len(listing) > MAX_SCENE_ARCHIVES:
                 raise ToolFailure("scene_limit", "Stage scene covers at most 2,000 archives.")
-    if not rows:
+    if not listing:
         raise ToolFailure("stage_not_found", "No archives classify to this stage.")
-    return rows
+    key, names = (str(root), stage), tuple(str(path) for path, _row in listing)
+    cached = _ROWS_CACHE.get(key)
+    if cached is not None and cached[0] == names:
+        return list(cached[1])  # the same files as last time: their containment was checked then
+    rows = [(contained(root, path), row) for path, row in listing]
+    _ROWS_CACHE[key] = (names, rows)
+    return list(rows)
 
 
 def stage_start_points(config, stage, overrides=None):
@@ -375,7 +384,19 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None):
         rows = cache[("rows", stage)] = stage_archive_rows(config, stage)
     open_world = any(row["cell_m"] is not None for _path, row in rows)
     found, resources = set(), 0
-    for path, row in rows:
+    chosen = rows
+    if open_world:
+        # Only the cells around the point can reach it (2,000 of margin is well inside a cell).
+        index = cache.get(("cells", stage))
+        if index is None:
+            index = cache[("cells", stage)] = {}
+            for path, row in rows:
+                if row["layer"] == "split" and row["cell_m"] is not None:
+                    index.setdefault((row["cell_m"], row["cell_n"]), []).append((path, row))
+        m = int(z // GRID_SCALE) + GRID_BASE
+        n = int(x // GRID_SCALE) + GRID_BASE
+        chosen = [item for dm in (-1, 0, 1) for dn in (-1, 0, 1) for item in index.get((m + dm, n + dn), ())]
+    for path, row in chosen:
         if row["layer"] != ("split" if open_world else "master"):
             continue
         if open_world:

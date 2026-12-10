@@ -145,6 +145,44 @@ def cell_target(m, n):
     return f"nativePC/rom/stage/stage100/split/m{m // 10 * 10}/n{n // 10 * 10}/st100_{m}m{n}n.arc"
 
 
+_SURFACES = {}  # (asset store, archive id) -> ((dx, dz), query); stored archives never change
+
+
+def new_cell_surface(assets, asset_id):
+    """((x, z) offset, cell-local surface query) of a new-cell terrain candidate, built once per archive."""
+    from .assets import arc_table, unpack_entry
+    from .sbc import model_triangles
+    from .stage_scene import GRID_BASE, GRID_SCALE
+    from .terrain import surface_query
+
+    key = (str(assets.root), asset_id)
+    if key in _SURFACES:
+        return _SURFACES[key]
+    data, raw = assets.read(asset_id, "asset_archive")
+    if data.get("format") != NEW_ARCHIVE or data.get("kind", "terrain") != "terrain":
+        invalid("Ground archives must be new-cell terrain candidates (add_world_cell).")
+    gm, gn = parse_cell(data.get("cell"))
+    row = next(
+        (r for r in arc_table(raw) if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{gm}m{gn}n")),
+        None,
+    )
+    if row is None:
+        invalid("A ground archive has no terrain model.")
+    vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
+    if len(_SURFACES) > 256:
+        _SURFACES.clear()
+    _SURFACES[key] = (
+        (GRID_SCALE * (gn - GRID_BASE), GRID_SCALE * (gm - GRID_BASE)),
+        surface_query(vertices, triangles),
+    )
+    return _SURFACES[key]
+
+
+def packed_of(raw, row):
+    """An archive entry's compressed stream as stored, to copy it without compressing it again."""
+    return raw[row["offset"] : row["offset"] + row["packed_size"]]
+
+
 def build_archive(entries):
     """ARC v7 bytes from [(name, type_hash, payload, quality)]; payloads deflated, data 16-byte aligned."""
     if not 1 <= len(entries) <= 8192:
@@ -153,11 +191,14 @@ def build_archive(entries):
     body = bytearray()
     # Every shipped v7 archive starts its payloads at a 32 KiB multiple (0x8000 here).
     start = max(0x8000, (8 + len(table) + 0x7FFF) & ~0x7FFF)
-    for number, (name, kind, payload, quality) in enumerate(entries):
+    for number, entry in enumerate(entries):
+        # (name, type, payload, quality) or with a fifth item: the payload's compressed stream as a
+        # shipped archive stores it, kept as it is (callers verify every entry after building).
+        name, kind, payload, quality = entry[:4]
         encoded = name.encode("ascii")
         if len(encoded) >= 64:
             invalid(f"Entry name too long: {name}")
-        packed = zlib.compress(payload, 9)
+        packed = entry[4] if len(entry) > 4 and entry[4] is not None else zlib.compress(payload, 6)
         offset = start + len(body)
         struct.pack_into(
             "<64sIIII", table, 80 * number, encoded, kind, len(packed), len(payload) | (quality << 29), offset
@@ -583,7 +624,8 @@ def new_world_cells(
             )
 
         entries = [
-            (r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"]) for r in textures + extras
+            (r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"], packed_of(donor, r))
+            for r in textures + extras
         ]
         if mrl_row:
             entries.append((rename(mrl_row["name"]), MRL_TYPE, mrl, mrl_row["quality"]))
@@ -593,7 +635,7 @@ def new_world_cells(
             entries.append((rename(e_row["name"]), SBC_TYPE, generated(e_row)[0], e_row["quality"]))
         raw = build_archive(entries)
         table = arc_table(raw)
-        for (name, kind, payload, _q), row in zip(entries, table, strict=True):
+        for (name, kind, payload, *_rest), row in zip(entries, table, strict=True):
             if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
                 raise ToolFailure("asset_invalid", "The new cell archive did not read back as written.")
         check = validate(raw, None, cell_local=True)
@@ -875,7 +917,7 @@ def new_cell_layout(
         report.append({"from": name, "entry": new_name.rsplit(chr(92), 1)[-1], "records": moved})
     raw = build_archive(out_entries)
     table = arc_table(raw)
-    for (name, kind, payload, _q), row in zip(out_entries, table, strict=True):
+    for (name, kind, payload, *_rest), row in zip(out_entries, table, strict=True):
         if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
             raise ToolFailure("asset_invalid", "The new layout archive did not read back as written.")
     check = validate(raw, None, cell_local=True)
@@ -999,10 +1041,8 @@ def new_cell_waypoints(
     (render_minimap; it covers the terrain cell of the same name). The tile has no links into neighbouring tiles (see link_waypoint_tiles).
     """
     from .assets import arc_table, unpack_entry
-    from .sbc import model_triangles
     from .stage_check import validate
     from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
-    from .terrain import surface_query
     from .way import build_way, edge_cost, parse_way
 
     m, n = parse_cell(cell)
@@ -1019,25 +1059,7 @@ def new_cell_waypoints(
         invalid("walkable (the minimap's slope limit, rise over run) is 0.05-5.")
     if len(ground_archive_ids) > 16:
         invalid("Give at most 16 new-cell ground archives.")
-    surfaces = []
-    for asset_id in ground_archive_ids:
-        data, raw = assets.read(asset_id, "asset_archive")
-        if data.get("format") != NEW_ARCHIVE or data.get("kind", "terrain") != "terrain":
-            invalid("Ground archives must be new-cell terrain candidates (add_world_cell).")
-        gm, gn = parse_cell(data.get("cell"))
-        row = next(
-            (
-                r
-                for r in arc_table(raw)
-                if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{gm}m{gn}n")
-            ),
-            None,
-        )
-        if row is None:
-            invalid("A ground archive has no terrain model.")
-        vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
-        offset = (GRID_SCALE * (gn - GRID_BASE), GRID_SCALE * (gm - GRID_BASE))
-        surfaces.append((offset, surface_query(vertices, triangles)))
+    surfaces = [new_cell_surface(assets, asset_id) for asset_id in ground_archive_ids]
     cache = {}
 
     def ground(x, z):
@@ -1095,7 +1117,7 @@ def new_cell_waypoints(
         entries.append((texture_name, TEX_TYPE, from_image(template, 256, 256, rgba), quality))
         drawn = {"entry": texture_name, "walkable_share": round(rgba[0::4].count(255) / 65536, 3)}
     raw = build_archive(entries)
-    for (entry_name, kind, payload, _q), row in zip(entries, arc_table(raw), strict=True):
+    for (entry_name, kind, payload, *_rest), row in zip(entries, arc_table(raw), strict=True):
         if row["name"] != entry_name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
             raise ToolFailure("asset_invalid", "The new waypoint archive did not read back as written.")
     check = validate(raw, None, cell_local=True)
@@ -1389,34 +1411,8 @@ def new_land(assets, config, spec):
 
 def new_ground_query(assets, ground_archive_ids):
     """(x, z) -> highest height of the given new-cell terrain candidates there, or None."""
-    from .assets import arc_table, unpack_entry
-    from .sbc import model_triangles
-    from .stage_scene import GRID_BASE, GRID_SCALE
-    from .terrain import surface_query
 
-    surfaces = []
-    for asset_id in ground_archive_ids:
-        data, raw = assets.read(asset_id, "asset_archive")
-        if data.get("format") != NEW_ARCHIVE or data.get("kind", "terrain") != "terrain":
-            invalid("Ground archives must be new-cell terrain candidates (add_world_cell).")
-        gm, gn = parse_cell(data.get("cell"))
-        row = next(
-            (
-                r
-                for r in arc_table(raw)
-                if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{gm}m{gn}n")
-            ),
-            None,
-        )
-        if row is None:
-            invalid("A ground archive has no terrain model.")
-        vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
-        surfaces.append(
-            (
-                (GRID_SCALE * (gn - GRID_BASE), GRID_SCALE * (gm - GRID_BASE)),
-                surface_query(vertices, triangles),
-            )
-        )
+    surfaces = [new_cell_surface(assets, asset_id) for asset_id in ground_archive_ids]
 
     def query(x, z):
         found = []
@@ -1884,12 +1880,12 @@ def new_cell_props(
         if donor_id in row["name"]:
             dropped.append({"entry": row["name"], "reason": "named after the donor cell; meaning not known"})
             continue
-        entries.append((row["name"], row["type_hash"], payload, row["quality"]))
+        entries.append((row["name"], row["type_hash"], payload, row["quality"], packed_of(donor, row)))
     if not layouts:
         invalid(f"The donor's detail archive has no layouts with letters {list(letters)}.")
     raw = build_archive(entries)
     table = arc_table(raw)
-    for (name, kind, payload, _q), row in zip(entries, table, strict=True):
+    for (name, kind, payload, *_rest), row in zip(entries, table, strict=True):
         if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
             raise ToolFailure("asset_invalid", "The new detail archive did not read back as written.")
     check = validate(raw, None, cell_local=True)

@@ -240,25 +240,39 @@ def _build_bvh(boxes):
     nodes = []
 
     def union(indices):
-        lo = [min(boxes[i][0][k] for i in indices) for k in range(3)]
-        hi = [max(boxes[i][1][k] for i in indices) for k in range(3)]
-        return lo, hi
+        # One pass over the boxes (the same minima and maxima as per-axis min/max, faster).
+        (lx, ly, lz), (hx, hy, hz) = boxes[indices[0]]
+        for i in indices[1:]:
+            (ax, ay, az), (bx, by, bz) = boxes[i]
+            if ax < lx:
+                lx = ax
+            if ay < ly:
+                ly = ay
+            if az < lz:
+                lz = az
+            if bx > hx:
+                hx = bx
+            if by > hy:
+                hy = by
+            if bz > hz:
+                hz = bz
+        return [lx, ly, lz], [hx, hy, hz]
 
-    def split(indices):
+    def split(indices, box):
         if len(indices) <= 4:
             return [[i] for i in indices]
-        lo, hi = union(indices)
+        lo, hi = box
         axis = max(range(3), key=lambda k: hi[k] - lo[k])
         ordered = sorted(indices, key=lambda i: boxes[i][0][axis] + boxes[i][1][axis])
         size = -(-len(ordered) // 4)
         return [ordered[i : i + size] for i in range(0, len(ordered), size)]
 
-    def emit(indices):
+    def emit(indices, box):
         slot = len(nodes)
         nodes.append(None)
         mask, children, slot_boxes = 0, [0, 0, 0, 0], [([0.0] * 3, [0.0] * 3)] * 4
         pending = []
-        for position, group in enumerate(split(indices)):
+        for position, group in enumerate(split(indices, box)):
             if len(group) == 1:
                 mask |= 0x10 << position
                 children[position] = group[0]
@@ -266,13 +280,14 @@ def _build_bvh(boxes):
             else:
                 mask |= 1 << position
                 slot_boxes[position] = union(group)
-                pending.append((position, group))
+                pending.append((position, group, slot_boxes[position]))
         nodes[slot] = [mask, children, slot_boxes]
-        for position, group in pending:
-            children[position] = emit(group)
+        for position, group, group_box in pending:
+            children[position] = emit(group, group_box)  # the box this node already holds for the group
         return slot
 
-    emit(list(range(len(boxes))))
+    everything = list(range(len(boxes)))
+    emit(everything, union(everything) if everything else ([0.0] * 3, [0.0] * 3))
     return nodes
 
 

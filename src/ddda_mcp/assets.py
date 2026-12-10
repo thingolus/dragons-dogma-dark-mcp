@@ -374,7 +374,7 @@ class Assets:
             expected = hashlib.sha256(before).hexdigest()
             if replacement["expected_sha256"] != expected or len(value) > MAX_ENTRY:
                 raise ToolFailure("asset_conflict", "Original entry differs or replacement is too large.")
-            packed = zlib.compress(value, 9)
+            packed = zlib.compress(value, 6)  # zlib's default, as every shipped entry (header 0x78 0x9c)
             offset = (len(result) + 15) & ~15
             result.extend(b"\0" * (offset - len(result)))
             result.extend(packed)

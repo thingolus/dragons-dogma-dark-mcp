@@ -321,6 +321,7 @@ def _alpha_block(alphas):
 def encode_bc(w, h, rgba, bc3=False):
     """BC1 (or BC3 with alpha) blocks for an RGBA image; edge blocks repeat the last row and column."""
     out = bytearray()
+    colour_blocks, alpha_blocks = {}, {}  # identical blocks (flat areas, masks) are encoded once
     for by in range((h + 3) // 4):
         for bx in range((w + 3) // 4):
             pixels, alphas = [], []
@@ -330,8 +331,14 @@ def encode_bc(w, h, rgba, bc3=False):
                 pixels.append(tuple(rgba[at : at + 3]))
                 alphas.append(rgba[at + 3])
             if bc3:
-                out += _alpha_block(alphas)
-            out += _color_block(pixels)
+                key = tuple(alphas)
+                if key not in alpha_blocks:
+                    alpha_blocks[key] = _alpha_block(alphas)
+                out += alpha_blocks[key]
+            key = tuple(pixels)
+            if key not in colour_blocks:
+                colour_blocks[key] = _color_block(pixels)
+            out += colour_blocks[key]
     return bytes(out)
 
 
