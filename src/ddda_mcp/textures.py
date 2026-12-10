@@ -1,7 +1,10 @@
-"""DDDA TEX 0x99 / DDS round trips and BC texture previews. MIT, Thingolus.
+"""DDDA TEX 0x99 / DDS round trips, PNG import and BC texture previews. MIT, Thingolus.
 
 The original TEX metadata and mip offsets are retained on import. Decoding is
 for inspection: channel-packed normal/material maps are shown as stored RGBA.
+PNG import encodes BC1/BC3 here (endpoints at the ends of each 4 by 4
+block's principal colour axis, a box-filtered mip chain): a plain encoder,
+not a quality-tuned one, and no colour-space conversion.
 """
 
 import hashlib
@@ -170,6 +173,203 @@ def png(w, h, rgba):
     )
 
 
+MAX_PIXELS = 4194304
+
+
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    return a if pa <= pb and pa <= pc else b if pb <= pc else c
+
+
+def read_png(data):
+    """(width, height, RGBA bytes) of an 8-bit, non-interlaced grey, grey+alpha, RGB or RGBA PNG."""
+    if len(data) < 45 or data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) > MAX_ENTRY + 128:
+        raise ToolFailure("texture_invalid", "Expected a bounded PNG file.")
+    pos, header, idat = 8, None, bytearray()
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        kind = data[pos + 4 : pos + 8]
+        payload = data[pos + 8 : pos + 8 + length]
+        if len(payload) != length or pos + 12 + length > len(data):
+            raise ToolFailure("texture_invalid", "Truncated PNG chunk.")
+        if struct.unpack_from(">I", data, pos + 8 + length)[0] != zlib.crc32(kind + payload):
+            raise ToolFailure("texture_invalid", "PNG chunk checksum differs.")
+        if kind == b"IHDR":
+            header = payload
+        elif kind == b"IDAT":
+            idat += payload
+        elif kind == b"IEND":
+            break
+        pos += 12 + length
+    if header is None or len(header) != 13:
+        raise ToolFailure("texture_invalid", "PNG has no header.")
+    w, h, depth, color, compression, filtering, interlace = struct.unpack(">2I5B", header)
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color)
+    if depth != 8 or channels is None or compression or filtering or interlace:
+        raise ToolFailure("texture_unsupported", "Use an 8-bit, non-interlaced grey, RGB or RGBA PNG.")
+    if not (1 <= w <= 8191 and 1 <= h <= 8191 and w * h <= MAX_PIXELS):
+        raise ToolFailure("texture_unsupported", "PNG dimensions are out of bounds.")
+    stride = w * channels
+    try:
+        raw = zlib.decompressobj().decompress(bytes(idat), (stride + 1) * h + 1)
+    except zlib.error as exc:
+        raise ToolFailure("texture_invalid", "PNG image data does not decompress.") from exc
+    if len(raw) != (stride + 1) * h:
+        raise ToolFailure("texture_invalid", "PNG image data has the wrong length.")
+    rows, previous = [], bytearray(stride)
+    for y in range(h):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+        if kind > 4:
+            raise ToolFailure("texture_invalid", "Unknown PNG row filter.")
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up = previous[i]
+            corner = previous[i - channels] if i >= channels else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 255
+            elif kind == 2:
+                line[i] = (line[i] + up) & 255
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                line[i] = (line[i] + _paeth(left, up, corner)) & 255
+        rows.append(line)
+        previous = line
+    out = bytearray(w * h * 4)
+    for y, line in enumerate(rows):
+        for x in range(w):
+            p = line[x * channels : (x + 1) * channels]
+            r, g, b, a = (
+                (p[0], p[0], p[0], 255) if channels == 1
+                else (p[0], p[0], p[0], p[1]) if channels == 2
+                else (p[0], p[1], p[2], 255) if channels == 3
+                else (p[0], p[1], p[2], p[3])
+            )
+            out[(y * w + x) * 4 : (y * w + x) * 4 + 4] = bytes((r, g, b, a))
+    return w, h, bytes(out)
+
+
+def _to565(color):
+    r, g, b = color
+    return ((r * 31 + 127) // 255) << 11 | ((g * 63 + 127) // 255) << 5 | ((b * 31 + 127) // 255)
+
+
+def _endpoints(pixels):
+    """Ends of the block's colours along their principal axis (power iteration on the covariance)."""
+    mean = [sum(p[c] for p in pixels) / 16 for c in range(3)]
+    cov = [[sum((p[i] - mean[i]) * (p[j] - mean[j]) for p in pixels) for j in range(3)] for i in range(3)]
+    # Start along the widest channel range, signed by covariance with that channel, so the
+    # iteration cannot begin orthogonal to the answer (as (1, 1, 1) is for red against blue).
+    spread = [max(p[c] for p in pixels) - min(p[c] for p in pixels) for c in range(3)]
+    main = spread.index(max(spread))
+    axis = [spread[c] * (1.0 if cov[main][c] >= 0 else -1.0) for c in range(3)]
+    for _ in range(8):
+        axis = [sum(cov[i][j] * axis[j] for j in range(3)) for i in range(3)]
+        norm = max(abs(v) for v in axis)
+        if norm < 1e-9:
+            return tuple(round(m) for m in mean), tuple(round(m) for m in mean)
+        axis = [v / norm for v in axis]
+    length = sum(v * v for v in axis) ** 0.5
+    axis = [v / length for v in axis]
+    proj = [sum((p[c] - mean[c]) * axis[c] for c in range(3)) for p in pixels]
+    hi, lo = max(proj), min(proj)
+
+    def point(t):
+        return tuple(max(0, min(255, round(mean[c] + axis[c] * t))) for c in range(3))
+
+    return point(hi), point(lo)
+
+
+def _color_block(pixels):
+    """BC1 colour block (four-colour mode) for 16 RGB tuples."""
+    first_end, second_end = _endpoints(pixels)
+    c0, c1 = _to565(first_end), _to565(second_end)
+    if c0 < c1:
+        c0, c1 = c1, c0
+    if c0 == c1:
+        return struct.pack("<HHI", c0, c1, 0)
+    first, second = rgb565(c0), rgb565(c1)
+    palette = [
+        first,
+        second,
+        tuple((2 * a + b) // 3 for a, b in zip(first, second, strict=True)),
+        tuple((a + 2 * b) // 3 for a, b in zip(first, second, strict=True)),
+    ]
+    indices = 0
+    for i, p in enumerate(pixels):
+        best = min(range(4), key=lambda k: sum((p[c] - palette[k][c]) ** 2 for c in range(3)))
+        indices |= best << (2 * i)
+    return struct.pack("<HHI", c0, c1, indices)
+
+
+def _alpha_block(alphas):
+    a0, a1 = max(alphas), min(alphas)
+    if a0 == a1:
+        return bytes((a0, a1)) + b"\0" * 6
+    palette = [a0, a1] + [((7 - i) * a0 + i * a1) // 7 for i in range(1, 7)]
+    indices = 0
+    for i, a in enumerate(alphas):
+        indices |= min(range(8), key=lambda k: abs(a - palette[k])) << (3 * i)
+    return bytes((a0, a1)) + indices.to_bytes(6, "little")
+
+
+def encode_bc(w, h, rgba, bc3=False):
+    """BC1 (or BC3 with alpha) blocks for an RGBA image; edge blocks repeat the last row and column."""
+    out = bytearray()
+    for by in range((h + 3) // 4):
+        for bx in range((w + 3) // 4):
+            pixels, alphas = [], []
+            for i in range(16):
+                x, y = min(bx * 4 + i % 4, w - 1), min(by * 4 + i // 4, h - 1)
+                at = (y * w + x) * 4
+                pixels.append(tuple(rgba[at : at + 3]))
+                alphas.append(rgba[at + 3])
+            if bc3:
+                out += _alpha_block(alphas)
+            out += _color_block(pixels)
+    return bytes(out)
+
+
+def downsample(w, h, rgba):
+    """Half-size image by averaging 2 by 2 pixels (edges repeat)."""
+    nw, nh = max(1, w // 2), max(1, h // 2)
+    out = bytearray(nw * nh * 4)
+    for y in range(nh):
+        for x in range(nw):
+            total = [0, 0, 0, 0]
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    at = (min(2 * y + dy, h - 1) * w + min(2 * x + dx, w - 1)) * 4
+                    for c in range(4):
+                        total[c] += rgba[at + c]
+            out[(y * nw + x) * 4 : (y * nw + x) * 4 + 4] = bytes((v + 2) // 4 for v in total)
+    return nw, nh, bytes(out)
+
+
+def from_image(original, w, h, rgba):
+    """The original TEX with every mip re-encoded from an RGBA image of the same size."""
+    spec = texture(original)
+    if (w, h) != (spec["width"], spec["height"]):
+        raise ToolFailure(
+            "texture_incompatible", f"The image is {w} by {h}; the texture is {spec['width']} by {spec['height']}."
+        )
+    result = bytearray(original)
+    bc3 = spec["fourcc"] == "DXT5"
+    cw, ch, current = w, h, rgba
+    for level, (offset, size, mw, mh) in enumerate(spec["spans"]):
+        if level:
+            cw, ch, current = downsample(cw, ch, current)
+        if (cw, ch) != (mw, mh):
+            raise ToolFailure("texture_invalid", "Mip sizes differ from halving.")
+        blocks = encode_bc(cw, ch, current, bc3)
+        if len(blocks) != size:
+            raise ToolFailure("texture_invalid", "Encoded mip size differs from the texture's.")
+        result[offset : offset + size] = blocks
+    texture(bytes(result))
+    return bytes(result)
+
+
 class Textures:
     def __init__(self, assets):
         self.assets, self.config = assets, assets.config
@@ -228,3 +428,39 @@ class Textures:
                 "dds_sha256": expected_sha256,
             },
         )
+
+    def replace_png(self, entry_id, source_name, relative_path, expected_sha256):
+        self.config.require_development()
+        source = self.config.settings.mod_sources.get(source_name)
+        if source is None:
+            raise ToolFailure("mod_source", "Select a configured mod_sources directory.")
+        root = (self.config.root / source).resolve()
+        path = contained(root, root / relative_name(relative_path))
+        if (
+            path.suffix.lower() != ".png"
+            or path.stat().st_size > MAX_ENTRY + 128
+            or digest(path) != expected_sha256
+        ):
+            raise ToolFailure("texture_changed", "PNG file type, size or expected hash differs.")
+        image = path.read_bytes()
+        if hashlib.sha256(image).hexdigest() != expected_sha256:
+            raise ToolFailure("texture_changed", "PNG changed during import.")
+        data, raw = self.assets.read(entry_id, "asset_blob")
+        w, h, rgba = read_png(image)
+        changed = from_image(raw, w, h, rgba)
+        stored = self.assets.blob(
+            changed,
+            {
+                "base_id": entry_id,
+                "base_sha256": data["sha256"],
+                "format": "ddda_tex_0099",
+                "entry": data.get("entry"),
+                "game_path": data.get("game_path"),
+                "png_sha256": expected_sha256,
+            },
+        )
+        return {
+            **stored,
+            "encoder": "plain BC1/BC3: endpoints on each block's principal colour axis, box-filtered mips",
+            "native_acceptance": "unverified",
+        }

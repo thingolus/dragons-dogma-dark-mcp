@@ -508,8 +508,11 @@ buttons.
   already uses. One normal byte has unknown meaning. Materials can be read
   (texture bindings only) but not written, so there are no new shaders or
   material slots; a texture a material already uses can be exchanged
-  (`export_texture`, `import_texture_dds`), which changes every mesh that
-  uses it.
+  (`export_texture`, then `import_texture_dds` or `import_texture_png`),
+  which changes every mesh that uses it. PNG import needs an 8-bit image
+  of the texture's size and encodes BC1/BC3 with a plain built-in encoder
+  (a shipped map tile re-encodes at 57.7 dB; colour that varies in two
+  directions inside a 4 by 4 block loses detail, as with any BC1).
 - Generated collision uses single-triangle faces and a generated edge rule
   (about 97% agreement with shipped data). Surface group flag words are
   counted, not decoded: `0x1` is on floors and `0x2000` on walls, so put new

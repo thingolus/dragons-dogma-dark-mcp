@@ -2,7 +2,7 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. The current main branch implements 139 typed MCP tools, five resource routes and eight guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. The current main branch implements 140 typed MCP tools, five resource routes and eight guided workflow prompts over stdio (the 0.11.1 release has 103 tools and four resource routes). It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
 Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.11.1-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
@@ -22,7 +22,7 @@ Map editor work in progress (branch `map-editor`): stage inspection and a local 
 | --- | --- |
 | Native experiments | `run_native_experiment` |
 | General parameters | `inspect_game_parameters`, `edit_game_parameters`, `diff_game_parameters` |
-| Asset atlas and textures | `build_asset_index`, `search_assets`, `extract_indexed_asset`, `inspect_asset_references`, `export_texture`, `import_texture_dds` |
+| Asset atlas and textures | `build_asset_index`, `search_assets`, `extract_indexed_asset`, `inspect_asset_references`, `export_texture`, `import_texture_dds`, `import_texture_png` |
 | Native SDK events | `capture_native_sdk_events` |
 | Diagnostics and isolation | `capture_session_diagnostic`, `list_crash_reports`, `analyze_crash_report`, `create_mod_isolation`, `advance_mod_isolation`, `mod_isolation_status` |
 | Offline experiments | `experiment_catalog`, `create_experiment_plan`, `record_gameplay_observations`, `query_gameplay_events`, `replay_gameplay_experiment` |

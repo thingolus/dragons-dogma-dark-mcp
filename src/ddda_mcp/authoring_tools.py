@@ -115,3 +115,15 @@ def register_tools(mcp, app):
         return await app.invoke(
             "import_texture_dds", app.textures.replace, entry_id, source_name, relative_path, expected_sha256
         )
+
+    @mcp.tool(annotations=Write)
+    async def import_texture_png(
+        entry_id: str,
+        source_name: str,
+        relative_path: str,
+        expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+    ) -> Result:
+        """Import a hash-checked 8-bit PNG (grey, RGB or RGBA, same size as the texture) from configured mod_sources: every mip is re-encoded as BC1/BC3 by a plain built-in encoder; TEX metadata and mip offsets are kept. No colour-space conversion."""
+        return await app.invoke(
+            "import_texture_png", app.textures.replace_png, entry_id, source_name, relative_path, expected_sha256
+        )

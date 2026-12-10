@@ -40,6 +40,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "inspect_asset_references",
             "export_texture",
             "import_texture_dds",
+            "import_texture_png",
         ),
     ),
     Workflow("native_sdk_events", "Native SDK events", ("capture_native_sdk_events",)),
