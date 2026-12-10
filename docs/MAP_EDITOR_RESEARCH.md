@@ -905,11 +905,23 @@ added for the Rift (stage 615; see "Anatomy of a small stage"), recorded in
 `private/native-trial/candidate_R1.json`, `candidate_R2.json` and
 `candidate_N.json`; **R3** (R2 with the old collision cut out first,
 `candidate_R3.json`) followed with the collision cutter, and **G**
-(`candidate_G.json`) marks two place names. All fifteen pass
+(`candidate_G.json`) marks two place names. With T2 (below), all sixteen pass
 `scripts/stage_profile.py check`.
 
+Checking every candidate's geometry against the installed stage in the
+3D preview data (`candidate_diff3d.py`, without decimation) confirmed each
+does what it says: the stage 220 ramp adds 12 triangles in the expected
+box to the model, the collision or both; D2 lifts 742 triangles by 120; A
+and B change no triangle positions; S and L1 move vertices only; R1 to R3
+add their 512 or 8,192 triangles where intended. It also showed that T's
+collision, generated from the terrain alone, drops all 773 non-floor
+triangles of the cell's walked-on collision (0x2000 walls, 75 0x102090
+walls and six 0x2050 walls reaching y 80,000). **T2** keeps them: the
+installed collision with its 592 floor (0x1) triangles cut and T's terrain
+added as a part, recorded in `private/native-trial/candidate_T2.json`.
+
 Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2, R3 and N (a
-riftstone is enough to reach them), then S, L1, T.
+riftstone is enough to reach them), then S, L1, T2, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline
