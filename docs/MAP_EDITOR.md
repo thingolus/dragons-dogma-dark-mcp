@@ -535,6 +535,21 @@ file, whose format is not decoded. Objects keep the donor's arrangement,
 so pick a donor whose ground is like the new one. 50m46n, 63m53n and
 46m52n have the most placeables.
 
+A name for the new land comes from `name_world_place(text, x, y, z,
+radius)`. The place-name list has 22 blank slots (221 on) that no place
+area uses. The text goes into the first of them in every language, in
+both archives that hold the list. A place area pointing at it is then
+added to stage 100, copied from a region record such as Verda
+Woodlands. `new_land` does this with `name` (the area is centred on the
+block), and so does the viewer's "call it" field.
+
+Two things are not known:
+
+- New land usually lies partly inside an existing region's circle
+  (NC2's land is partly inside Deos Hills), and which overlapping area
+  the game shows has not been seen.
+- What a region record's second word (name + 681) points at is not known.
+
 AI waypoints come from `add_world_waypoints(cell, ground_archive_ids)`.
 Waypoint tiles use their own grid, a little smaller than the terrain grid,
 so a new area usually needs the tiles of its own cell names plus one row
@@ -594,7 +609,7 @@ observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
 cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
 minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
 the old ground between. NC6 is NC4 with the objects of two shipped cells
-on two of the new ones.
+on two of the new ones, and NC7 is NC6 with a place name.
 
 ## The map screen
 

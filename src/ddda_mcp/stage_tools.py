@@ -540,6 +540,28 @@ def register_tools(mcp, app):
         return await app.invoke("add_world_cell_props", run)
 
     @mcp.tool(annotations=Write)
+    async def name_world_place(
+        text: Annotated[str, Field(min_length=1, max_length=60)],
+        x: Coordinate,
+        y: Coordinate,
+        z: Coordinate,
+        radius: Annotated[float, Field(gt=0, le=1000000)],
+        stage: Annotated[int, Field(ge=0, le=999)] = 100,
+        slot: Annotated[int, Field(ge=0, le=999)] | None = None,
+        template: Annotated[int, Field(ge=0, le=999)] | None = None,
+        texts: dict[str, Annotated[str, Field(min_length=1, max_length=60)]] | None = None,
+    ) -> Result:
+        """Give a place a new name: the text goes into a place-name slot the shipped list leaves blank (default the first; 22 are blank) in every language of map_placelist (texts sets other languages), in both archives that hold the table, and a place area at (x, y, z) with `radius` is added to the stage, copied from a region record (default the first whose second word follows name + 681), pointing at that slot. Returns the repacked text archives and the stage master archive, each checked. Which of two overlapping areas the game shows, and what the copied second word points at, are not known; nothing has been seen in the game."""
+
+        def run():
+            from .place_areas import name_place
+
+            app.config.require_development()
+            return name_place(app.assets, app.config, stage, text, [x, y, z], radius, template, slot, texts)
+
+        return await app.invoke("name_world_place", run)
+
+    @mcp.tool(annotations=Write)
     async def add_world_waypoints(
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,

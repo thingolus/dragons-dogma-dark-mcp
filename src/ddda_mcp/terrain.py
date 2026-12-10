@@ -679,7 +679,7 @@ def sculpt_report(assets, config, stage, brushes, base_archives=()):
 
 
 RECORD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
-RESERVED_RECORDS = {"A", "B", "C", "C2", "D", "D2", "DM", "E", "G", "N", "P", "R1", "R2", "R3", "T", "T2", "W1", "NC1", "NC2", "NC3", "NC4", "NC5", "NC6"}
+RESERVED_RECORDS = {"A", "B", "C", "C2", "D", "D2", "DM", "E", "G", "N", "P", "R1", "R2", "R3", "T", "T2", "W1", "NC1", "NC2", "NC3", "NC4", "NC5", "NC6", "NC7"}
 
 
 def sculpt_record_path(folder, name):

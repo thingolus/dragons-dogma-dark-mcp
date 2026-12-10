@@ -243,6 +243,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "add_world_cell",
             "add_world_cell_layout",
             "add_world_cell_props",
+            "name_world_place",
             "add_world_waypoints",
             "link_world_waypoints",
             "redraw_map_tiles",

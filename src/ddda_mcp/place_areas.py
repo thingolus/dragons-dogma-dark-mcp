@@ -232,7 +232,7 @@ def apply_operations(records, operations, names=None):
     return rows, changes
 
 
-def edit_place_areas(assets, config, stage, operations, base_archives=()):
+def edit_place_areas(assets, config, stage, operations, base_archives=(), names=None):
     """Edit the place areas of a stage. Returns a private repacked archive; nothing is deployed."""
     from .assets import arc_table
     from .stage_check import candidate_bases, validate
@@ -247,7 +247,7 @@ def edit_place_areas(assets, config, stage, operations, base_archives=()):
     if len(files) > 1:
         raise ToolFailure("place_areas_unsupported", f"Stage {stage} has more than one place-area file.")
     target, entry, entry_name, records = files[0]
-    names = place_names(config)
+    names = place_names(config) if names is None else names  # name_place passes the edited list
     rows, changes = apply_operations(records, operations, names)
     payload = build_spn(rows)
     installed = (config.game / target).read_bytes()
@@ -287,5 +287,111 @@ def edit_place_areas(assets, config, stage, operations, base_archives=()):
         ],
         "next_step": "Check with scripts/stage_profile.py check --target <target> --asset <repacked_archive_id>.",
         "limitations": LIMITS,
+        "native_acceptance": "unverified",
+    }
+
+
+NAME_TABLES = ("nativePC/rom/bbs_rpg.arc", "nativePC/rom/bbsrpg_core.arc")
+GMD_TYPE = 0x242BB29A
+
+
+def blank_place_names(config):
+    """Indexes of place names whose English text is blank: slots no place area can be using."""
+    names = place_names(config) or []
+    return [i for i, text in enumerate(names) if not text.strip()]
+
+
+def name_place(assets, config, stage, text, position, radius, template=None, slot=None, texts=None):
+    """A new place name and a place area that shows it: the name in a blank slot, the area copied from a region.
+
+    The text goes into place-name slot `slot` (default: the first blank one) in every language's
+    map_placelist table, in both archives that hold the tables (one text, or a {language: text}
+    map; languages not given get `text`). Then a place area is added to the stage, copied from
+    record `template` (default: the stage's first record whose second word follows the name + 681
+    pattern, as region names do) at `position` with `radius`, pointing at the slot. Returns the
+    repacked archives: the two text archives and the stage's master archive.
+    """
+    from .assets import arc_table, gmd_layout
+
+    if not isinstance(text, str) or not text.strip() or len(text) > 60 or "\0" in text:
+        invalid("Give a place name of 1-60 characters.")
+    if texts is not None and (
+        not isinstance(texts, dict)
+        or not all(isinstance(k, str) and isinstance(v, str) and v.strip() and len(v) <= 60 for k, v in texts.items())
+    ):
+        invalid("texts maps a language code (eng, fre, ger, ...) to its name.")
+    blanks = blank_place_names(config)
+    if slot is None:
+        if not blanks:
+            invalid("The place-name list has no blank slot left.")
+        slot = blanks[0]
+    if slot not in blanks:
+        invalid(f"Place name {slot} is not blank; only blank slots are used for new names.")
+    archives, written = [], {}
+    for target in NAME_TABLES:
+        if not (config.game / target).is_file():
+            continue
+        opened = assets.open(target)
+        _data, raw = assets.read(opened["artifact_id"], "asset_archive")
+        replacements = []
+        for row in arc_table(raw):
+            if row["type_hash"] != GMD_TYPE or "map_placelist_" not in row["name"]:
+                continue
+            language = row["name"].rsplit("_", 1)[-1]
+            entry = assets.extract(opened["artifact_id"], row["index"])
+            _meta, data = assets.read(entry["artifact_id"], "asset_blob")
+            strings = gmd_layout(data)[1]
+            if slot >= len(strings):
+                invalid(f"The {language} place-name table has no slot {slot}.")
+            value = (texts or {}).get(language, text)
+            changed = assets.edit_text(entry["artifact_id"], [{"index": slot, "expected": strings[slot], "text": value}])
+            replacements.append(
+                {"index": row["index"], "artifact_id": changed["artifact_id"], "expected_sha256": entry["content_sha256"]}
+            )
+            written[language] = value
+        if not replacements:
+            continue
+        packed = assets.repack(opened["artifact_id"], replacements)
+        _meta, packed_raw = assets.read(packed["artifact_id"], "asset_archive")
+        from .stage_check import validate
+
+        check = validate(packed_raw, raw)
+        archives.append(
+            {
+                "target": target,
+                "repacked_archive_id": packed["artifact_id"],
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+            }
+        )
+    if not archives:
+        raise ToolFailure("place_names_missing", "No place-name table was found.")
+    names = list(place_names(config) or [])
+    names[slot] = text
+    files = stage_place_areas(config, stage)
+    if not files:
+        raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
+    records = files[0][3]
+    if template is None:
+        template = next((i for i, r in enumerate(records) if r["message_word"] == r["name"] + MESSAGE_OFFSET), 0)
+    if isinstance(template, bool) or not isinstance(template, int) or not 0 <= template < len(records):
+        invalid(f"template is a place-area record of the stage (0-{len(records) - 1}).")
+    operation = {
+        "op": "add",
+        "record": template,
+        "expected_position": records[template]["position"],
+        "position": position,
+        "radius": radius,
+        "name": slot,
+    }
+    area = edit_place_areas(assets, config, stage, [operation], names=names)
+    return {
+        "slot": slot,
+        "text": written,
+        "area": area["changes"][0],
+        "archives": archives + area["archives"],
+        "limitations": "The name goes into a slot the shipped list leaves blank; what the area's second word (copied "
+        "from a region record, name + 681) points at in other tables is not known. Which of two overlapping areas "
+        "the game shows is not known. Nothing has been seen in the game.",
         "native_acceptance": "unverified",
     }

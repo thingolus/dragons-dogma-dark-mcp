@@ -695,3 +695,44 @@ def test_candidate_points_lists_layout_records_and_waypoint_nodes(development):
     assert len(points) == tile["nodes"] and {p["group"] for p in points} == {"waypoint"}
     with pytest.raises(ToolFailure):
         candidate_points(assets, [])
+
+
+def test_new_land_can_name_its_block(development):
+    from test_place_areas import NAMES, spn
+    from test_stage_check import archive
+    from test_workbench import labelled_gmd
+
+    from ddda_mcp.new_cells import new_land
+    from ddda_mcp.place_areas import SPN_TYPE
+
+    donor_world(development)
+    rom = development.game / "nativePC/rom"
+    master = rom / "stage/stage100/stage100.arc"
+    raw = master.read_bytes()
+    master.write_bytes(
+        archive(
+            [(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)]
+            + [("scr/st100/etc/st100", SPN_TYPE, spn())]
+        )
+    )
+    labels = [(n, f"map_list_area{n}") for n in range(len(NAMES))]
+    (rom / "bbsrpg_core.arc").write_bytes(
+        archive([("id/DDN/message/common/map_placelist_eng", 0x242BB29A, labelled_gmd(NAMES, labels))])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m53n",
+        "donor_cell": "51m52n",
+        "cells_n": 2,
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "name": "New Hills",
+    }
+    report = new_land(assets, development, spec)
+    after = report["name"]["area"]["after"]
+    assert report["name"]["slot"] == 3 and after["position"] == pytest.approx([40000.0, 10.0, 15000.0])
+    assert after["radius"] == pytest.approx(0.55 * 20000.0)
+    assert {a["target"] for a in report["archives"]} >= {
+        "nativePC/rom/bbsrpg_core.arc",
+        "nativePC/rom/stage/stage100/stage100.arc",
+    }

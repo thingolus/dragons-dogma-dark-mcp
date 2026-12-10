@@ -747,6 +747,14 @@ Probes: `gmd_survey.py`, `gmd_real.py`, `stage_names_survey*.py`.
   holding the name list is read. Candidate G marks entries 10 and 27 in
   every language in both archives to find out where the names surface.
 
+Blank place names: slots 221-242 of the 277-entry list are a single
+space in English, and no place area of any stage uses them. Of the
+rest, 120 names are used by no place area; many of those are stage or
+floor names shown elsewhere. Stage 100's region areas (Deos Hills,
+Verda Woodlands and others) are circles of radius 7,500-26,000. Their
+second word is name + 681. Small sites inside them (Windbluff Tower,
+radius 300) mostly do not follow that pattern.
+
 ## Interior maps (M8, read-only survey)
 
 Probe `map_survey.py`. Interior stage maps are textures in their own

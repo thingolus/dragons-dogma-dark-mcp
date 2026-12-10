@@ -948,7 +948,8 @@ def new_land(assets, config, spec):
     spec: cell, donor_cell, cells_m, cells_n, base_height, hills, edge_blend, uv_repeat;
     layout_donor (a cell whose layout is copied onto the block's first cell), layout_entries and
     keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells;
-    props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props); waypoints (bool) with spacing, max_slope, minimap, walkable, and
+    props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props);
+    name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
@@ -1021,6 +1022,29 @@ def new_land(assets, config, spec):
         )
         report["props"].append(built)
         archives.append(built)
+    report["name"] = None
+    if spec.get("name"):
+        from .place_areas import name_place
+        from .stage_scene import GRID_BASE, GRID_SCALE
+
+        naming = spec["name"] if isinstance(spec["name"], dict) else {"text": spec["name"]}
+        m0, n0 = parse_cell(spec["cell"])
+        size_x, size_z = GRID_SCALE * spec.get("cells_n", 1), GRID_SCALE * spec.get("cells_m", 1)
+        centre = [
+            GRID_SCALE * (n0 - GRID_BASE) + size_x / 2,
+            (report["heights"]["min"] + report["heights"]["max"]) / 2,
+            GRID_SCALE * (m0 - GRID_BASE) + size_z / 2,
+        ]
+        report["name"] = name_place(
+            assets,
+            config,
+            100,
+            naming.get("text"),
+            centre,
+            naming.get("radius") or 0.55 * max(size_x, size_z),
+            texts=naming.get("texts"),
+        )
+        archives += report["name"]["archives"]
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]
