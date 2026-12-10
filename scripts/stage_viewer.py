@@ -156,7 +156,7 @@ PAGE = """<!doctype html>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
  <div>texture repeats <input id="luv" size="4" value="1"></div>
- <div>enemies from <input id="llot" size="6" placeholder="optional"> <button id="llist">list groups</button></div>
+ <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
  <div><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>
  <div><label><input type="checkbox" id="lway" checked> waypoints</label> every <input id="lsp" size="4" value="540">
@@ -804,9 +804,14 @@ document.getElementById('lbuild').onclick = async () => {
     walkable: gnum('lwalk') ?? 0.45, link_waypoints: document.getElementById('llink').checked,
     bridge_old_ground: document.getElementById('lbridge').checked, bridge_distance: gnum('lbd') ?? 6000};
   const picked = [...document.querySelectorAll('.lentry')];
-  if (body.layout_donor && picked.length){
-    body.layout_entries = picked.filter(x => x.checked).map(x => x.value);
-    if (!body.layout_entries.length){ out.textContent = 'tick at least one enemy group, or clear "enemies from"'; return; }
+  if (body.layout_donor){
+    const layout = {cell: text('llotto') || body.cell, donor: body.layout_donor, keep_set_numbers: body.keep_set_numbers};
+    if (picked.length){
+      layout.entries = picked.filter(x => x.checked).map(x => x.value);
+      if (!layout.entries.length){ out.textContent = 'tick at least one enemy group, or clear "enemies from"'; return; }
+    }
+    body.layouts = [layout];
+    body.layout_donor = null;
   }
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
@@ -817,7 +822,7 @@ document.getElementById('lbuild').onclick = async () => {
   const ids = res.cells.map(c => c.repacked_archive_id).join(',');
   out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: check ${esc(c.verdict)}</div>`).join('') +
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
-    (res.layout ? `<div>enemies: ${res.layout.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>` : '') +
+    (res.layouts || []).map(l => `<div>enemies on ${esc(l.cell)}: ${l.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>`).join('') +
     (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + (t.shipped ? ' (shipped, joined)' : '')).join(', ')}</div>` : '') +
     (res.linked ? `<div>links: ${res.linked.links.map(l => l.tiles.map(esc).join('-') + ' ' + l.links).join(', ') || 'none'}` +
       (Object.keys(res.linked.shipped_tiles_extended).length ? '; shipped tiles extended: ' + Object.entries(res.linked.shipped_tiles_extended).map(([c, s]) => esc(c) + ' +' + s.nodes + ' nodes (' + s.joined_to_existing + ' joined)').join(', ') : '') + '</div>' : '') +
@@ -1222,6 +1227,19 @@ def new_land_request(body):
         if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
             raise ToolFailure("invalid_parameters", "layout_entries are entry names.")
         spec["layout_entries"] = entries
+    layouts = body.get("layouts")
+    if layouts is not None:
+        if not isinstance(layouts, list) or len(layouts) > 16:
+            raise ToolFailure("invalid_parameters", "layouts is a list.")
+        clean = []
+        for item in layouts:
+            if not isinstance(item, dict) or not isinstance(item.get("cell"), str) or not isinstance(item.get("donor"), str):
+                raise ToolFailure("invalid_parameters", "A layout names its cell and donor.")
+            names = item.get("entries")
+            if names is not None and (not isinstance(names, list) or not all(isinstance(e, str) for e in names)):
+                raise ToolFailure("invalid_parameters", "Layout entries are entry names.")
+            clean.append({"cell": item["cell"], "donor": item["donor"], "entries": names, "keep_set_numbers": item.get("keep_set_numbers") is True})
+        spec["layouts"] = clean
     if not all(isinstance(spec[k], str) for k in ("cell", "donor_cell")) or (
         spec["layout_donor"] is not None and not isinstance(spec["layout_donor"], str)
     ):

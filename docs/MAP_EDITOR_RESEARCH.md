@@ -934,6 +934,23 @@ encounter set that spans cells. No such entry name appears among the
 executable's strings. A record's only world position is `mPosition`, in
 world coordinates.
 
+Far models, read from data and the executable's strings only:
+
+- `splitfmfore/f00-f09_fore.arc` hold per-cell far models named
+  `fmfore_<m>m<n>n` in cell-local coordinates. Each has a material file
+  and one more entry of type 0x257d2f7c. There is one archive per region
+  the player is in, listing the cells visible from there: 174 of 194
+  cells appear in several.
+- Their vertices stand a median 1,215 units above the ground (10% below
+  -346, 10% above 3,872). They are distant trees and objects, not
+  terrain, so bare new land needs none.
+- The executable builds the names `fmfore_%02dm%02dn` and
+  `fmhill_%02dm%02dn`. No `fmhill_` model ships at all, so per-cell far
+  resources are looked up by name and missing ones are tolerated.
+- Far terrain is in the 15 `fm_index` region models, each in local
+  coordinates of its own; where the game places them is not known. New
+  land therefore has no far terrain and appears once its cell loads.
+
 How the game decides which cells to load is not known: it might open each
 registered path and skip missing files, or keep a separate record of the
 cells that exist. Candidate NC1 tells these apart. If the new land appears,

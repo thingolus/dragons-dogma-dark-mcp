@@ -545,6 +545,24 @@ keeping within the 32 archives one trial candidate may hold (the offline
 check's limit; it was 16). It can save the result
 as a named candidate and links to the 3D preview of all of it.
 
+The viewer panel also shows the empty cells beside land and the chosen
+block on the stage 100 map. To pick the first cell, set map clicks to
+"pick the new-land cell" and click the map. If no material cell is given,
+the panel takes one from the land around the block. "list groups" shows a
+cell's enemy groups and NPCs to choose from, and "onto" puts them on any
+cell of the block.
+
+For repeatable builds, `scripts/new_land.py` takes the same settings as
+a JSON file; `--example` prints one. It lists any number of layouts, one
+per new cell, as `layouts: [{cell, donor, entries, keep_set_numbers}]`.
+It runs the offline check, and with `--name` saves the candidate for
+`scripts/stage_profile.py`:
+
+```powershell
+uv run python scripts/new_land.py --example > myland.json
+uv run python scripts/new_land.py myland.json --name MYLAND
+```
+
 What a new cell does not have yet:
 
 - sounds or effects, and paths on its minimap;

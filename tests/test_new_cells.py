@@ -514,3 +514,27 @@ def new_world_cells_for(assets, config):
     from ddda_mcp.new_cells import new_world_cells
 
     return new_world_cells(assets, config, "51m53n", "51m52n", 1, 3, base_height=10.0, edge_blend=0)["cells"]
+
+
+def test_new_land_puts_layouts_on_any_new_cell_and_refuses_others(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    (development.game / "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc").write_bytes(
+        archive([("scr/st100/etc/st100_50m50n_e145", 0x15302EF4, lot([light_record(0)]))])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "50m51n", "donor_cell": "51m52n", "cells_n": 2, "base_height": 10.0, "edge_blend": 0}
+    report = new_land(assets, development, {**spec, "layouts": [{"cell": "50m52n", "donor": "50m50n"}]})
+    assert [item["cell"] for item in report["layouts"]] == ["50m52n"]
+    assert report["layouts"][0]["target"].endswith("st100_50m52n_lot.arc")
+    for layouts in (
+        [{"cell": "51m53n", "donor": "50m50n"}],
+        [{"cell": "50m52n", "donor": "50m50n"}] * 2,
+        ["x"],
+    ):
+        with pytest.raises(ToolFailure):
+            new_land(assets, development, {**spec, "layouts": layouts})

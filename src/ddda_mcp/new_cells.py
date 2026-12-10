@@ -924,7 +924,7 @@ def new_land(assets, config, spec):
 
     spec: cell, donor_cell, cells_m, cells_n, base_height, hills, edge_blend, uv_repeat;
     layout_donor (a cell whose layout is copied onto the block's first cell), layout_entries and
-    keep_set_numbers; waypoints (bool) with spacing, max_slope, minimap, walkable, and
+    keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells; waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
@@ -943,18 +943,39 @@ def new_land(assets, config, spec):
     )
     archives = list(block["cells"])
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}
+    layouts = list(spec.get("layouts") or [])
     if spec.get("layout_donor"):
-        first = block["cells"][0]
-        report["layout"] = new_cell_layout(
+        layouts.insert(
+            0,
+            {
+                "cell": block["cells"][0]["cell"],
+                "donor": spec["layout_donor"],
+                "entries": spec.get("layout_entries"),
+                "keep_set_numbers": spec.get("keep_set_numbers", False),
+            },
+        )
+    if len(layouts) > 16 or not all(isinstance(item, dict) for item in layouts):
+        invalid("layouts is a list of up to 16 {cell, donor, entries, keep_set_numbers}.")
+    by_cell = {c["cell"]: c for c in block["cells"]}
+    report["layouts"] = []
+    for item in layouts:
+        cell = item.get("cell")
+        if cell not in by_cell:
+            invalid(f"A layout's cell {cell} is not one of the new cells.")
+        if any(done["cell"] == cell for done in report["layouts"]):
+            invalid(f"Two layouts for cell {cell}; give one with several entries.")
+        built = new_cell_layout(
             assets,
             config,
-            first["cell"],
-            spec["layout_donor"],
-            first["repacked_archive_id"],
-            spec.get("layout_entries"),
-            spec.get("keep_set_numbers", False),
+            cell,
+            item.get("donor"),
+            by_cell[cell]["repacked_archive_id"],
+            item.get("entries"),
+            item.get("keep_set_numbers", False) is True,
         )
-        archives.append(report["layout"])
+        report["layouts"].append(built)
+        archives.append(built)
+    report["layout"] = report["layouts"][0] if report["layouts"] else None
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]
