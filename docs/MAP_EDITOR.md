@@ -165,10 +165,19 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
    The new surface takes the material and vertex format of one donor
    mesh: the first one in a writable format, or `template_mesh`. `inspect_materials(material
    entry, model entry)` lists every mesh with its textures so you can pick.
-3. `generate_collision(model, reference_collision_entry_id=<the cell's
-   st100h_<m>m<n>n_mrg00 entry>)` makes it walkable and copies the surface
-   flags most of the original uses; repack model and collision together,
-   then `validate_stage_archive`.
+3. Make it walkable. The better way keeps the cell's walls and barriers:
+   `remove_collision_triangles(<the cell's st100h_<m>m<n>n_mrg00 entry>,
+   regions=[{"x": 5000, "z": 5000, "radius": 8000}], group_flags=[1])`
+   takes out the old floor (collision in a cell file is cell-local, so
+   that circle covers the whole cell), then `append_collision_part(<that
+   result>, <new model>, mesh=0, group_index=<the 0x1 group>,
+   part_group_id=<the first part's group id before the cut>)` adds the new
+   terrain. The quicker way, `generate_collision(model,
+   reference_collision_entry_id=<the cell's h entry>)`, builds the whole
+   file from the terrain alone and so drops every wall, rock and barrier
+   in the cell (773 triangles in cell 49m47n, some reaching y 80,000);
+   candidates T and T2 compare the two. Repack model and collision
+   together, then `validate_stage_archive`.
 4. `drape_waypoints(waypoint_entry, new_collision_entry)` re-seats AI
    waypoints on the new surface. Waypoint tiles are on a different grid
    from terrain cells, so one cell is overlapped by up to four tiles
