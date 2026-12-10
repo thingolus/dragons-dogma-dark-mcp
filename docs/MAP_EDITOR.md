@@ -12,7 +12,7 @@ research notes describe, but engine acceptance is unverified until the native
 trials run. Tools never write to the game directory; they create private
 artifacts that a journaled profile can apply and roll back.
 
-## Quick start: a new place in ten minutes
+## Quick start: a new place
 
 1. Start the viewer (`.venv/Scripts/python.exe scripts/stage_viewer.py`)
    and open `http://127.0.0.1:8787/`. Pick a stage (the Rift is 615; for the
