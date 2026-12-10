@@ -49,8 +49,6 @@ def _archives(config, assets, stage, candidate, cell=None):
             if row["layer"] == "split" and abs(row["cell_m"] - m) <= 1 and abs(row["cell_n"] - n) <= 1:
                 offset = (GRID_SCALE * (row["cell_n"] - GRID_BASE), GRID_SCALE * (row["cell_m"] - GRID_BASE))
                 chosen[path.relative_to(config.game).as_posix()] = (path, offset)
-        if not chosen:
-            raise ToolFailure("preview_empty", f"No cell archives at or next to cell {cell}.")
     else:
         if cell:
             invalid("Cells apply to the open world (stage 100) only.")
@@ -79,6 +77,8 @@ def _archives(config, assets, stage, candidate, cell=None):
         replacements[data["game_path"]] = raw
     if candidates and not replacements:
         invalid("None of the candidates was built for an archive this preview reads.")
+    if not chosen:
+        raise ToolFailure("preview_empty", f"No cell archives at or next to cell {cell}.")
     out = []
     for target, (path, offset) in sorted(chosen.items()):
         if target not in replacements and path is None:

@@ -515,14 +515,28 @@ cells, so they may name encounter sets the game tracks. How a new set
 saves and respawns is not known. Copying NPC entries may duplicate story
 characters.
 
+AI waypoints come from `add_world_waypoints(cell, ground_archive_ids)`.
+Waypoint tiles use their own grid, a little smaller than the terrain grid,
+so a new area usually needs the tiles of its own cell names plus one row
+or column more. The tool builds a tile whose path is still empty. Nodes
+stand every 540 units (the shipped density) on the highest ground under
+them: the new cells you give and the installed terrain. Nodes link to
+their eight neighbours where the slope is walkable (`max_slope`, rise over
+run). Two limits:
+
+- The new tiles are not linked into the shipped tiles around them.
+- Shipped tiles that already reach over part of the new land are not
+  extended.
+
 What a new cell does not have yet:
 
-- AI waypoints, a minimap tile, sounds or effects;
+- a minimap tile, sounds or effects;
 - a far-distance model, so it may only appear once you are close.
 
 Whether the game loads a cell archive where it shipped none has not been
 observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
-cells) test. NC3 adds enemies to NC1's cell.
+cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies and
+waypoint tiles.
 
 ## The map screen
 

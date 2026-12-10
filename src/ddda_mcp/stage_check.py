@@ -415,15 +415,15 @@ def preflight(config, assets, pairs):
         path = contained(config.game, config.game / name)
         if data.get("format") == "ddda_new_archive_v1":
             # A new archive at a path the game registers but has no file for (new_cells.py).
-            from .new_cells import cell_lot_target, cell_target, parse_cell
+            from .new_cells import cell_lot_target, cell_target, cell_way_target, parse_cell
 
             problems = []
             if data.get("game_path") != name:
                 problems.append(f"candidate was built for {data.get('game_path')}, not {name}")
             cell = data.get("cell") or ""
             try:
-                if name not in (cell_target(*parse_cell(cell)), cell_lot_target(*parse_cell(cell))):
-                    problems.append(f"{name} is not the terrain or layout archive path of cell {cell}")
+                if name not in (cell_target(*parse_cell(cell)), cell_lot_target(*parse_cell(cell)), cell_way_target(*parse_cell(cell))):
+                    problems.append(f"{name} is not the terrain, layout or waypoint archive path of cell {cell}")
             except ToolFailure:
                 problems.append("candidate names no open-world cell")
             if path.exists():
@@ -442,6 +442,12 @@ def preflight(config, assets, pairs):
                     "new_file": True,
                     "entries": [e["name"] for e in data.get("entries", [])],
                 }
+            )
+            continue
+        if not path.is_file():
+            ok = False
+            reports.append(
+                {"target": name, "asset": asset_id, "problems": ["no installed archive at this path to replace"], "verdict": None}
             )
             continue
         installed = path.read_bytes()

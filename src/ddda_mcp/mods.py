@@ -277,7 +277,16 @@ class Mods:
                             raise ToolFailure("mod_changed", "Profile asset changed.")
                         (folder / f"{i}.candidate").write_bytes(raw)
                         fsync_file(folder / f"{i}.candidate")
-                    rows.append({"target": name, "old": old, "new": row["sha256"], "index": i})
+                    entry = {"target": name, "old": old, "new": row["sha256"], "index": i}
+                    if old is None and row["asset_id"]:
+                        # Folders the new file needs; restore removes them again once empty.
+                        created, parent = [], target.parent
+                        while not parent.exists() and parent != self.config.game:
+                            created.append(parent.relative_to(self.config.game).as_posix())
+                            parent = parent.parent
+                        if created:
+                            entry["created_dirs"] = created
+                    rows.append(entry)
             except BaseException:
                 # No journal or marker names this folder yet and no game file has been replaced:
                 # drop the unreferenced private copies instead of leaving them behind.
@@ -364,6 +373,10 @@ class Mods:
             atomic_json(self.marker, {**marker, "state": "restoring"})
             for row in reversed(journal["files"]):
                 self._replace(folder, row, "old")
+                for name in row.get("created_dirs", []):  # deepest first
+                    path = contained(self.config.game, self.config.game / name)
+                    if path.is_dir() and not any(path.iterdir()):
+                        path.rmdir()
             journal["state"] = "restored"
             atomic_json(folder / "journal.json", journal)
             self.marker.unlink()

@@ -1,5 +1,7 @@
 """New open-world cells built where the registered grid has no terrain archive (synthetic data only)."""
 
+import math
+
 import pytest
 from test_mrl import BASE_SLOT, build_mrl
 from test_sculpt import MOD, SBC, archive, build_sbc, grid, open_world
@@ -255,3 +257,134 @@ def test_a_new_cell_gets_a_layout_copied_from_a_donor_onto_its_ground(developmen
     ):
         with pytest.raises(ToolFailure):
             new_cell_layout(assets, development, cell, donor, ground_id, entries)
+
+
+def test_way_rectangle_matches_the_shipped_tile_grid():
+    from ddda_mcp.new_cells import way_rectangle
+
+    x0, z0, x1, z1 = way_rectangle(70, 40)  # a shipped tile that stores exactly its rectangle
+    assert (x0, z0, x1, z1) == pytest.approx((-102777.78, 190909.09, -93055.56, 200606.06), abs=0.01)
+
+
+def test_a_waypoint_tile_is_generated_on_new_and_old_ground(development):
+    from ddda_mcp.new_cells import cell_way_target, new_cell_waypoints, way_rectangle
+    from ddda_mcp.way import parse_way
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    hill = {"x": 32000.0, "z": 15000.0, "height": 5000.0, "radius": 1500.0}  # inside tile 51m53n
+    ground = new_world_cell(
+        assets, development, "51m53n", "51m52n", base_height=10.0, hills=[hill], edge_blend=0
+    )
+    ids = [ground["repacked_archive_id"]]
+    report = new_cell_waypoints(
+        assets,
+        development,
+        "51m53n",
+        ids,
+        spacing=1000.0,
+    )
+    assert report["target"] == cell_way_target(51, 53) and report["verdict"] == "clean"
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    row = arc_table(raw)[0]
+    assert row["name"] == "scr\\st100\\etc\\st100h_51m53n_mrg00"
+    way = parse_way(unpack_entry(raw, row))
+    x0, z0, x1, z1 = way_rectangle(51, 53)
+    assert way["bounds"][0][0] == pytest.approx(x0) and way["bounds"][1][2] == pytest.approx(z1)
+    assert len(way["nodes"]) == report["nodes"] > 0
+    for node in way["nodes"]:
+        x, y, z = node["position"]
+        assert x0 < x < x1 and z0 < z < z1
+        if 30000.0 < x < 40000.0 and math.hypot(x - 32000.0, z - 15000.0) > 1500.0:
+            assert y == pytest.approx(10.0, abs=1e-3)  # on the new cell's flat ground
+    steep = new_cell_waypoints(
+        assets,
+        development,
+        "51m53n",
+        ids,
+        spacing=1000.0,
+        max_slope=0.1,
+    )
+    assert steep["links"] < report["links"]
+    ok, reports = preflight(development, assets, [(report["target"], report["repacked_archive_id"])])
+    assert ok and reports[0]["new_file"]
+    for cell, ids in (("45m45n", []), ("39m53n", []), ("51m53n", [arc_table and "0" * 32])):
+        with pytest.raises((ToolFailure, KeyError, OSError)):
+            new_cell_waypoints(assets, development, cell, ids)
+
+
+def test_a_corner_held_by_one_border_does_not_put_a_step_along_the_other():
+    from ddda_mcp.new_cells import SIDE
+
+    flat = [[100.0] * SIDE for _ in range(SIDE)]
+
+    def ground(x, z):
+        if x < 0.0:
+            return [400.0]  # land all along the west border, 300 higher
+        if z < 0.0 and x > 5000.0:
+            return [100.0]  # land only on the east half of the south border, level
+        return []
+
+    out, stats = border_blend(flat, 0.0, 0.0, 10000.0, 10000.0, 3000.0, ground)
+    assert stats["joined"] == ["south", "west"]
+    assert all(row[0] == pytest.approx(400.0) for row in out)
+    for r in range(SIDE):  # no cliff between the border column and the next
+        assert abs(out[r][1] - out[r][0]) < 40.0
+
+
+def test_new_cells_take_their_own_m_as_collision_group_and_shipped_archive_layout(development):
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cell(assets, development, "50m52n", "51m52n", base_height=10.0, edge_blend=0)
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    rows = arc_table(raw)
+    assert min(r["offset"] for r in rows) == 0x8000
+    for row in rows:
+        if row["type_hash"] == SBC:
+            assert {p["group"] for p in parse_sbc(unpack_entry(raw, row))["parts"]} == {50}
+
+
+def test_the_preview_shows_new_land_with_no_installed_cell_beside_it(development):
+    from ddda_mcp.preview import stage_triangles
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cell(assets, development, "45m45n", "51m52n", base_height=10.0, edge_blend=0)
+    _data, stats = stage_triangles(
+        development, assets, 100, "model", report["repacked_archive_id"], cell="45m45n"
+    )
+    assert stats["sources"] == ["scr\\st100\\model\\m40\\st100_45m45n"]
+    with pytest.raises(ToolFailure):
+        stage_triangles(development, assets, 100, "model", None, cell="45m45n")
+
+
+def test_a_trial_profile_adds_a_new_cell_and_restore_removes_it_and_its_folders(development, monkeypatch):
+    from ddda_mcp.mods import Mods
+
+    monkeypatch.setattr("ddda_mcp.mods.require_closed", lambda: None)
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cell(assets, development, "70m65n", "51m52n", base_height=10.0, edge_blend=0)
+    target = development.game / report["target"]
+    folder = development.game / "nativePC/rom/stage/stage100/split/m70"
+    assert not folder.exists()
+    mods = Mods(development, assets.artifacts, assets)
+    mod = mods.register("new cell", [{"target": report["target"], "asset_id": report["repacked_archive_id"]}])
+    profile = mods.compose("new cell", [mod["artifact_id"]])
+    mods.apply(profile["artifact_id"])
+    assert target.is_file()
+    assert mods.restore()["verified"]
+    assert not target.exists() and not folder.exists()
+    assert (development.game / "nativePC/rom/stage/stage100/split").is_dir()  # shipped folders stay
+
+
+def test_preflight_reports_a_replacement_for_a_missing_file_instead_of_failing(development):
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    installed = development.game / "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc"
+    archive_id = assets.open(installed.relative_to(development.game).as_posix())["artifact_id"]
+    installed.unlink()
+    ok, reports = preflight(
+        development, assets, [("nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc", archive_id)]
+    )
+    assert not ok and reports[0]["problems"] == ["no installed archive at this path to replace"]

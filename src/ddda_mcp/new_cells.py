@@ -55,7 +55,8 @@ def build_archive(entries):
         invalid("An archive holds 1-8192 entries.")
     table = bytearray(80 * len(entries))
     body = bytearray()
-    start = (8 + len(table) + 15) & ~15
+    # Every shipped v7 archive starts its payloads at a 32 KiB multiple (0x8000 here).
+    start = max(0x8000, (8 + len(table) + 0x7FFF) & ~0x7FFF)
     for number, (name, kind, payload, quality) in enumerate(entries):
         encoded = name.encode("ascii")
         if len(encoded) >= 64:
@@ -200,7 +201,10 @@ def border_blend(grid, x0, z0, size_x, size_z, width, old_ground):
     if not joined:
         return grid, {"border_points_with_ground": found, "joined": [], "largest_change": 0.0}
     profiles = {name: fill_gaps(sides[name]) for name in joined}
-    # Each corner: the joined borders meeting there agree on the larger correction.
+    # Each corner: the joined borders meeting there agree on one correction. Ground found at the
+    # corner wins over a value a border only held from further along; with ground on both, the
+    # larger correction. A border whose end was held ramps from the corner to its first ground,
+    # so no step runs along the other border.
     corners = {}
     for corner, (a, ia), (b, ib) in (
         ("sw", ("south", 0), ("west", 0)),
@@ -208,11 +212,23 @@ def border_blend(grid, x0, z0, size_x, size_z, width, old_ground):
         ("nw", ("north", 0), ("west", last_r)),
         ("ne", ("north", last_c), ("east", last_r)),
     ):
-        values = [profiles[name][i] for name, i in ((a, ia), (b, ib)) if name in profiles]
+        ends = [(name, i) for name, i in ((a, ia), (b, ib)) if name in profiles]
+        real = [profiles[name][i] for name, i in ends if sides[name][i] is not None]
+        values = real or [profiles[name][i] for name, i in ends]
         corners[corner] = max(values, key=abs) if values else 0.0
-        for name, i in ((a, ia), (b, ib)):
-            if name in profiles:
-                profiles[name][i] = corners[corner]
+        for name, i in ends:
+            raw_side, profile = sides[name], profiles[name]
+            if raw_side[i] is not None:
+                profile[i] = corners[corner]
+                continue
+            step = 1 if i == 0 else -1
+            k = i
+            while 0 <= k < len(raw_side) and raw_side[k] is None:
+                k += step
+            run = abs(k - i)
+            for j in range(run):
+                t = j / run
+                profile[i + step * j] = corners[corner] * (1 - t) + profile[k] * t
     ends = {"south": ("sw", "se"), "north": ("nw", "ne"), "west": ("sw", "nw"), "east": ("se", "ne")}
     for name, (first, second) in ends.items():
         if name not in profiles:
@@ -344,10 +360,10 @@ def new_world_cells(
         )
         parse_mod(model)
 
-        def generated(row, model=model):
+        def generated(row, model=model, m=m):
             parsed = donor_sbc[row["name"]]
-            group = parsed["parts"][0]["group"] if parsed["parts"] else 0
-            return collision_from_model(model, group_flags=1, group_id=group, kind=parsed["kind"])
+            # Shipped cell collision parts carry the cell's own m as their group (418 of 418 h files).
+            return collision_from_model(model, group_flags=1, group_id=m, kind=parsed["kind"])
 
         h_new, h_stats = generated(h_row)
 
@@ -398,7 +414,6 @@ def new_world_cells(
         )
     return {
         "cells": reports,
-        "archives": reports,
         "block": {"first": f"{m0}m{n0}n", "cells_m": cells_m, "cells_n": cells_n},
         "donor": donor_id,
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
@@ -635,5 +650,146 @@ def new_cell_layout(
         "identify encounter sets the game tracks; a fresh number makes a new set whose save and respawn "
         "behaviour is unknown. Copied NPC entries may duplicate story characters. No waypoints are added, "
         "so enemies may not path. Whether the game loads a layout archive for a cell that shipped none is unverified.",
+        "native_acceptance": "unverified",
+    }
+
+
+WAY_TYPE = 0x5F36B659
+WAY_STEP_X, WAY_STEP_Z = 87500 / 9, 320000 / 33
+WAY_TOP = 300000.0
+
+
+def cell_way_target(m, n):
+    return f"nativePC/rom/stage/stage100/split_way/m{m // 10 * 10}/n{n // 10 * 10}/st100_{m}m{n}n_way.arc"
+
+
+def way_rectangle(m, n):
+    """World x/z rectangle of waypoint tile m, n: (x0, z0, x1, z1).
+
+    Waypoint tiles use their own grid (docs/MAP_EDITOR_RESEARCH.md, WAY): all 309 shipped tiles store
+    exactly this rectangle (111) or one that contains it (198).
+    """
+    x0 = WAY_STEP_X * (n - 50) - 50000 / 9
+    z0 = WAY_STEP_Z * (m - 50) - 100000 / 33
+    return x0, z0, x0 + WAY_STEP_X, z0 + WAY_STEP_Z
+
+
+def new_cell_waypoints(assets, config, cell, ground_archive_ids=(), spacing=540.0, max_slope=1.0):
+    """A waypoint tile for a registered tile name that has none: a node grid on the ground, linked to neighbours.
+
+    Nodes stand every `spacing` units on the highest ground under them: new-cell terrain candidates
+    (ground_archive_ids, from add_world_cell) and the installed terrain collision. Each node links to
+    its eight neighbours where both exist and the rise over the run is at most max_slope. The tile
+    has no links into neighbouring tiles and no minimap texture.
+    """
+    from .assets import arc_table, unpack_entry
+    from .sbc import model_triangles
+    from .stage_check import validate
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+    from .terrain import surface_query
+    from .way import build_way, edge_cost, parse_way
+
+    m, n = parse_cell(cell)
+    if m not in REGISTERED_M or n not in REGISTERED_N:
+        invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
+    target = cell_way_target(m, n)
+    if (config.game / target).exists():
+        invalid(f"Waypoint tile {cell} already exists; edit it with edit_waypoints instead.")
+    if not (isinstance(spacing, (int, float)) and 200.0 <= spacing <= 2000.0):
+        invalid("spacing is 200-2,000 units (shipped tiles average about 540).")
+    if not (isinstance(max_slope, (int, float)) and 0.1 <= max_slope <= 5.0):
+        invalid("max_slope (rise over run) is 0.1-5.")
+    if len(ground_archive_ids) > 16:
+        invalid("Give at most 16 new-cell ground archives.")
+    surfaces = []
+    for asset_id in ground_archive_ids:
+        data, raw = assets.read(asset_id, "asset_archive")
+        if data.get("format") != NEW_ARCHIVE or data.get("kind", "terrain") != "terrain":
+            invalid("Ground archives must be new-cell terrain candidates (add_world_cell).")
+        gm, gn = parse_cell(data.get("cell"))
+        row = next(
+            (
+                r
+                for r in arc_table(raw)
+                if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{gm}m{gn}n")
+            ),
+            None,
+        )
+        if row is None:
+            invalid("A ground archive has no terrain model.")
+        vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
+        offset = (GRID_SCALE * (gn - GRID_BASE), GRID_SCALE * (gm - GRID_BASE))
+        surfaces.append((offset, surface_query(vertices, triangles)))
+    cache = {}
+
+    def ground(x, z):
+        found = []
+        for (ox, oz), query in surfaces:
+            if 0.0 <= x - ox <= CELL and 0.0 <= z - oz <= CELL:
+                found += query(x - ox, z - oz)
+        try:
+            found += ground_heights(config, 100, x, z, cache)["heights"]
+        except ToolFailure:
+            pass
+        return max(found) if found else None
+
+    x0, z0, x1, z1 = way_rectangle(m, n)
+    cols, rows = max(2, round((x1 - x0) / spacing)), max(2, round((z1 - z0) / spacing))
+    grid, nodes = {}, []
+    for r in range(rows):
+        for c in range(cols):
+            x = x0 + (c + 0.5) * (x1 - x0) / cols
+            z = z0 + (r + 0.5) * (z1 - z0) / rows
+            y = ground(x, z)
+            if y is not None:
+                grid[(r, c)] = len(nodes)
+                nodes.append({"position": (x, y, z), "flags": 0, "edges": [], "refs": []})
+    if not nodes:
+        invalid(f"There is no ground in waypoint tile {cell}; build the new cells first and give them.")
+    if len(nodes) > 4096:
+        invalid("Too many nodes for one tile; use a larger spacing.")
+    links = 0
+    for (r, c), ident in grid.items():
+        a = nodes[ident]["position"]
+        for dr, dc in ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)):
+            other = grid.get((r + dr, c + dc))
+            if other is None:
+                continue
+            b = nodes[other]["position"]
+            run = math.hypot(b[0] - a[0], b[2] - a[2])
+            if abs(b[1] - a[1]) <= max_slope * run:
+                nodes[ident]["edges"].append({"target": other, "cost": edge_cost(a, b)})
+                links += 1
+    raw_way = build_way(nodes, ((x0, 0.0, z0), (x1, WAY_TOP, z1)))
+    parse_way(raw_way)
+    name = f"scr{chr(92)}st100{chr(92)}etc{chr(92)}st100h_{m}m{n}n_mrg00"
+    raw = build_archive([(name, WAY_TYPE, raw_way, 0)])
+    if unpack_entry(raw, arc_table(raw)[0]) != raw_way:
+        raise ToolFailure("asset_invalid", "The new waypoint archive did not read back as written.")
+    check = validate(raw, None, cell_local=True)
+    stored = assets.blob(
+        raw,
+        {
+            "game_path": target,
+            "format": NEW_ARCHIVE,
+            "entries": arc_table(raw),
+            "cell": f"{m}m{n}n",
+            "kind": "way",
+        },
+        "asset_archive",
+    )
+    isolated = sum(1 for node in nodes if not node["edges"])
+    return {
+        "cell": f"{m}m{n}n",
+        "target": target,
+        "repacked_archive_id": stored["artifact_id"],
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        "tile": {"x": [x0, x1], "z": [z0, z1], "grid": [rows, cols]},
+        "nodes": len(nodes),
+        "links": links // 2,
+        "isolated_nodes": isolated,
+        "limitations": "No links into neighbouring tiles (shipped tiles reference each other's nodes), no minimap "
+        "texture, node flags 0. Whether the game loads a waypoint tile it shipped none for, and paths on it, is unverified.",
         "native_acceptance": "unverified",
     }

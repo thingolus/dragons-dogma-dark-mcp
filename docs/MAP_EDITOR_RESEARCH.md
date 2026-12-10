@@ -642,6 +642,11 @@ byte: 98,381 nodes and 550,876 edges.
   120-archive sample, so a writer keeps stored costs for untouched links).
 - The three small edge words are the constants 1, 0, 0 on all 550,876
   edges, and the byte before the reference count is always 0.
+- Tile rectangle: tile m, n spans x from 87500/9 (n - 50) - 50000/9 and z
+  from 320000/33 (m - 50) - 100000/33, one step each. All 309 shipped
+  files store exactly this rectangle (111) or one that contains it (198).
+  Tile 48m48n covers x -25000 to -15278 and z -22424 to -12727. The
+  terrain cell of the same name covers x and z -20000 to -10000.
 - A reference links to node `index` in a neighbouring cell's file; the tag
   is `(dm + 1) * 3 + (dn + 1)`. All 14,922 sampled references resolve to an
   existing node about one node spacing away (median 549 units).

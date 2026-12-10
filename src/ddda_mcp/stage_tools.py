@@ -519,6 +519,23 @@ def register_tools(mcp, app):
         return await app.invoke("add_world_cell_layout", run)
 
     @mcp.tool(annotations=Write)
+    async def add_world_waypoints(
+        cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
+        spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
+        max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
+    ) -> Result:
+        """Build the AI waypoint tile of a registered tile name that has none (waypoint tiles use their own grid: tile m, n spans x from 9722.2 (n - 50) - 5555.6 and z from 9697.0 (m - 50) - 3030.3, one step each). Nodes stand every `spacing` units on the highest ground under them, from new-cell terrain candidates (ground_archive_ids, from add_world_cell) and the installed terrain, and link to their eight neighbours where the rise over the run is at most max_slope. Returns a private archive for the tile's path, which must not exist yet. The tile has no links into neighbouring tiles and no minimap texture; whether the game loads and paths on it is unverified."""
+
+        def run():
+            from .new_cells import new_cell_waypoints
+
+            app.config.require_development()
+            return new_cell_waypoints(app.assets, app.config, cell, ground_archive_ids or [], spacing, max_slope)
+
+        return await app.invoke("add_world_waypoints", run)
+
+    @mcp.tool(annotations=Write)
     async def redraw_map_tiles(
         stage: Annotated[int, Field(ge=0, le=999)],
         candidate_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
