@@ -99,6 +99,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     parts), cut_regions ([{x, z, radius} or {x_min, x_max, z_min, z_max}, each
     with optional min_y / max_y]), cut_touching,
     floor_flag, navigation (bool; built from the first collision entry),
+    edge_blend (distance: heights near the area's edge fade into the top of the
+    removed meshes, or where those leave a hole into the floor of the first
+    collision file, so the new ground meets what surrounds it),
     wall_inset, reseat_placements (bool), snap_start_points (bool: start positions
     over the new ground move onto it; entry points change game_main.arc),
     cell (open world only: "<m>m<n>n"; the cell archive is edited instead of a
@@ -110,7 +113,14 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     from .mod_mesh import parse_mod
     from .mod_write import remove_static_mesh
     from .nav import navigation_from_collision, navigation_summary
-    from .sbc import append_collision_part, collision_summary, cut_collision, model_triangles, parse_sbc
+    from .sbc import (
+        _part_positions,
+        append_collision_part,
+        collision_summary,
+        cut_collision,
+        model_triangles,
+        parse_sbc,
+    )
     from .stage_check import candidate_bases, validate
     from .stage_scene import ground_heights, stage_archive_rows, stage_start_points
     from .terrain import _shift_layout, surface_query, terrain_model
@@ -182,9 +192,59 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     before_meshes = parse_mod(donor)["mesh_count"]
     if any(m >= before_meshes for m in remove):
         invalid("remove_meshes must name existing meshes.")
+    heights, blend_stats = spec["heights"], None
+    width = spec.get("edge_blend") or 0.0
+    if width:
+        if not isinstance(width, (int, float)) or isinstance(width, bool) or not 0 < width <= 1e6:
+            invalid("edge_blend is a distance in (0, 1,000,000].")
+        if not remove:
+            invalid("edge_blend fades into the surface of removed meshes; name them in remove_meshes.")
+        old_vertices, old_triangles, _ = model_triangles(donor, meshes=set(remove))
+        mesh_surface = surface_query(old_vertices, old_triangles) if old_triangles else (lambda x, z: [])
+        # Meshes in formats the reader does not decode leave holes; the first collision file's
+        # floor (in the floor group, upward facing) covers them.
+        first = unpack_entry(base, collisions[collision_names[0]])
+        floor_model = parse_sbc(first)
+        floor_words = [
+            struct.unpack_from("<I", first, floor_model["groups_off"] + 32 * g)[0]
+            for g in range(floor_model["group_count"])
+        ]
+        floor = [
+            positions
+            for rows_ in _part_positions(first, floor_model).values()
+            for positions, group in rows_
+            if group is not None and group < len(floor_words) and floor_words[group] == floor_flag
+        ]
+        index_of, floor_vertices, floor_triangles = {}, [], []
+        for positions in floor:
+            corners = []
+            for p in positions:
+                if p not in index_of:
+                    index_of[p] = len(floor_vertices)
+                    floor_vertices.append(p)
+                corners.append(index_of[p])
+            floor_triangles.append(tuple(corners))
+        floor_surface = surface_query(floor_vertices, floor_triangles) if floor_triangles else (lambda x, z: [])
+        ground_cache, before = {}, {t: raw for t, (_id, raw) in bases.items()}
+
+        def stage_ground(x, z):
+            """Last resort: any collision surface of the stage there (neighbouring cells included)."""
+            try:
+                return ground_heights(config, stage, x + dx, z + dz, ground_cache, before)["heights"]
+            except ToolFailure:
+                return []
+
+        heights, blend_stats = blend_edges(
+            heights,
+            spec["size_x"],
+            spec["size_z"],
+            (spec["origin"][0] - dx, spec["origin"][1] - dz),
+            float(width),
+            lambda x, z: mesh_surface(x, z) or floor_surface(x, z) or stage_ground(x, z),
+        )
     model, terrain_stats = terrain_model(
         donor,
-        spec["heights"],
+        heights,
         spec["size_x"],
         spec["size_z"],
         (spec["origin"][0] - dx, spec["origin"][1] - dz),
@@ -392,6 +452,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             "new_mesh": new_mesh,
             "removed_meshes": sorted(remove),
             "terrain": terrain_stats,
+            "edge_blend": blend_stats,
             "collision_triangles": weld_stats.get("triangles", len(triangles)),
         },
         "collision": collision_report,
@@ -406,6 +467,41 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         "limitations": LIMITS,
         "native_acceptance": "unverified",
     }
+
+
+def blend_edges(heights, size_x, size_z, origin, width, old_surface):
+    """Fade heights near the area's edge into the old surface; returns (heights, stats).
+
+    A grid point at distance d from the nearest edge of the rectangle takes
+    old + (new - old) * s, where s rises smoothly from 0 at the edge to 1 at
+    `width`. Points with no old surface under them keep their height. The
+    old surface gives the heights under a point (local coordinates); where
+    there are several, the one nearest the new height is used.
+    """
+    from .terrain import check_heights
+
+    heights = [list(row) for row in check_heights(heights)]
+    rows, cols = len(heights), len(heights[0])
+    blended = missing = 0
+    largest = 0.0
+    for row in range(rows):
+        for col in range(cols):
+            fx, fz = col / (cols - 1), row / (rows - 1)
+            edge = min(fx * size_x, (1 - fx) * size_x, fz * size_z, (1 - fz) * size_z)
+            if edge >= width:
+                continue
+            under = old_surface(origin[0] + fx * size_x, origin[1] + fz * size_z)
+            if not under:
+                missing += 1
+                continue
+            t = edge / width
+            s = t * t * (3 - 2 * t)
+            base = min(under, key=lambda h, now=heights[row][col]: abs(h - now))  # nearest old layer
+            new = base + (heights[row][col] - base) * s
+            largest = max(largest, abs(new - heights[row][col]))
+            heights[row][col] = new
+            blended += 1
+    return heights, {"blended_points": blended, "no_old_surface": missing, "largest_change": largest}
 
 
 def ground_options(config, stage, cell=None):

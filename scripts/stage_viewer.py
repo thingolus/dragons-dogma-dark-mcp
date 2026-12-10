@@ -127,6 +127,7 @@ PAGE = """<!doctype html>
  <div>hill height <input id="ghh" size="6" value="200"> radius <input id="ghr" size="6" value="500"></div>
  <div id="ghills"></div>
  <div>texture repeats <input id="guv" size="6" placeholder="auto"></div>
+ <div>blend into old ground over <input id="gblend" size="6" placeholder="0"> units at the edge</div>
  <label><input type="checkbox" id="gcut" checked> cut the old floor inside the area</label>
  <label><input type="checkbox" id="gtouch"> also floor triangles that only reach into it (large floors)</label>
  <label><input type="checkbox" id="gnav"> regenerate navmesh, wall inset <input id="ginset" size="4" value="30"></label>
@@ -629,7 +630,8 @@ document.getElementById('gbuild').onclick = async () => {
     heights: groundHeights(), size_x: sizeX, size_z: sizeZ, origin: [ground.rect.x0, ground.rect.z0],
     uv_repeat: uv ?? Math.max(sizeX, sizeZ) / 640, cut: document.getElementById('gcut').checked, cut_touching: document.getElementById('gtouch').checked,
     navigation: document.getElementById('gnav').checked && !document.getElementById('gnav').disabled,
-    wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked, snap: document.getElementById('gsnap').checked,
+    wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked,
+    edge_blend: gnum('gblend') ?? 0, snap: document.getElementById('gsnap').checked,
     name: document.getElementById('gname').value.trim() || null,
     cell: ground.options.cell || null,
   };
@@ -639,6 +641,8 @@ document.getElementById('gbuild').onclick = async () => {
   const res = await r.json();
   if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
   out.innerHTML = `<div>model meshes ${res.model.meshes.join(' → ')}, new mesh ${res.model.new_mesh}</div>` +
+    (res.model.edge_blend ? `<div>edge blended at ${res.model.edge_blend.blended_points} points` +
+      (res.model.edge_blend.no_old_surface ? ` (${res.model.edge_blend.no_old_surface} with no old ground)` : '') + '</div>' : '') +
     res.collision.map(c => `<div>${esc(c.entry)}: cut ${c.cut ? c.cut.removed_triangles : 0}, ` +
       `added ${c.new_part.triangles} triangles</div>`).join('') +
     (res.placements ? `<div>placements moved: ${res.placements.moved}</div>` : '') +
@@ -937,6 +941,7 @@ def new_ground(body):
         "wall_inset": body["wall_inset"],
         "reseat_placements": bool(body.get("reseat")),
         "snap_start_points": bool(body.get("snap")),
+        "edge_blend": body.get("edge_blend") or 0.0,
         "cell": body.get("cell") if isinstance(body.get("cell"), str) else None,
     }
     if not isinstance(spec["model"], str) or not isinstance(spec["template_mesh"], int):

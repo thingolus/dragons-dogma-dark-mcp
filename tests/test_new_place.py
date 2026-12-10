@@ -252,6 +252,29 @@ def test_an_open_world_cell_keeps_its_walls_and_works_in_world_coordinates(devel
             ground_options(development, 100, cell)
 
 
+def test_blend_edges_meets_the_old_surface_at_the_edge():
+    from ddda_mcp.new_place import blend_edges
+
+    flat = [[100.0] * 5 for _ in range(5)]
+    out, stats = blend_edges(flat, 8.0, 8.0, (0.0, 0.0), 4.0, lambda x, z: [10.0] if x < 7.0 else [])
+    assert out[0][0] == 10.0 and out[2][2] == 100.0  # edge on the old ground; centre untouched
+    assert 10.0 < out[1][1] < 100.0  # halfway in: a smooth ramp
+    assert out[2][4] == 100.0 and stats["no_old_surface"] == 5  # no old ground under the x = 8 column
+    assert stats["blended_points"] == 24 - 5 and stats["largest_change"] == 90.0  # all but the centre point
+
+
+def test_edge_blend_needs_removed_meshes_and_is_reported(stage):
+    config, assets, _master = stage
+    # Mesh 0 is the 10 by 10 quad under the whole area (y 0 to 2); its material is reused before it goes.
+    report = replace_stage_ground(assets, config, 900, spec(remove_meshes=[0, 1], edge_blend=1.5))
+    blend = report["model"]["edge_blend"]
+    assert blend["blended_points"] > 0 and blend["no_old_surface"] == 0 and 0 < blend["largest_change"] <= 2.0  # the quad slopes 0..2
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, config, 900, spec(remove_meshes=[], edge_blend=1.5))
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, config, 900, spec(edge_blend=-1.0))
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))

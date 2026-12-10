@@ -194,7 +194,13 @@ coordinates (cell 49m47n spans x -30000 to -20000, z -10000 to 0) and
 moved into the cell's local space; `remove_meshes` can list all of the
 cell model's meshes to replace its terrain outright. Navmesh regeneration
 is refused there; drape the waypoints separately (step 4). On cell 49m47n
-it builds in a few seconds and validates clean.
+it builds in a few seconds and validates clean. `edge_blend=1500` fades
+the heightfield into the old ground within 1,500 units of the area's edge
+(the removed meshes' surface, else the cell's collision floor, else any
+collision of the stage there, which reaches into the neighbouring cells),
+so a cell's borders keep matching its neighbours: with the whole cell
+raised by 400, the step at its eastern border went from a median 400 to
+0 (worst 30, where the 65-point grid is coarser than the neighbour).
 
 A full dry run of these steps on cell 49m47n (65 by 65 resample plus a
 400-unit mound, cell edges unchanged) produced a cell archive and three
@@ -311,7 +317,9 @@ It returns the repacked master archive (and navigation archive), their
 offline check verdicts, what was cut and added, and the ground under each
 start position, with a warning where a start position is left in the
 air. `template_mesh` may be one of the removed meshes: the new ground
-takes its material before it goes. With `reseat_placements`, layout
+takes its material before it goes. `edge_blend` (a distance) fades the
+heightfield into the old ground near the area's edge so the new ground
+meets its surroundings without a step. With `reseat_placements`, layout
 placements of the master archive that stood on removed ground (within 100
 units of a removed mesh or a cut collision triangle) are raised or lowered
 onto the new ground; placements on anything kept, and placements in other

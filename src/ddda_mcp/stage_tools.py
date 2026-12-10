@@ -330,10 +330,11 @@ def register_tools(mcp, app):
         wall_inset: Annotated[float, Field(ge=0, le=1000)] = 0.0,
         reseat_placements: bool = False,
         snap_start_points: bool = False,
+        edge_blend: Annotated[float, Field(ge=0, le=1000000)] = 0.0,
         cell: Annotated[str | None, Field(pattern=r"^\d{1,3}m\d{1,3}n$")] = None,
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Replace the ground of an existing stage in one step (for the open world, of one cell: give cell, e.g. 49m47n, model_name st100_49m47n and collision st100h_49m47n_mrg00; positions stay in world coordinates; no navmesh there, re-seat waypoints with drape_waypoints): add a heightfield (hash-checked PGM or JSON in mod_sources) to the stage model (model_name, e.g. st615_md00) in the material and vertex format of template_mesh, remove remove_meshes (numbered as the model is now; template_mesh may be among them), cut floor triangles (surface flag floor_flag) inside cut_regions out of each named collision entry, add the new ground to them as a part in their floor group, optionally regenerate the navmesh from the walkable floor of the first named collision entry and move layout placements of the master archive that stood on the old ground onto the new one (reseat_placements), move start positions over the new ground onto it (snap_start_points; entry points live in the shared game_main.arc, which then becomes part of the result), and report the ground under every start position. Returns private repacked archives with offline check verdicts; nothing is deployed. Engine acceptance is unverified."""
+        """Replace the ground of an existing stage in one step (for the open world, of one cell: give cell, e.g. 49m47n, model_name st100_49m47n and collision st100h_49m47n_mrg00; positions stay in world coordinates; no navmesh there, re-seat waypoints with drape_waypoints): add a heightfield (hash-checked PGM or JSON in mod_sources) to the stage model (model_name, e.g. st615_md00) in the material and vertex format of template_mesh, remove remove_meshes (numbered as the model is now; template_mesh may be among them), cut floor triangles (surface flag floor_flag) inside cut_regions out of each named collision entry, add the new ground to them as a part in their floor group, optionally regenerate the navmesh from the walkable floor of the first named collision entry and move layout placements of the master archive that stood on the old ground onto the new one (reseat_placements), fade the heightfield into the removed meshes' surface near the area's edge so it meets the surroundings (edge_blend, a distance), move start positions over the new ground onto it (snap_start_points; entry points live in the shared game_main.arc, which then becomes part of the result), and report the ground under every start position. Returns private repacked archives with offline check verdicts; nothing is deployed. Engine acceptance is unverified."""
 
         def run():
             from .assets import relative_name
@@ -375,6 +376,7 @@ def register_tools(mcp, app):
                     "wall_inset": wall_inset,
                     "reseat_placements": reseat_placements,
                     "snap_start_points": snap_start_points,
+                    "edge_blend": edge_blend,
                     "cell": cell,
                 },
                 [(b.target, b.archive_id) for b in base_archives or []],
