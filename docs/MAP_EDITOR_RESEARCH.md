@@ -1185,3 +1185,51 @@ approval given at the desktop app.
   convention of terrain-format vertices.
 - Whether `index` collisions inside one LOT are tolerated by the engine —
   needs a native trial (M5 scope).
+
+## In-game results, 10-11 December 2026 (build 2364871, no co-op runtime)
+
+Method: the Gran Soren west gate exit (entry 7 in `game_main.arc`) moved to
+shipped entry 9's position inside cell 49m47n, so leaving the town arrives on
+the cell under test. Control with no other change: the player stands at
+height 36453. A cell whose collision is not accepted shows as a load that
+never finishes. Every run restored the installation and the save.
+
+Accepted by the game (load finishes, the player stands in 49m47n):
+
+- An in-place sculpt of the cell (model and both collision files rewritten by
+  `refit_collision`, placements and waypoints following).
+- The walked-on collision with every box rewritten (`rewrite_all`).
+- The same file with a part appended, and with its main part rebuilt by
+  `cut_collision` after one triangle was cut (fresh tree, single-triangle
+  faces, generated edge bytes).
+- T2's terrain model in place of the shipped one.
+
+Two writer faults found and fixed on the way:
+
+- Archive layout. A replaced stream appended at the end of a cell archive
+  hung the load or lost the collision later in the table (the same fault
+  stopped the game with an appended `game_main.arc`). Shipped archives are
+  contiguous in table order; `repack` and `build_archive` now write that.
+- Collision constants. A tree chunk with zeros at `BVHC` +0x04 and node
+  +0x0c hung the load; with the shipped values (`247bb177`, `cdcdcdcd`) it
+  loaded. The file header's +0x04 (`1421df77`) is written too. Slot
+  arrangement inside nodes did not matter (two entries in slots 0 and 1
+  loaded, although shipped trees always use 0 and 2).
+
+New cells:
+
+- NC1's terrain in registered-but-empty 48m48n loads and renders when
+  entered from a shipped neighbour. Arriving inside it stops the game on a
+  Highest base-colour texture (see the note on shared pieces above).
+- The player has no ground there, before and after both fixes. That result
+  comes from moving the player by writing the position, which does not make
+  the game load collision at the destination by itself, so it is weaker
+  than the 49m47n results; the mountainside between the nearest arrival
+  point and 48m48n is too steep to walk.
+- Lead, not decoded: `stage100.arc` entry `scr\st100\etc\st100h_` (type
+  `6ee70eff`, magic `BBS`). Header: version 5, 36 by 33, n 30-66, m 40-73,
+  1,188 entries, origin (-200000, -100000), the name pattern
+  `scr\st100\etc\st100h_<m>m<n>n_mrg00`, then 1,188 u16 values in rows of
+  m. Non-zero values follow the map of cells with walked-on collision
+  closely but not one to one (361 of 418). If the game takes the set of
+  cells with collision from this table, a new cell needs an entry here.
