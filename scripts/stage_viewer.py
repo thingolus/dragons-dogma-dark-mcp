@@ -27,6 +27,7 @@ from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.game_parameters import GameParameters  # noqa: E402
+from ddda_mcp.new_cells import new_land, world_cells  # noqa: E402
 from ddda_mcp.new_place import (  # noqa: E402
     candidate_record_path,
     ground_options,
@@ -146,6 +147,15 @@ PAGE = """<!doctype html>
  <div>blend into old ground over <input id="rblend" size="6" value="1500"> name <input id="rname" size="9" placeholder="optional"></div>
  <div><button id="rbuild">build region candidate</button></div>
  <div id="rresult" class="k"></div>
+ <h3>New land (stage 100, empty cells)</h3>
+ <div class="k">for registered cells that ship no terrain; <button id="lcells">list them</button></div>
+ <div>first cell <input id="lcell" size="6" placeholder="48m48n"> block <input id="lcm" size="2" value="1"> by <input id="lcn" size="2" value="1"></div>
+ <div>material from <input id="ldonor" size="6" placeholder="49m48n"> height <input id="lbase" size="7" placeholder="auto"></div>
+ <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
+ <div>enemies from <input id="llot" size="6" placeholder="optional"> waypoints <input id="lway" type="checkbox" checked></div>
+ <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
+ <div class="k">the hills above are added; at most 4 by 4 cells</div>
+ <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
 </div>
@@ -693,6 +703,41 @@ document.getElementById('rbuild').onclick = async () => {
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
 
+document.getElementById('lcells').onclick = async () => {
+  const out = document.getElementById('lresult');
+  const r = await fetch('/api/world_cells');
+  const res = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  out.innerHTML = `<div>${res.built} of ${res.registered.cells} registered cells have land; empty cells beside land:</div>` +
+    '<div>' + res.empty_next_to_land.map(c => `${esc(c.cell)} (${c.land_on.map(esc).join(', ')})`).join(', ') + '</div>' +
+    '<pre style="font-size:8px;line-height:8px">' + res.grid.map(esc).join('\\n') + '</pre>';
+};
+
+document.getElementById('lbuild').onclick = async () => {
+  const out = document.getElementById('lresult');
+  const text = id => document.getElementById(id).value.trim();
+  const body = {cell: text('lcell'), donor_cell: text('ldonor'), cells_m: parseInt(text('lcm')) || 1,
+    cells_n: parseInt(text('lcn')) || 1, base_height: gnum('lbase'), hills: ground.hills,
+    edge_blend: gnum('lblend') ?? 0, layout_donor: text('llot') || null,
+    waypoints: document.getElementById('lway').checked, name: text('lname') || null};
+  if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
+  out.textContent = 'building… (can take a minute)';
+  const r = await fetch('/api/new_land', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  const res = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  const ids = res.cells.map(c => c.repacked_archive_id).join(',');
+  out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: check ${esc(c.verdict)}</div>`).join('') +
+    `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
+    (res.layout ? `<div>enemies: ${res.layout.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>` : '') +
+    (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + ' ' + t.nodes).join(', ')}</div>` : '') +
+    res.left_out.map(t => `<div style="color:#ff9f1c">left out ${esc(t.tile)}: ${esc(t.reason)}</div>`).join('') +
+    `<div>${res.archives.length} new archives</div>` +
+    (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
+    `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0].cell)}&candidate=${esc(ids)}">view in 3D</a></div>` +
+    '<div>private only — nothing deployed, not seen in the game</div>';
+};
+
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
   scene = null; images.clear(); selected = null; queue.clear(); brushes.length = 0; showBrushes();
@@ -1055,6 +1100,50 @@ def new_ground(body):
     return result
 
 
+def new_land_request(body):
+    """Build new land in empty registered cells from the page's form and hills."""
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    hills = body.get("hills") or []
+    if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills) or len(hills) > 32:
+        raise ToolFailure("invalid_parameters", "Hills are up to 32 objects.")
+    spec = {
+        "cell": body.get("cell"),
+        "donor_cell": body.get("donor_cell"),
+        "cells_m": body.get("cells_m", 1),
+        "cells_n": body.get("cells_n", 1),
+        "base_height": body.get("base_height"),
+        "hills": [{k: h.get(k) for k in ("x", "z", "height", "radius")} for h in hills],
+        "edge_blend": body.get("edge_blend") or 0.0,
+        "layout_donor": body.get("layout_donor"),
+        "waypoints": body.get("waypoints") is True,
+    }
+    if not all(isinstance(spec[k], str) for k in ("cell", "donor_cell")) or (
+        spec["layout_donor"] is not None and not isinstance(spec["layout_donor"], str)
+    ):
+        raise ToolFailure("invalid_parameters", "Cells are given as text like 48m48n.")
+    if not all(type(spec[k]) is int for k in ("cells_m", "cells_n")):
+        raise ToolFailure("invalid_parameters", "The block size is whole numbers.")
+    blend = spec["edge_blend"]
+    if not isinstance(blend, (int, float)) or isinstance(blend, bool):
+        raise ToolFailure("invalid_parameters", "edge_blend is a number.")
+    name = body.get("name")
+    with LOCK:
+        CONFIG.require_development()
+        if name is not None:
+            candidate_record_path(RECORDS, name)
+        assets = Assets(CONFIG, Artifacts(CONFIG))
+        result = new_land(assets, CONFIG, spec)
+        result["record"] = None
+        if name:
+            save_candidate_record(
+                RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"New land from {spec['cell']}, {spec['cells_m']} by {spec['cells_n']} cells (viewer)."
+            )
+            result["record"] = name
+    print(f"new land built: {len(result['archives'])} archives")
+    return result
+
+
 def new_region(body):
     """Build a world-region candidate from the page's cell block and hills over the current ground."""
     if not isinstance(body, dict):
@@ -1146,6 +1235,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/":
                 page = PAGE.replace("__TOKEN__", TOKEN)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            if self.path == "/api/world_cells":
+                return self.send(200, json.dumps(world_cells(CONFIG)).encode())
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(
@@ -1235,7 +1326,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -1250,6 +1341,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(new_ground(body)).encode())
             if self.path == "/api/new_region":
                 return self.send(200, json.dumps(new_region(body)).encode())
+            if self.path == "/api/new_land":
+                return self.send(200, json.dumps(new_land_request(body)).encode())
             moves, copies = body.get("moves"), body.get("copies", [])
             if not isinstance(moves, list) or not isinstance(copies, list):
                 return self.send(400, b'{"error":"invalid_parameters","message":"Expected moves and copies lists."}')

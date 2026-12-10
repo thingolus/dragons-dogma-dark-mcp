@@ -793,3 +793,76 @@ def new_cell_waypoints(assets, config, cell, ground_archive_ids=(), spacing=540.
         "texture, node flags 0. Whether the game loads a waypoint tile it shipped none for, and paths on it, is unverified.",
         "native_acceptance": "unverified",
     }
+
+
+MAX_TRIAL_ARCHIVES = 16
+
+
+def way_tiles_over(m0, n0, cells_m, cells_n):
+    """Waypoint tile names whose rectangles overlap a block of terrain cells (registered names only)."""
+    from .stage_scene import GRID_BASE, GRID_SCALE
+
+    x0, z0 = GRID_SCALE * (n0 - GRID_BASE), GRID_SCALE * (m0 - GRID_BASE)
+    x1, z1 = x0 + GRID_SCALE * cells_n, z0 + GRID_SCALE * cells_m
+    tiles = []
+    for m in REGISTERED_M:
+        for n in REGISTERED_N:
+            a0, b0, a1, b1 = way_rectangle(m, n)
+            if a0 < x1 and a1 > x0 and b0 < z1 and b1 > z0:
+                tiles.append((m, n))
+    return tiles
+
+
+def new_land(assets, config, spec):
+    """New land in one go: a block of new cells, optionally a copied layout, and waypoint tiles over it.
+
+    spec: cell, donor_cell, cells_m, cells_n, base_height, hills, edge_blend; layout_donor (a cell
+    whose layout is copied onto the block's first cell) and layout_entries; waypoints (bool). The
+    archives together stay within the trial profile's 16: waypoint tiles with the most nodes first,
+    the rest listed as left out.
+    """
+    block = new_world_cells(
+        assets,
+        config,
+        spec["cell"],
+        spec["donor_cell"],
+        spec.get("cells_m", 1),
+        spec.get("cells_n", 1),
+        spec.get("base_height"),
+        spec.get("hills") or (),
+        spec.get("edge_blend", 3000.0),
+    )
+    archives = list(block["cells"])
+    report = {**block, "layout": None, "waypoints": [], "left_out": []}
+    if spec.get("layout_donor"):
+        first = block["cells"][0]
+        report["layout"] = new_cell_layout(
+            assets,
+            config,
+            first["cell"],
+            spec["layout_donor"],
+            first["repacked_archive_id"],
+            spec.get("layout_entries"),
+        )
+        archives.append(report["layout"])
+    if spec.get("waypoints"):
+        m0, n0 = parse_cell(spec["cell"])
+        ground = [c["repacked_archive_id"] for c in block["cells"]]
+        tiles = []
+        for m, n in way_tiles_over(m0, n0, spec.get("cells_m", 1), spec.get("cells_n", 1)):
+            if (config.game / cell_way_target(m, n)).exists():
+                report["left_out"].append({"tile": f"{m}m{n}n", "reason": "a shipped waypoint tile is there"})
+                continue
+            try:
+                tiles.append(new_cell_waypoints(assets, config, f"{m}m{n}n", ground))
+            except ToolFailure as exc:
+                report["left_out"].append({"tile": f"{m}m{n}n", "reason": str(exc)})
+        tiles.sort(key=lambda t: -t["nodes"])
+        room = max(0, MAX_TRIAL_ARCHIVES - len(archives))
+        report["waypoints"] = tiles[:room]
+        report["left_out"] += [
+            {"tile": t["cell"], "reason": "over the 16-archive trial limit"} for t in tiles[room:]
+        ]
+        archives += tiles[:room]
+    report["archives"] = archives
+    return report

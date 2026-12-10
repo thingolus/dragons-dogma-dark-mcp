@@ -528,6 +528,14 @@ run). Two limits:
 - Shipped tiles that already reach over part of the new land are not
   extended.
 
+The stage viewer has a **New land** section that does all of this in one
+step. It lists the empty cells beside land. You give the first cell, the
+block size, the material cell, optionally a cell to copy enemies from,
+and whether to add waypoints; the hills clicked on the map are added.
+It builds the terrain, the layout and the waypoint tiles over the block,
+keeping within the trial profile's 16 archives. It can save the result
+as a named candidate and links to the 3D preview of all of it.
+
 What a new cell does not have yet:
 
 - a minimap tile, sounds or effects;

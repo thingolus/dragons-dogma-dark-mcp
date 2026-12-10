@@ -388,3 +388,37 @@ def test_preflight_reports_a_replacement_for_a_missing_file_instead_of_failing(d
         development, assets, [("nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc", archive_id)]
     )
     assert not ok and reports[0]["problems"] == ["no installed archive at this path to replace"]
+
+
+def test_new_land_builds_cells_layout_and_waypoints_within_the_trial_limit(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.new_cells import new_land, way_tiles_over
+
+    donor_world(development)
+    layout = lot([light_record(0)])
+    (development.game / "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc").write_bytes(
+        archive([("scr/st100/etc/st100_50m50n_e145", 0x15302EF4, layout)])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "50m51n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "layout_donor": "50m50n",
+        "waypoints": True,
+    }
+    report = new_land(assets, development, spec)
+    tiles = way_tiles_over(50, 51, 1, 1)
+    assert (50, 51) in tiles and len(tiles) <= 4
+    assert report["layout"]["verdict"] == "clean" and report["waypoints"]
+    assert len(report["archives"]) == 1 + 1 + len(report["waypoints"]) <= 16
+    assert {t["cell"] for t in report["waypoints"]} | {t["tile"] for t in report["left_out"]} == {
+        f"{m}m{n}n" for m, n in tiles
+    }
+    ok, _ = preflight(
+        development, assets, [(a["target"], a["repacked_archive_id"]) for a in report["archives"]]
+    )
+    assert ok
