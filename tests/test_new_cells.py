@@ -538,3 +538,117 @@ def test_new_land_puts_layouts_on_any_new_cell_and_refuses_others(development):
     ):
         with pytest.raises(ToolFailure):
             new_land(assets, development, {**spec, "layouts": layouts})
+
+
+def test_a_new_cell_gets_a_donor_cells_objects_moved_onto_its_ground(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import parse, patch
+    from ddda_mcp.new_cells import GRASS_TYPE, cell_sub_target, new_cell_props, new_land
+
+    donor_world(development)
+    layout, _ = patch(
+        lot([light_record(0)]),
+        [
+            {"path": f"$/0/mPosition/{a}", "expected": 0.0, "value": v}
+            for a, v in ((0, 2500.0), (1, 40.0), (2, 4000.0))
+        ],
+    )
+    sub = development.game / cell_sub_target(50, 50)
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_bytes(
+        archive(
+            [
+                ("scr/st100/etc/st100_50m50n_p00", 0x15302EF4, layout),
+                ("scr/st100/etc/st100_50m50n_e01", 0x15302EF4, layout),
+                ("scr/st100/model/grass/grass/st100_50m50n", GRASS_TYPE, b"PGRS"),
+                ("rom/om/f01/om0511", 0x73850D05, b"ARCS" + bytes(52)),
+            ]
+        )
+    )
+    assets = Assets(development, Artifacts(development))
+    ground = new_world_cell(assets, development, "50m51n", "51m52n", base_height=10.0, edge_blend=0)
+    report = new_cell_props(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"])
+    assert report["target"] == cell_sub_target(50, 51) and report["verdict"] == "clean"
+    assert [x["entry"] for x in report["layouts"]] == ["st100_50m51n_p00"]  # e01 is not a chosen letter
+    assert report["resources"] == 1 and {x["reason"] for x in report["left_out"]} == {
+        "grass (format not decoded)",
+        "layout not chosen",
+    }
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    row = next(r for r in arc_table(raw) if r["name"].endswith("_p00"))
+    values = {f.path: f.value for f in parse(unpack_entry(raw, row))[1]}
+    # Moved one cell east; no donor ground under it, so it stands on the new ground plus nothing.
+    assert [values[f"$/0/mPosition/{a}"] for a in range(3)] == pytest.approx(
+        [12500.0, 10.0, 4000.0], abs=1e-3
+    )
+    ok, reports = preflight(development, assets, [(report["target"], report["repacked_archive_id"])])
+    assert ok and reports[0]["new_file"]
+    both = new_cell_props(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"], ("p", "e"))
+    assert len(both["layouts"]) == 2
+    for args in (
+        ("50m51n", "50m49n", ground["repacked_archive_id"]),
+        ("50m52n", "50m50n", ground["repacked_archive_id"]),
+    ):
+        with pytest.raises(ToolFailure):
+            new_cell_props(assets, development, *args)
+    with pytest.raises(ToolFailure):
+        new_cell_props(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"], ("x",))
+    land = new_land(
+        assets,
+        development,
+        {
+            "cell": "50m51n",
+            "donor_cell": "51m52n",
+            "base_height": 10.0,
+            "edge_blend": 0,
+            "props": [{"cell": "50m51n", "donor": "50m50n"}],
+        },
+    )
+    assert land["props"][0]["target"] == cell_sub_target(50, 51) and len(land["archives"]) == 2
+
+
+def test_linked_tiles_are_not_linked_twice_and_reach_follows_spacing(development):
+    from ddda_mcp.new_cells import link_waypoint_tiles, new_cell_waypoints
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    ids = [c["repacked_archive_id"] for c in new_world_cells_for(assets, development)]
+    a = new_cell_waypoints(assets, development, "51m54n", ids, spacing=1000.0, minimap=False)
+    b = new_cell_waypoints(assets, development, "51m55n", ids, spacing=1000.0, minimap=False)
+    tiles = [a["repacked_archive_id"], b["repacked_archive_id"]]
+    report = link_waypoint_tiles(
+        assets, development, tiles, ground_archive_ids=ids, spacing=1000.0
+    )  # reach from spacing
+    assert report["links"] and all(x["links"] > 0 for x in report["links"])
+    again = [x["repacked_archive_id"] for x in report["archives"]]
+    with pytest.raises(ToolFailure):
+        link_waypoint_tiles(assets, development, again, ground_archive_ids=ids, spacing=1000.0)
+    with pytest.raises(ToolFailure):
+        link_waypoint_tiles(assets, development, [])
+
+
+def test_new_land_reports_shipped_archives_that_hold_only_a_minimap(development):
+    from test_stage_check import archive
+
+    from ddda_mcp.new_cells import cell_way_target, new_land
+
+    donor_world(development)
+    path = development.game / cell_way_target(51, 54)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(archive([("id/minimap/st100/mm100_1125_ID", 0x241F5DEB, b"TEX")]))
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m53n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "waypoints": True,
+        "minimap": False,
+        "spacing": 1000.0,
+    }
+    report = new_land(assets, development, spec)
+    reasons = {x["tile"]: x["reason"] for x in report["left_out"]}
+    assert "only a minimap" in reasons["51m54n"]
+    assert "51m54n" not in report["shipped_tiles"]

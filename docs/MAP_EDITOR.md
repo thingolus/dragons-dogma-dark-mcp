@@ -515,6 +515,19 @@ cells, so they may name encounter sets the game tracks. How a new set
 saves and respawns is not known. Copying NPC entries may duplicate story
 characters.
 
+Trees, rocks, buildings and lights come from `add_world_cell_props(cell,
+donor_cell, ground_archive_id)`. A cell's objects live in its detail
+archive (`split_sub`), another registered path that is empty for a new
+cell. That archive holds object layouts (`p` placeables, `t`
+target-only records, `s` lights, plus copies of the enemy and NPC
+layouts) and every model, material, collision file, sound and effect
+they use. The tool copies the donor's archive with the chosen letters
+(default `p`, `t` and `s`). It moves each record onto the new ground at
+its old height above the donor's ground, and leaves out the donor's grass
+file, whose format is not decoded. Objects keep the donor's arrangement,
+so pick a donor whose ground is like the new one. 50m46n, 63m53n and
+46m52n have the most placeables.
+
 AI waypoints come from `add_world_waypoints(cell, ground_archive_ids)`.
 Waypoint tiles use their own grid, a little smaller than the terrain grid,
 so a new area usually needs the tiles of its own cell names plus one row
@@ -550,11 +563,12 @@ block on the stage 100 map. To pick the first cell, set map clicks to
 "pick the new-land cell" and click the map. If no material cell is given,
 the panel takes one from the land around the block. "list groups" shows a
 cell's enemy groups and NPCs to choose from, and "onto" puts them on any
-cell of the block.
+cell of the block. "objects from" copies a cell's objects the same way.
 
 For repeatable builds, `scripts/new_land.py` takes the same settings as
 a JSON file; `--example` prints one. It lists any number of layouts, one
-per new cell, as `layouts: [{cell, donor, entries, keep_set_numbers}]`.
+per new cell, as `layouts: [{cell, donor, entries, keep_set_numbers}]`,
+and objects as `props: [{cell, donor, letters}]`.
 It runs the offline check, and with `--name` saves the candidate for
 `scripts/stage_profile.py`:
 
@@ -565,14 +579,15 @@ uv run python scripts/new_land.py myland.json --name MYLAND
 
 What a new cell does not have yet:
 
-- sounds or effects, and paths on its minimap;
+- grass, and paths on its minimap;
 - a far-distance model, so it may only appear once you are close.
 
 Whether the game loads a cell archive where it shipped none has not been
 observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
 cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
 minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
-the old ground between.
+the old ground between. NC6 is NC4 with the objects of two shipped cells
+on two of the new ones.
 
 ## The map screen
 

@@ -12,6 +12,7 @@ Run: .venv/Scripts/python.exe scripts/stage_viewer.py [--port 8787]
 
 import argparse
 import json
+import math
 import re
 import secrets
 import sys
@@ -158,6 +159,8 @@ PAGE = """<!doctype html>
  <div>texture repeats <input id="luv" size="4" value="1"></div>
  <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
+ <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
+ <div class="k">trees, rocks, buildings and lights of that cell, moved onto the new ground; 50m46n and 63m53n have many</div>
  <div><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>
  <div><label><input type="checkbox" id="lway" checked> waypoints</label> every <input id="lsp" size="4" value="540">
   max slope <input id="lslope" size="3" value="1"></div>
@@ -766,6 +769,7 @@ function pickLandCell(x, z){
   out.textContent = 'first cell ' + name; draw();
 }
 for (const id of ['lcell', 'lcm', 'lcn', 'lshow']) document.getElementById(id).addEventListener('input', () => draw());
+document.getElementById('llot').addEventListener('input', () => { document.getElementById('lgroups').textContent = ''; });
 document.getElementById('llist').onclick = async () => {
   const out = document.getElementById('lgroups'), cell = document.getElementById('llot').value.trim();
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(cell)){ out.textContent = 'give a cell like 51m49n'; return; }
@@ -813,6 +817,7 @@ document.getElementById('lbuild').onclick = async () => {
     body.layouts = [layout];
     body.layout_donor = null;
   }
+  if (text('lprop')) body.props = [{cell: text('lpropto') || body.cell, donor: text('lprop')}];
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_land', {method: 'POST',
@@ -823,6 +828,7 @@ document.getElementById('lbuild').onclick = async () => {
   out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: check ${esc(c.verdict)}</div>`).join('') +
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
     (res.layouts || []).map(l => `<div>enemies on ${esc(l.cell)}: ${l.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>`).join('') +
+    (res.props || []).map(p => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, ${p.resources} resources</div>`).join('') +
     (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + (t.shipped ? ' (shipped, joined)' : '')).join(', ')}</div>` : '') +
     (res.linked ? `<div>links: ${res.linked.links.map(l => l.tiles.map(esc).join('-') + ' ' + l.links).join(', ') || 'none'}` +
       (Object.keys(res.linked.shipped_tiles_extended).length ? '; shipped tiles extended: ' + Object.entries(res.linked.shipped_tiles_extended).map(([c, s]) => esc(c) + ' +' + s.nodes + ' nodes (' + s.joined_to_existing + ' joined)').join(', ') : '') + '</div>' : '') +
@@ -835,6 +841,7 @@ document.getElementById('lbuild').onclick = async () => {
 
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
+  if (stage === 100 && !land.built) loadLandCells().then(() => draw());
   scene = null; images.clear(); selected = null; queue.clear(); brushes.length = 0; showBrushes();
   document.getElementById('qcount').textContent = 0; showSelection(); draw();
   document.getElementById('open3d').href = '/3d?stage=' + stage;
@@ -1219,8 +1226,8 @@ def new_land_request(body):
     }
     for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0)):
         value = body.get(key, default)
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            raise ToolFailure("invalid_parameters", f"{key} is a number.")
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            raise ToolFailure("invalid_parameters", f"{key} is a finite number.")
         spec[key] = float(value)
     entries = body.get("layout_entries")
     if entries is not None:
@@ -1240,6 +1247,14 @@ def new_land_request(body):
                 raise ToolFailure("invalid_parameters", "Layout entries are entry names.")
             clean.append({"cell": item["cell"], "donor": item["donor"], "entries": names, "keep_set_numbers": item.get("keep_set_numbers") is True})
         spec["layouts"] = clean
+    props = body.get("props")
+    if props is not None:
+        if not isinstance(props, list) or len(props) > 16:
+            raise ToolFailure("invalid_parameters", "props is a list.")
+        for item in props:
+            if not isinstance(item, dict) or not isinstance(item.get("cell"), str) or not isinstance(item.get("donor"), str):
+                raise ToolFailure("invalid_parameters", "A props entry names its cell and donor.")
+        spec["props"] = [{"cell": item["cell"], "donor": item["donor"]} for item in props]
     if not all(isinstance(spec[k], str) for k in ("cell", "donor_cell")) or (
         spec["layout_donor"] is not None and not isinstance(spec["layout_donor"], str)
     ):

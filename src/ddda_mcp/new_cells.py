@@ -304,6 +304,8 @@ def new_world_cells(
         isinstance(cells_m, int) and isinstance(cells_n, int) and 1 <= cells_m <= 4 and 1 <= cells_n <= 4
     ):
         invalid("A block of new cells is 1-4 cells on each side.")
+    if not (isinstance(uv_repeat, (int, float)) and math.isfinite(uv_repeat) and 0 < uv_repeat <= 1000):
+        invalid("uv_repeat is above 0 and at most 1,000.")
     block = [(m0 + i, n0 + j) for i in range(cells_m) for j in range(cells_n)]
     for m, n in block:
         if m not in REGISTERED_M or n not in REGISTERED_N:
@@ -924,7 +926,8 @@ def new_land(assets, config, spec):
 
     spec: cell, donor_cell, cells_m, cells_n, base_height, hills, edge_blend, uv_repeat;
     layout_donor (a cell whose layout is copied onto the block's first cell), layout_entries and
-    keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells; waypoints (bool) with spacing, max_slope, minimap, walkable, and
+    keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells;
+    props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
@@ -976,13 +979,45 @@ def new_land(assets, config, spec):
         report["layouts"].append(built)
         archives.append(built)
     report["layout"] = report["layouts"][0] if report["layouts"] else None
+    props = list(spec.get("props") or [])
+    if len(props) > 16 or not all(isinstance(item, dict) for item in props):
+        invalid("props is a list of up to 16 {cell, donor, letters}.")
+    report["props"] = []
+    for item in props:
+        cell = item.get("cell")
+        if cell not in by_cell:
+            invalid(f"A props cell {cell} is not one of the new cells.")
+        if any(done["cell"] == cell for done in report["props"]):
+            invalid(f"Two props entries for cell {cell}.")
+        built = new_cell_props(
+            assets,
+            config,
+            cell,
+            item.get("donor"),
+            by_cell[cell]["repacked_archive_id"],
+            tuple(item.get("letters") or PROP_LETTERS),
+        )
+        report["props"].append(built)
+        archives.append(built)
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]
         tiles = []
         for m, n in way_tiles_over(m0, n0, spec.get("cells_m", 1), spec.get("cells_n", 1)):
-            if (config.game / cell_way_target(m, n)).exists():
-                report["shipped_tiles"].append(f"{m}m{n}n")  # joined and extended when linking
+            path = config.game / cell_way_target(m, n)
+            if path.exists():
+                from .assets import arc_table
+
+                if any(r["type_hash"] == WAY_TYPE for r in arc_table(path.read_bytes())):
+                    report["shipped_tiles"].append(f"{m}m{n}n")  # joined and extended when linking
+                else:
+                    report["left_out"].append(
+                        {
+                            "tile": f"{m}m{n}n",
+                            "reason": "the shipped archive here holds only a minimap; adding waypoints to it "
+                            "(a new entry in a shipped archive) is not supported",
+                        }
+                    )
                 continue
             try:
                 tiles.append(
@@ -1007,9 +1042,10 @@ def new_land(assets, config, spec):
         tiles = tiles[:room]
         report["waypoints"] = tiles
         report["linked"] = None
-        if tiles and spec.get("link_waypoints", True):
+        if (tiles or report["shipped_tiles"]) and spec.get("link_waypoints", True):
             options = {
-                "reach": spec.get("reach", 900.0),
+                "reach": spec.get("reach"),
+                "shipped_cells": report["shipped_tiles"],
                 "max_slope": spec.get("max_slope", 1.0),
                 "ground_archive_ids": ground,
                 "spacing": spec.get("spacing", 540.0),
@@ -1027,11 +1063,11 @@ def new_land(assets, config, spec):
                     }
                 )
             report["linked"] = {k: v for k, v in linked.items() if k != "archives"}
-            if not linked["shipped_tiles_changed"] and report["shipped_tiles"]:
-                report["left_out"] += [
-                    {"tile": c, "reason": "shipped tile not joined (no new ground or nodes within reach)"}
-                    for c in report["shipped_tiles"]
-                ]
+            report["left_out"] += [
+                {"tile": c, "reason": "shipped tile not changed (no new ground or nodes within reach)"}
+                for c in report["shipped_tiles"]
+                if c not in linked["shipped_tiles_changed"]
+            ]
             tiles = linked["archives"]
             report["waypoints"] = tiles
         archives += tiles
@@ -1118,11 +1154,16 @@ def extend_tile(way, cell, new_ground, spacing=540.0, max_slope=1.0, old_ground=
         run = math.hypot(b[0] - a[0], b[2] - a[2])
         if abs(b[1] - a[1]) > max_slope * max(run, 1.0):
             return
+        if any(e["target"] == j for e in nodes[i]["edges"]) or any(
+            e["target"] == i for e in nodes[j]["edges"]
+        ):
+            return
+        if len(nodes[i]["edges"]) >= 64 or len(nodes[j]["edges"]) >= 64:
+            return  # both directions or neither, as shipped edges are symmetric
         for s, d in ((i, j), (j, i)):
-            if all(e["target"] != d for e in nodes[s]["edges"]) and len(nodes[s]["edges"]) < 64:
-                nodes[s]["edges"] = list(nodes[s]["edges"]) + [
-                    {"target": d, "cost": edge_cost(nodes[s]["position"], nodes[d]["position"])}
-                ]
+            nodes[s]["edges"] = list(nodes[s]["edges"]) + [
+                {"target": d, "cost": edge_cost(nodes[s]["position"], nodes[d]["position"])}
+            ]
 
     for (r, c), i in grid.items():
         for dr, dc in ((0, 1), (1, -1), (1, 0), (1, 1)):
@@ -1142,13 +1183,14 @@ def link_waypoint_tiles(
     assets,
     config,
     tile_archive_ids,
-    reach=900.0,
+    reach=None,
     max_slope=1.0,
     include_shipped=True,
     ground_archive_ids=(),
     spacing=540.0,
     bridge_old_ground=False,
     bridge_distance=6000.0,
+    shipped_cells=(),
 ):
     """Join new waypoint tiles to each other and to the shipped tiles around them.
 
@@ -1168,8 +1210,13 @@ def link_waypoint_tiles(
     from .stage_check import validate
     from .way import build_way, parse_way
 
-    if not 1 <= len(tile_archive_ids) <= 16 or len(set(tile_archive_ids)) != len(tile_archive_ids):
-        invalid("Give 1-16 distinct new waypoint tile archives.")
+    if len(tile_archive_ids) > 32 or len(set(tile_archive_ids)) != len(tile_archive_ids):
+        invalid("Give up to 32 distinct new waypoint tile archives.")
+    if not tile_archive_ids and not (shipped_cells and ground_archive_ids):
+        invalid("Give new waypoint tiles, or shipped tile cells to extend over new ground.")
+    if reach is None:
+        # Across a tile border the nearest nodes are about one grid step apart.
+        reach = max(900.0, 1.7 * spacing)
     if not (isinstance(reach, (int, float)) and 100.0 <= reach <= 3000.0):
         invalid("reach is 100-3,000 units.")
     if not (isinstance(bridge_distance, (int, float)) and 0.0 <= bridge_distance <= 30000.0):
@@ -1182,6 +1229,10 @@ def link_waypoint_tiles(
         cell = parse_cell(data.get("cell"))
         if cell in tiles:
             invalid(f"Two archives are tile {data.get('cell')}.")
+        if data.get("linked"):
+            invalid(
+                f"Tile {data.get('cell')} was linked already; link the tiles add_world_waypoints returned."
+            )
         rows = arc_table(raw)
         way_row = next(r for r in rows if r["type_hash"] == WAY_TYPE)
         tiles[cell] = {
@@ -1192,25 +1243,25 @@ def link_waypoint_tiles(
             "row": way_row,
             "way": parse_way(unpack_entry(raw, way_row)),
         }
+    wanted = set()
     if include_shipped:
-        for m, n in list(tiles):
-            for dm in (-1, 0, 1):
-                for dn in (-1, 0, 1):
-                    other = (m + dm, n + dn)
-                    if other in tiles:
-                        continue
-                    path = config.game / cell_way_target(*other)
-                    if not path.is_file():
-                        continue
-                    raw = path.read_bytes()
-                    way_row = next((r for r in arc_table(raw) if r["type_hash"] == WAY_TYPE), None)
-                    if way_row is not None:
-                        tiles[other] = {
-                            "new": False,
-                            "raw": raw,
-                            "row": way_row,
-                            "way": parse_way(unpack_entry(raw, way_row)),
-                        }
+        wanted = {(m + dm, n + dn) for m, n in tiles for dm in (-1, 0, 1) for dn in (-1, 0, 1)}
+    wanted |= {parse_cell(c) for c in shipped_cells}
+    for other in sorted(wanted):
+        if other in tiles:
+            continue
+        path = config.game / cell_way_target(*other)
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        way_row = next((r for r in arc_table(raw) if r["type_hash"] == WAY_TYPE), None)
+        if way_row is not None:
+            tiles[other] = {
+                "new": False,
+                "raw": raw,
+                "row": way_row,
+                "way": parse_way(unpack_entry(raw, way_row)),
+            }
 
     extended = Counter()
     if ground_archive_ids:
@@ -1290,12 +1341,14 @@ def link_waypoint_tiles(
                 j = best[1]
                 refs_a = [tuple(r) for r in node["refs"]]
                 refs_b = [tuple(r) for r in nodes_b[j]["refs"]]
-                if (j, tag_ab) in refs_a:
+                have_ab, have_ba = (j, tag_ab) in refs_a, (i, tag_ba) in refs_b
+                if have_ab and have_ba:
                     continue
-                if len(refs_a) >= 255 or len(refs_b) >= 255:
+                if (not have_ab and len(refs_a) >= 255) or (not have_ba and len(refs_b) >= 255):
                     continue
-                node["refs"] = refs_a + [(j, tag_ab)]
-                if (i, tag_ba) not in refs_b:
+                if not have_ab:
+                    node["refs"] = refs_a + [(j, tag_ab)]
+                if not have_ba:
                     nodes_b[j]["refs"] = refs_b + [(i, tag_ba)]
                 added[(a, b)] += 1
                 changed.update((a, b))
@@ -1330,7 +1383,9 @@ def link_waypoint_tiles(
             raw = build_archive(entries)
             check = validate(raw, None, cell_local=True)
             metadata = {k: v for k, v in tile["data"].items() if k in ("game_path", "format", "cell", "kind")}
-            stored = assets.blob(raw, {**metadata, "entries": arc_table(raw)}, "asset_archive")
+            stored = assets.blob(
+                raw, {**metadata, "entries": arc_table(raw), "linked": True}, "asset_archive"
+            )
             target = metadata["game_path"]
         else:
             target = cell_way_target(*cell)
@@ -1366,5 +1421,163 @@ def link_waypoint_tiles(
         "shipped_tiles_extended": {name(c): count for c, count in sorted(extended.items())},
         "limitations": "Links follow the shipped pattern (mirrored references between neighbouring tiles) but are "
         "chosen by distance only; whether the game's pathfinding crosses them is unverified.",
+        "native_acceptance": "unverified",
+    }
+
+
+GRASS_TYPE = 0x11C35522
+PROP_LETTERS = ("p", "t", "s")
+
+
+def cell_sub_target(m, n):
+    return f"nativePC/rom/stage/stage100/split_sub/m{m // 10 * 10}/n{n // 10 * 10}/st100_{m}m{n}n_sub.arc"
+
+
+def new_cell_props(
+    assets, config, cell, donor_cell, ground_archive_id, letters=PROP_LETTERS, max_records=4096
+):
+    """A detail archive for a new cell: a donor cell's object layouts and the resources they use.
+
+    Detail archives (split_sub) hold object layouts named st100_<cell>_<letter><number> (p
+    placeables, t target-only records, s lights, e and n enemies and NPCs) together with the object
+    models, materials, collision, sounds and effects those use, and a per-cell grass file. This
+    copies every resource entry of the donor's archive, keeps the layouts whose letter is in
+    `letters` (renamed to the new cell), moves each record by the offset between the cells and sets
+    it on the new ground at the height it had above the donor's ground. The grass file, whose
+    format is not decoded, is left out.
+    """
+    from .assets import arc_table, unpack_entry
+    from .game_parameters import parse, patch
+    from .sbc import model_triangles
+    from .stage_check import validate
+    from .stage_layout import record_table
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+    from .terrain import surface_query
+
+    m, n = parse_cell(cell)
+    dm, dn = parse_cell(donor_cell)
+    target = cell_sub_target(m, n)
+    if m not in REGISTERED_M or n not in REGISTERED_N:
+        invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
+    if (config.game / target).exists():
+        invalid(f"Cell {cell} already has a detail archive.")
+    if not set(letters) <= {"p", "t", "s", "e", "n"} or not letters:
+        invalid("letters are some of p (placeables), t (target-only), s (lights), e (enemies), n (NPCs).")
+    ground, ground_raw = assets.read(ground_archive_id, "asset_archive")
+    if (
+        ground.get("format") != NEW_ARCHIVE
+        or ground.get("cell") != f"{m}m{n}n"
+        or ground.get("kind", "terrain") != "terrain"
+    ):
+        invalid(f"The ground archive is not a new-cell terrain candidate for {cell}.")
+    donor_path = config.game / cell_sub_target(dm, dn)
+    if not donor_path.is_file():
+        invalid(f"Donor cell {donor_cell} has no detail archive.")
+    donor = donor_path.read_bytes()
+    rows = arc_table(donor)
+    model_row = next(
+        (
+            r
+            for r in arc_table(ground_raw)
+            if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{m}m{n}n")
+        ),
+        None,
+    )
+    if model_row is None:
+        invalid("The ground archive has no terrain model.")
+    vertices, triangles, _ = model_triangles(unpack_entry(ground_raw, model_row))
+    new_surface = surface_query(vertices, triangles)
+    x0, z0 = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+    dx, dz = GRID_SCALE * (n - dn), GRID_SCALE * (m - dm)
+    donor_id, new_id = f"{dm}m{dn}n", f"{m}m{n}n"
+    cache = {}
+    entries, layouts, dropped, total, off_ground = [], [], [], 0, 0
+    for row in rows:
+        payload = unpack_entry(donor, row)
+        if row["type_hash"] == GRASS_TYPE:
+            dropped.append({"entry": row["name"], "reason": "grass (format not decoded)"})
+            continue
+        if row["type_hash"] == LOT_TYPE:
+            match = re.search(rf"st100_{donor_id}_([a-z])(\d+)$", row["name"])
+            if match is None or match.group(1) not in letters:
+                dropped.append({"entry": row["name"], "reason": "layout not chosen"})
+                continue
+            _meta, fields = parse(payload)
+            values = {f.path: f.value for f in fields}
+            _a, _b, table = record_table(payload)
+            total += len(table)
+            if total > max_records:
+                invalid(f"More than {max_records} records to move; choose fewer letters.")
+            edits = []
+            for record in range(len(table)):
+                old = [values.get(f"$/{record}/mPosition/{axis}") for axis in range(3)]
+                if None in old:
+                    continue
+                x, z = old[0] + dx, old[2] + dz
+                try:
+                    under = [
+                        h
+                        for h in ground_heights(config, 100, old[0], old[2], cache)["heights"]
+                        if h <= old[1] + 50
+                    ]
+                except ToolFailure:
+                    under = []
+                above = old[1] - max(under) if under else 0.0
+                surface = new_surface(x - x0, z - z0)
+                if not surface:
+                    off_ground += 1
+                    continue
+                new = [x, max(surface) + above, z]
+                edits += [
+                    {"path": f"$/{record}/mPosition/{axis}", "expected": old[axis], "value": float(new[axis])}
+                    for axis in range(3)
+                    if float(new[axis]) != old[axis]
+                ]
+            for start in range(0, len(edits), 100):
+                payload, _applied = patch(payload, edits[start : start + 100])
+            name = row["name"][: match.start()] + f"st100_{new_id}_{match.group(1)}{match.group(2)}"
+            layouts.append(
+                {"from": row["name"][match.start() :], "entry": name[match.start() :], "records": len(table)}
+            )
+            entries.append((name, row["type_hash"], payload, row["quality"]))
+            continue
+        if donor_id in row["name"]:
+            dropped.append({"entry": row["name"], "reason": "named after the donor cell; meaning not known"})
+            continue
+        entries.append((row["name"], row["type_hash"], payload, row["quality"]))
+    if not layouts:
+        invalid(f"The donor's detail archive has no layouts with letters {list(letters)}.")
+    raw = build_archive(entries)
+    table = arc_table(raw)
+    for (name, kind, payload, _q), row in zip(entries, table, strict=True):
+        if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
+            raise ToolFailure("asset_invalid", "The new detail archive did not read back as written.")
+    check = validate(raw, None, cell_local=True)
+    stored = assets.blob(
+        raw,
+        {
+            "game_path": target,
+            "format": NEW_ARCHIVE,
+            "entries": table,
+            "donor": cell_sub_target(dm, dn),
+            "cell": new_id,
+            "kind": "sub",
+        },
+        "asset_archive",
+    )
+    return {
+        "cell": new_id,
+        "target": target,
+        "repacked_archive_id": stored["artifact_id"],
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        "layouts": layouts,
+        "records": total,
+        "records_left_where_they_were": off_ground,
+        "resources": len(entries) - len(layouts),
+        "left_out": dropped,
+        "limitations": "Objects keep their arrangement inside the cell, which was made for the donor's ground: on new "
+        "ground they may stand on slopes or overlap. No grass. Whether the game loads a detail archive for a cell that "
+        "shipped none is unverified.",
         "native_acceptance": "unverified",
     }

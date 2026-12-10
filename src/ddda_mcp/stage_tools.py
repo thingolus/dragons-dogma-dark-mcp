@@ -519,6 +519,25 @@ def register_tools(mcp, app):
         return await app.invoke("add_world_cell_layout", run)
 
     @mcp.tool(annotations=Write)
+    async def add_world_cell_props(
+        cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+        letters: Annotated[list[Literal["p", "t", "s", "e", "n"]], Field(min_length=1, max_length=5)] | None = None,
+    ) -> Result:
+        """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, t target-only records, s lights; e enemies and n NPCs are better copied with add_world_cell_layout). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
+
+        def run():
+            from .new_cells import PROP_LETTERS, new_cell_props
+
+            app.config.require_development()
+            return new_cell_props(
+                app.assets, app.config, cell, donor_cell, ground_archive_id, tuple(letters or PROP_LETTERS)
+            )
+
+        return await app.invoke("add_world_cell_props", run)
+
+    @mcp.tool(annotations=Write)
     async def add_world_waypoints(
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
@@ -543,14 +562,14 @@ def register_tools(mcp, app):
     async def link_world_waypoints(
         tile_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(min_length=1, max_length=16)],
         ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
-        reach: Annotated[float, Field(ge=100, le=3000)] = 900.0,
+        reach: Annotated[float, Field(ge=100, le=3000)] | None = None,
         max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
         spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
         include_shipped: bool = True,
         bridge_old_ground: bool = False,
         bridge_distance: Annotated[float, Field(ge=0, le=30000)] = 6000.0,
     ) -> Result:
-        """Join new waypoint tiles (add_world_waypoints) to each other and to the shipped tiles around them, the way shipped tiles join: mirrored references {node, direction tag} between nodes of neighbouring tiles, each node within `reach` of the other tile linked to its nearest walkable node there. With ground_archive_ids (the new cells), shipped neighbour tiles first gain nodes on the new ground inside their rectangles; bridge_old_ground also fills the old ground between, up to bridge_distance from the new cells, where the shipped network often stops thousands of units short of the old edge (this changes where AI may walk in a shipped area). Returns rebuilt new tiles and repacked shipped tiles, each checked; whether the game's pathfinding uses the links is unverified."""
+        """Join new waypoint tiles (add_world_waypoints) to each other and to the shipped tiles around them, the way shipped tiles join: mirrored references {node, direction tag} between nodes of neighbouring tiles, each node within `reach` (default the larger of 900 and 1.7 spacing) of the other tile linked to its nearest walkable node there. With ground_archive_ids (the new cells), shipped neighbour tiles first gain nodes on the new ground inside their rectangles; bridge_old_ground also fills the old ground between, up to bridge_distance from the new cells, where the shipped network often stops thousands of units short of the old edge (this changes where AI may walk in a shipped area). Returns rebuilt new tiles and repacked shipped tiles, each checked; whether the game's pathfinding uses the links is unverified."""
 
         def run():
             from .new_cells import link_waypoint_tiles

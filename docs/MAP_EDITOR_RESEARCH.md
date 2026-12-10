@@ -951,6 +951,15 @@ Far models, read from data and the executable's strings only:
   coordinates of its own; where the game places them is not known. New
   land therefore has no far terrain and appears once its cell loads.
 
+Detail archives (`split_sub`, 333 cells) hold a cell's objects: object
+layouts named `st100_<cell>_<letter><number>` with `p` placeables (1,221
+entries, 4,437 records), `t` target-only (1,017, 3,418), `s` lights (256,
+13,234), and copies of the cell's `e` and `n` layouts. They also hold
+every object model, material, collision file, sound and effect those
+use, `ARCS` references to object archives, and a grass file `PGRS`
+(type 0x11c35522, not decoded) named after the cell. All 20,511 object
+positions lie inside their own cell, in world coordinates.
+
 How the game decides which cells to load is not known: it might open each
 registered path and skip missing files, or keep a separate record of the
 cells that exist. Candidate NC1 tells these apart. If the new land appears,
