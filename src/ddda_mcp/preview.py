@@ -5,12 +5,16 @@ Copyright (c) 2026 Thingolus. MIT.
 Reads a stage's master archives, or a private candidate built for one of
 them, and returns world-space triangles of its models or of one of its
 collision files as packed little-endian float32 (x, y, z per corner, three
-corners per triangle). Interior stages only: open-world cell geometry is
-cell-local and is left out. Meshes larger than `max_extent` (sky domes,
+corners per triangle). Interior stages read their master archives; the
+open world (stage 100) reads one cell and its eight neighbours, whose
+cell-local geometry is moved into world space with the measured grid
+calibration (cell m, n starts at x = 10000 (n - 50), z = 10000 (m - 50)).
+Meshes larger than `max_extent` (sky domes,
 cloud layers) are skipped so the ground stays visible. Read-only; nothing
 here changes an archive.
 """
 
+import re
 import struct
 import zlib
 
@@ -25,27 +29,57 @@ def invalid(message):
     raise ToolFailure("invalid_parameters", message)
 
 
-def _archives(config, assets, stage, candidate):
-    from .stage_scene import iter_arc, stage_archive_rows
+def parse_cell(cell):
+    match = re.fullmatch(r"(\d{1,3})m(\d{1,3})n", cell or "")
+    if match is None:
+        invalid("Name an open-world cell as <m>m<n>n, for example 49m47n.")
+    return int(match.group(1)), int(match.group(2))
+
+
+def _archives(config, assets, stage, candidate, cell=None):
+    """[(target, entries, raw, (dx, dz))] of the archives the preview reads."""
+    from .stage_scene import GRID_BASE, GRID_SCALE, iter_arc, stage_archive_rows
 
     rows = stage_archive_rows(config, stage)
-    if any(row["cell_m"] is not None for _path, row in rows):
-        raise ToolFailure("preview_unsupported", "The 3D preview covers interior stages, not the open world.")
-    masters = {path.relative_to(config.game).as_posix(): path for path, row in rows if row["layer"] == "master"}
-    out = []
-    for target, path in sorted(masters.items()):
-        out.append((target, path.read_bytes()))
+    open_world = any(row["cell_m"] is not None for _path, row in rows)
+    chosen = {}
+    if open_world:
+        m, n = parse_cell(cell)
+        for path, row in rows:
+            if row["layer"] == "split" and abs(row["cell_m"] - m) <= 1 and abs(row["cell_n"] - n) <= 1:
+                offset = (GRID_SCALE * (row["cell_n"] - GRID_BASE), GRID_SCALE * (row["cell_m"] - GRID_BASE))
+                chosen[path.relative_to(config.game).as_posix()] = (path, offset)
+        if not chosen:
+            raise ToolFailure("preview_empty", f"No cell archives at or next to cell {cell}.")
+    else:
+        if cell:
+            invalid("Cells apply to the open world (stage 100) only.")
+        for path, row in rows:
+            if row["layer"] == "master":
+                chosen[path.relative_to(config.game).as_posix()] = (path, (0.0, 0.0))
+    replacement = None
     if candidate:
-        data, raw = assets.read(candidate, "asset_archive")
-        target = data.get("game_path")
-        if target not in masters:
-            invalid("The candidate was not built for a master archive of this stage.")
-        out = [(t, raw if t == target else r) for t, r in out]
-    return [(t, list(iter_arc(raw)), raw) for t, raw in out]
+        data, replacement = assets.read(candidate, "asset_archive")
+        if data.get("game_path") not in chosen:
+            invalid("The candidate was not built for an archive this preview reads.")
+        replacement = (data["game_path"], replacement)
+    out = []
+    for target, (path, offset) in sorted(chosen.items()):
+        raw = replacement[1] if replacement and replacement[0] == target else path.read_bytes()
+        out.append((target, list(iter_arc(raw)), raw, offset))
+    return out
 
 
 def stage_triangles(
-    config, assets, stage, layer="model", candidate=None, max_extent=50_000.0, max_triangles=MAX_TRIANGLES, above=None
+    config,
+    assets,
+    stage,
+    layer="model",
+    candidate=None,
+    max_extent=50_000.0,
+    max_triangles=MAX_TRIANGLES,
+    above=None,
+    cell=None,
 ):
     """(packed float32 bytes, stats) of one layer of a stage, optionally read from a candidate archive.
 
@@ -63,10 +97,13 @@ def stage_triangles(
         invalid("The cutaway height is out of bounds.")
     tag = f"st{stage:03d}"
     soups, skipped, cut = [], 0, 0
-    for target, entries, raw in _archives(config, assets, stage, candidate):
+    for target, entries, raw, (dx, dz) in _archives(config, assets, stage, candidate, cell):
         for _entry, name, kind, offset, packed, _size in entries:
             tail = name.replace("/", chr(92)).rsplit(chr(92), 1)[-1].lower()
-            if layer == "model" and kind == MOD_TYPE and tail.startswith(tag + "_"):
+            # In open-world cell archives only the cell terrain model is cell-local; water and
+            # other models there use another space (docs/MAP_EDITOR_RESEARCH.md, sculpting).
+            terrain = re.fullmatch(r"st100_\d{1,3}m\d{1,3}n", tail) is not None
+            if layer == "model" and kind == MOD_TYPE and tail.startswith(tag + "_") and (cell is None or terrain):
                 data = zlib.decompress(raw[offset : offset + packed])
                 try:
                     summary = model_summary(data)
@@ -85,11 +122,11 @@ def stage_triangles(
                     if above is not None and min(v[1] for v in vertices) > above:
                         cut += len(triangles)
                         continue
-                    soups.append((target, name, vertices, triangles))
+                    soups.append((target, name, [(x + dx, y, z + dz) for x, y, z in vertices], triangles))
             elif layer != "model" and kind == SBC_TYPE and tail.startswith(tag + layer):
                 data = zlib.decompress(raw[offset : offset + packed])
                 model = parse_sbc(data)
-                vertices = collision_vertices(data, model)
+                vertices = [(x + dx, y, z + dz) for x, y, z in collision_vertices(data, model)]
                 triangles = [tuple(t["indices"]) for t in collision_triangles(data, model)]
                 soups.append((target, name, vertices, triangles))
     corners, total, kept = [], 0, 0
@@ -122,6 +159,7 @@ def stage_triangles(
         "stage": stage,
         "layer": layer,
         "candidate": candidate,
+        "cell": cell,
         "triangles": kept,
         "decimation": step,
         "sources": sorted({name for _t, name, _v, _tr in soups}),

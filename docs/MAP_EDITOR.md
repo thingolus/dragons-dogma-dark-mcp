@@ -57,8 +57,9 @@ Start positions are drawn as diamonds (white entry, blue autosave, pink
 restart) and place areas as dashed circles labelled with the place name
 they point at; both can be switched off.
 
-**open 3D preview** (also `http://127.0.0.1:8787/3d?stage=<N>`) shows an
-interior stage in 3D: the visible model and, optionally, the walked-on
+**open 3D preview** (also `http://127.0.0.1:8787/3d?stage=<N>`) shows a
+stage in 3D (for the open world, name a cell such as `49m47n`: it is
+shown with its eight neighbours, terrain only): the visible model and, optionally, the walked-on
 collision (`h`, green) and the second collision file (`e`, blue). Drag to
 orbit, shift-drag or right-drag to pan, wheel to zoom. Give a candidate
 archive id to see a built candidate instead of the installed stage; the

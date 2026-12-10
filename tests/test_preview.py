@@ -36,6 +36,28 @@ def test_a_candidate_replaces_the_installed_archive(stage):  # noqa: F811
     assert max(c[1] for c in corners(after)) == pytest.approx(30.0)  # the plateau of the new ground
 
 
+def test_open_world_cells_are_placed_in_world_space(development):
+    from test_sculpt import open_world
+
+    from ddda_mcp.artifacts import Artifacts
+    from ddda_mcp.assets import Assets
+
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    raw, stats = stage_triangles(development, assets, 100, "h", cell="51m52n")
+    xs = [c[0] for c in corners(raw)]
+    zs = [c[2] for c in corners(raw)]
+    assert (min(xs), max(xs)) == (20000.0, 20006.0) and (min(zs), max(zs)) == (10000.0, 10006.0)
+    model, model_stats = stage_triangles(development, assets, 100, "model", cell="50m51n")  # a neighbour
+    assert model_stats["triangles"] > 0 and min(c[0] for c in corners(model)) >= 20000.0
+    with pytest.raises(ToolFailure):
+        stage_triangles(development, assets, 100, "model")  # the open world needs a cell
+    with pytest.raises(ToolFailure):
+        stage_triangles(development, assets, 100, "model", cell="10m10n")  # nothing there
+    with pytest.raises(ToolFailure):
+        stage_triangles(development, assets, 100, "model", cell="51x52")
+
+
 def test_wide_meshes_are_skipped_and_bad_requests_refused(stage):  # noqa: F811
     config, assets, _master = stage
     _raw, stats = stage_triangles(config, assets, 900, "model", max_extent=1000.0)
@@ -48,6 +70,8 @@ def test_wide_meshes_are_skipped_and_bad_requests_refused(stage):  # noqa: F811
     with pytest.raises(ToolFailure) as empty:
         stage_triangles(config, assets, 900, "model", max_extent=0.5)  # every mesh is wider: nothing left
     assert empty.value.code == "preview_empty"
+    with pytest.raises(ToolFailure):
+        stage_triangles(config, assets, 900, "model", cell="49m47n")  # cells are for the open world
     with pytest.raises(ToolFailure):
         stage_triangles(config, assets, 900, "sky")
     with pytest.raises(ToolFailure):

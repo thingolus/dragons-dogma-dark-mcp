@@ -725,7 +725,7 @@ PAGE3D = """<!doctype html>
 </style>
 <div id="side">
  <h3>3D preview</h3>
- <label>stage <input id="stage" size="4"></label>
+ <label>stage <input id="stage" size="4"> cell <input id="cell" size="7" placeholder="open world: 49m47n"></label>
  <label>candidate archive <span class="k">(optional)</span><input id="cand" type="text" placeholder="repacked archive id"></label>
  <label><input type="checkbox" id="lmodel" checked> visible model</label>
  <label><input type="checkbox" id="lh"> collision h (walked on)</label>
@@ -735,8 +735,9 @@ PAGE3D = """<!doctype html>
  <button id="load">load</button>
  <div id="status" class="k"></div>
  <p class="k">Drag to orbit, shift-drag (or right-drag) to pan, wheel to zoom.
- Interior stages only. Geometry as serialized; materials, textures and
- lighting are not reproduced. Read-only.</p>
+ For the open world (stage 100) give a cell: it is shown with its eight
+ neighbours. Geometry as serialized; materials, textures and lighting are
+ not reproduced. Read-only.</p>
 </div>
 <div id="wrap"><canvas id="c"></canvas></div>
 <script>
@@ -745,6 +746,7 @@ const gl = canvas.getContext('webgl', {antialias: true});
 const params = new URLSearchParams(location.search);
 document.getElementById('stage').value = params.get('stage') || '615';
 document.getElementById('cand').value = params.get('candidate') || '';
+document.getElementById('cell').value = params.get('cell') || '';
 const COLORS = {model: [0.78, 0.72, 0.62, 1.0], h: [0.30, 0.80, 0.40, 0.45], e: [0.35, 0.55, 0.95, 0.45]};
 let layers = {}, box = null;
 let cam = {yaw: 0.8, pitch: 0.6, dist: 5000, tx: 0, ty: 0, tz: 0};
@@ -842,6 +844,8 @@ async function load(){
     let url = `/api/mesh/${stage}?layer=${name}&extent=${extent}`;
     const above = document.getElementById('above').value.trim();
     if (/^-?[0-9]{1,8}$/.test(above)) url += '&above=' + above;
+    const cell = document.getElementById('cell').value.trim();
+    if (/^[0-9]{1,3}m[0-9]{1,3}n$/.test(cell)) url += '&cell=' + cell;
     if (cand) url += '&candidate=' + encodeURIComponent(cand);
     const r = await fetch(url);
     if (!r.ok){ const body = await r.json(); notes.push(name + ': ' + (body.message || body.error)); continue; }
@@ -995,15 +999,22 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(
-                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&candidate=([0-9a-f]{32}))?",
+                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&cell=(\d{1,3}m\d{1,3}n))?(?:&candidate=([0-9a-f]{32}))?",
                 self.path,
             )
             if match:
-                stage, layer, extent, above, candidate = match.groups()
+                stage, layer, extent, above, cell, candidate = match.groups()
                 with LOCK:
                     assets = Assets(CONFIG, Artifacts(CONFIG))
                     body, stats = stage_triangles(
-                        CONFIG, assets, int(stage), layer, candidate, float(extent), above=None if above is None else float(above)
+                        CONFIG,
+                        assets,
+                        int(stage),
+                        layer,
+                        candidate,
+                        float(extent),
+                        above=None if above is None else float(above),
+                        cell=cell,
                     )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
