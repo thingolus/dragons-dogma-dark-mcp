@@ -8,11 +8,14 @@ import pytest
 from test_gpl import SAMPLE as GPL_SAMPLE
 from test_mod_write import QUAD, TRIANGLES, donor_mod, gltf_document
 from test_mrl import SAMPLE as MRL_SAMPLE
+from test_place_areas import spn
 from test_sbc import grid
 from test_stage_layout import light_record, lot, target_record
 from test_way import NODES as WAY_NODES
 from test_way import build_way
+from test_workbench import labelled_gmd
 
+from ddda_mcp.assets import gmd_edit, gmd_layout
 from ddda_mcp.common import ToolFailure
 from ddda_mcp.game_parameters import parse
 from ddda_mcp.gpl import edit_units, group_overview
@@ -26,6 +29,8 @@ from ddda_mcp.mod_write import (
 )
 from ddda_mcp.mrl import material_summary
 from ddda_mcp.nav import build_nav, nav_vertices, navigation_summary, parse_nav, parse_tree
+from ddda_mcp.place_areas import apply_operations as area_operations
+from ddda_mcp.place_areas import build_spn, parse_spn
 from ddda_mcp.sbc import (
     append_collision_part,
     build_sbc,
@@ -122,6 +127,17 @@ def two_part_collision():
     return append_collision_part(raw, [(x + 9.0, y, z) for x, y, z in vertices], triangles, group_index=1)
 
 
+def read_place_areas(raw):
+    rows = parse_spn(raw)
+    build_spn(rows)
+    area_operations(rows, [{"op": "set", "record": 0, "expected_position": rows[0]["position"], "radius": 10.0}])
+
+
+def read_labelled_text(raw):
+    _start, strings, _labels = gmd_layout(raw)
+    gmd_edit(raw, [{"index": 0, "expected": strings[0], "text": "changed"}])
+
+
 GRID_VERTICES, GRID_TRIANGLES = grid(3)
 CASES = {
     "mod": (static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES), read_model),
@@ -135,6 +151,8 @@ CASES = {
     "gltf": (json.dumps(gltf_document(QUAD, [0, 2, 1, 1, 2, 3])[0]).encode(), read_gltf),
     "pgm": (b"P5\n4 3\n65535\n" + bytes(range(24)), read_terrain),
     "mrl": (MRL_SAMPLE, material_summary),
+    "spn": (spn(), read_place_areas),
+    "gmd_labelled": (labelled_gmd(["First Floor", ":", "Gran Soren"], [(0, "a0"), (2, "a2")]), read_labelled_text),
 }
 
 
