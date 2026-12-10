@@ -22,6 +22,11 @@ MAX_SBC = 64 * 1024 * 1024
 PART_SIZE = 80
 NODE_SIZE = 112
 CHUNK_HEADER = 0x40
+# Words every shipped file carries (60 of 60 files, 390 of 390 chunks surveyed). In-game, a tree
+# chunk written with zeros in their place hung the load of its cell; the same tree with them loaded.
+FILE_WORD = bytes.fromhex("1421df77")  # file header +0x04
+CHUNK_WORD = bytes.fromhex("247bb177")  # BVHC header +0x04
+NODE_FILL = bytes.fromhex("cdcdcdcd")  # node +0x0c
 
 
 def invalid(message):
@@ -321,6 +326,7 @@ def _root_box(boxes):
 def _pack_chunk(nodes, lo, hi):
     header = bytearray(CHUNK_HEADER)
     header[:4] = b"BVHC"
+    header[4:8] = CHUNK_WORD
     struct.pack_into("<I", header, 8, 1)
     struct.pack_into("<3f", header, 0x10, *lo)
     struct.pack_into("<3f", header, 0x20, *hi)
@@ -328,6 +334,7 @@ def _pack_chunk(nodes, lo, hi):
     body = bytearray()
     for mask, children, slot_boxes in nodes:
         record = bytearray(NODE_SIZE)
+        record[12:16] = NODE_FILL
         record[:4] = bytes([mask]) * 4
         struct.pack_into("<4H", record, 4, *children)
         for axis in range(3):
@@ -342,7 +349,7 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
 
     group_flags is one u32 or a list of them (one 32-byte group record each);
     triangle_groups optionally assigns a group index per triangle. Synthetic
-    output: every face is one triangle, pointer-residue words are zero, and
+    output: every face is one triangle, the constant header words are written, and
     edge bytes follow the measured boundary/concave/other rule (96.8%
     agreement with shipped files rebuilt from their own triangles). The
     result reparses with this reader; whether the engine accepts it is
@@ -368,6 +375,7 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
     top = [[0x10, [0, 0, 0, 0], [(lo, hi)] * 4]]
     header = bytearray(0x54)
     header[:4] = b"SBC\xff"
+    header[4:8] = FILE_WORD
     struct.pack_into("<HH", header, 0x10, 1, len(flags))
     struct.pack_into("<3I", header, 0x14, len(triangles), len(triangles), len(vertices))
     struct.pack_into("<I", header, 0x20, kind)
