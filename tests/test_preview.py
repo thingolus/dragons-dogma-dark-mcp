@@ -58,6 +58,22 @@ def test_open_world_cells_are_placed_in_world_space(development):
         stage_triangles(development, assets, 100, "model", cell="51x52")
 
 
+def test_cells_far_from_the_world_origin_are_kept(development):
+    from test_sculpt import open_world
+
+    from ddda_mcp.artifacts import Artifacts
+    from ddda_mcp.assets import Assets
+
+    files = open_world(development)
+    far = development.game / "nativePC" / "rom" / "stage/stage100/split/m70/n40/st100_75m45n.arc"
+    far.parent.mkdir(parents=True, exist_ok=True)
+    far.write_bytes(files["stage/stage100/split/m50/n50/st100_51m52n.arc"])  # same content, cell 75m45n
+    assets = Assets(development, Artifacts(development))
+    raw, stats = stage_triangles(development, assets, 100, "h", cell="75m45n")
+    zs = [c[2] for c in corners(raw)]
+    assert stats["triangles"] > 0 and min(zs) >= 250000.0  # z = 10000 (75 - 50)
+
+
 def test_wide_meshes_are_skipped_and_bad_requests_refused(stage):  # noqa: F811
     config, assets, _master = stage
     _raw, stats = stage_triangles(config, assets, 900, "model", max_extent=1000.0)

@@ -122,20 +122,22 @@ def stage_triangles(
                     if above is not None and min(v[1] for v in vertices) > above:
                         cut += len(triangles)
                         continue
-                    soups.append((target, name, [(x + dx, y, z + dz) for x, y, z in vertices], triangles))
+                    soups.append((target, name, [(x + dx, y, z + dz) for x, y, z in vertices], triangles, (dx, dz)))
             elif layer != "model" and kind == SBC_TYPE and tail.startswith(tag + layer):
                 data = zlib.decompress(raw[offset : offset + packed])
                 model = parse_sbc(data)
                 vertices = [(x + dx, y, z + dz) for x, y, z in collision_vertices(data, model)]
                 triangles = [tuple(t["indices"]) for t in collision_triangles(data, model)]
-                soups.append((target, name, vertices, triangles))
+                soups.append((target, name, vertices, triangles, (dx, dz)))
     corners, total, kept = [], 0, 0
-    for _target, _name, vertices, triangles in soups:
+    for _target, _name, vertices, triangles, (ox, oz) in soups:
         for tri in triangles:
             points = [vertices[i] for i in tri]
             xs, zs = [p[0] for p in points], [p[2] for p in points]
+            # The far-coordinate guard is measured in the archive's own space, so open-world cells far
+            # from the world origin are not mistaken for backdrops.
             if max(xs) - min(xs) > max_extent or max(zs) - min(zs) > max_extent or any(
-                abs(c) > max_extent * 4 for p in points for c in p
+                abs(c) > max_extent * 4 for p in points for c in (p[0] - ox, p[1], p[2] - oz)
             ):
                 skipped += 1
                 continue
@@ -162,7 +164,7 @@ def stage_triangles(
         "cell": cell,
         "triangles": kept,
         "decimation": step,
-        "sources": sorted({name for _t, name, _v, _tr in soups}),
+        "sources": sorted({soup[1] for soup in soups}),
         "skipped_large_triangles": skipped,
         "cut_away_triangles": cut,
         "box_min": lo,

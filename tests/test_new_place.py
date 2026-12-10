@@ -308,6 +308,51 @@ def test_open_world_waypoints_over_the_new_ground_are_draped(development):
         replace_stage_ground(assets, development, 900, spec(drape_waypoints=True))
 
 
+def test_open_world_placements_in_cell_layout_archives_follow(development, monkeypatch):
+    from test_sculpt import open_world
+
+    import ddda_mcp.terrain as terrain
+
+    files = open_world(development)  # its layout archive (cell 50m50n) is two cells away: left alone
+    own = development.game / "nativePC/rom/stage/stage100/lot/m50/st100_51m52n_lot.arc"
+    own.write_bytes(files["stage/stage100/lot/m50/st100_50m50n_lot.arc"])
+    calls = []
+
+    def fake_shift(payload, delta):
+        calls.append(delta(20003.0, 0.0, 10003.0))
+        return payload, {"placements": 1, "moved": 1, "largest_shift": 1.0}  # bytes kept: the check stays clean
+
+    monkeypatch.setattr(terrain, "_shift_layout", fake_shift)
+    assets = Assets(development, Artifacts(development))
+    report = replace_stage_ground(
+        assets,
+        development,
+        100,
+        spec(
+            model="st100_51m52n",
+            collision=["st100h_51m52n_mrg00"],
+            origin=[20000.0, 10000.0],
+            remove_meshes=[],
+            cut_regions=[{"x": 20003.0, "z": 10003.0, "radius": 1.6}],
+            cell="51m52n",
+            reseat_placements=True,
+        ),
+    )
+    lot = "nativePC/rom/stage/stage100/lot/m50/st100_51m52n_lot.arc"
+    far = "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc"
+    assert lot in report["placements"]["archives"] and lot in [a["target"] for a in report["archives"]]
+    assert far not in report["placements"]["archives"]
+    assert all(a["verdict"] == "clean" for a in report["archives"])
+
+
+def test_sculpt_names_cannot_shadow_saved_candidates(tmp_path):
+    from ddda_mcp.terrain import sculpt_record_path
+
+    (tmp_path / "candidate_arena1.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ToolFailure):
+        sculpt_record_path(tmp_path, "arena1")
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))

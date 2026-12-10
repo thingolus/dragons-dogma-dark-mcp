@@ -923,6 +923,8 @@ def new_ground(body):
         isinstance(v, (int, float)) and not isinstance(v, bool) for v in numbers
     ):
         raise ToolFailure("invalid_parameters", "Expected numeric size_x, size_z, origin [x, z], uv_repeat, wall_inset.")
+    if not all(abs(v) <= 1e7 for v in body["origin"]):
+        raise ToolFailure("invalid_parameters", "origin is out of bounds.")
     if not (0 < body["size_x"] <= 1e6 and 0 < body["size_z"] <= 1e6 and 0 < body["uv_repeat"] <= 1000 and 0 <= body["wall_inset"] <= 1000):
         raise ToolFailure("invalid_parameters", "Size, texture repeats or wall inset are out of bounds.")
     x0, z0 = body["origin"]
@@ -1004,7 +1006,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def local_host(self):
+        """Refuse requests whose Host is not this loopback server (DNS rebinding)."""
+        host = (self.headers.get("Host") or "").lower()
+        port = self.server.server_address[1]
+        return host in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
     def do_GET(self):  # noqa: N802 (stdlib API name)
+        if not self.local_host():
+            return self.send(403, b'{"error":"forbidden"}')
         try:
             if self.path == "/":
                 page = PAGE.replace("__TOKEN__", TOKEN)
@@ -1097,7 +1107,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')

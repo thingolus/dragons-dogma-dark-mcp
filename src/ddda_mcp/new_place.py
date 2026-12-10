@@ -303,7 +303,17 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             {"entry": name, "cut": cut_stats, "new_part": collision_summary(raw)["parts"][-1]}
         )
 
-    placements = None
+    placements, layout_archives = None, []
+
+    def in_footprint(cell_m, cell_n, margin=1):
+        """Whether an open-world cell (or waypoint tile) is within `margin` of the new ground's cells."""
+        from .stage_scene import GRID_BASE, GRID_SCALE
+
+        x0w, z0w = spec["origin"]
+        n_lo, n_hi = int((x0w // GRID_SCALE) + GRID_BASE), int(((x0w + spec["size_x"]) // GRID_SCALE) + GRID_BASE)
+        m_lo, m_hi = int((z0w // GRID_SCALE) + GRID_BASE), int(((z0w + spec["size_z"]) // GRID_SCALE) + GRID_BASE)
+        return m_lo - margin <= cell_m <= m_hi + margin and n_lo - margin <= cell_n <= n_hi + margin
+
     if spec.get("reseat_placements"):
         surface = surface_query(world, triangles)
         index_of, old_vertices, old_triangles = {}, [], []
@@ -328,20 +338,37 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
                 return 0.0
             return max(new) - under
 
-        placements = {"entries": [], "moved": 0, "largest_shift": 0.0, "not_readable": []}
-        for row in rows:
-            if row["type_hash"] != LOT_TYPE:
+        placements = {"entries": [], "moved": 0, "largest_shift": 0.0, "not_readable": [], "archives": [target]}
+
+        def reseat(archive_rows, archive_base, changes):
+            for row in archive_rows:
+                if row["type_hash"] != LOT_TYPE:
+                    continue
+                try:
+                    shifted, stats = _shift_layout(unpack_entry(archive_base, row), follow)
+                except ToolFailure as exc:
+                    placements["not_readable"].append({"entry": row["name"], "reason": str(exc)[:120]})
+                    continue
+                if stats["moved"]:
+                    changes[row["index"]] = (shifted, "ddda_layout_reseated_v1")
+                    placements["entries"].append({"entry": row["name"], **stats})
+                    placements["moved"] += stats["moved"]
+                    placements["largest_shift"] = max(placements["largest_shift"], stats["largest_shift"])
+
+        reseat(rows, base, replaced)
+        # In the open world each cell's placements sit in their own layout archive (lot/..._lot.arc).
+        for path, lot_row in stage_rows:
+            if m is None or lot_row["layer"] != "lot" or lot_row["cell_m"] is None:
                 continue
-            try:
-                shifted, stats = _shift_layout(unpack_entry(base, row), follow)
-            except ToolFailure as exc:
-                placements["not_readable"].append({"entry": row["name"], "reason": str(exc)[:120]})
+            if not in_footprint(lot_row["cell_m"], lot_row["cell_n"]):
                 continue
-            if stats["moved"]:
-                replaced[row["index"]] = (shifted, "ddda_layout_reseated_v1")
-                placements["entries"].append({"entry": row["name"], **stats})
-                placements["moved"] += stats["moved"]
-                placements["largest_shift"] = max(placements["largest_shift"], stats["largest_shift"])
+            lot_target = path.relative_to(config.game).as_posix()
+            lot_opened, lot_base = _base_of(assets, config, lot_target, bases)
+            changes = {}
+            reseat(arc_table(lot_base), lot_base, changes)
+            placements["archives"].append(lot_target)
+            if changes:
+                layout_archives.append((lot_target, lot_opened, lot_base, changes))
 
     built = {}
 
@@ -355,7 +382,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             )
         repacked = assets.repack(opened_archive["artifact_id"], replacements)
         _, packed = assets.read(repacked["artifact_id"], "asset_archive")
-        check = validate(packed, (config.game / archive_target).read_bytes())
+        # Cell archives hold cell-local geometry; the check must compare placements in that space.
+        check = validate(packed, (config.game / archive_target).read_bytes(), cell_local="/split/" in archive_target)
         built[archive_target] = packed
         return {
             "target": archive_target,
@@ -367,6 +395,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         }
 
     archives = [repack(target, opened, base, replaced)]
+    for lot_target, lot_opened, lot_base, changes in layout_archives:
+        archives.append(repack(lot_target, lot_opened, lot_base, changes))
     navigation = None
     if spec.get("navigation"):
         nav_target = target[: -len(".arc")] + "_nav.arc"
@@ -399,7 +429,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             # Waypoint tiles use another grid than terrain cells; nodes off the new ground are untouched.
             if row["layer"] != "split_way" or row["cell_m"] is None:
                 continue
-            if abs(row["cell_m"] - m) > 2 or abs(row["cell_n"] - n) > 2:
+            if not in_footprint(row["cell_m"], row["cell_n"], margin=2):
                 continue
             way_target = path.relative_to(config.game).as_posix()
             way_opened, way_base = _base_of(assets, config, way_target, bases)
@@ -463,7 +493,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         if not point["used"]:
             continue
         x, y, z = point["position"]
-        if (dx or dz) and not (x0 <= x <= x0 + spec["size_x"] and z0 <= z <= z0 + spec["size_z"]):
+        if m is not None and not (x0 <= x <= x0 + spec["size_x"] and z0 <= z <= z0 + spec["size_z"]):
             continue
         try:
             heights = ground_heights(config, stage, x, z, cache, overrides)["heights"]

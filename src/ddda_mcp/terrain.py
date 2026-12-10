@@ -687,8 +687,8 @@ def sculpt_record_path(folder, name):
     if not isinstance(name, str) or RECORD_NAME.fullmatch(name) is None or name.upper() in RESERVED_RECORDS:
         invalid("Candidate names are 1-24 letters, digits or underscores and not a built-in candidate key.")
     target = folder / f"sculpt_{name}.json"
-    if target.exists():
-        invalid(f"A sculpt candidate named {name} already exists.")
+    if target.exists() or (folder / f"candidate_{name}.json").exists():
+        invalid(f"A candidate named {name} already exists.")
     return target
 
 
