@@ -133,6 +133,7 @@ PAGE = """<!doctype html>
  <label><input type="checkbox" id="gnav"> regenerate navmesh, wall inset <input id="ginset" size="4" value="30"></label>
  <label><input type="checkbox" id="greseat" checked> move placements onto the new ground</label>
  <label><input type="checkbox" id="gsnap" checked> move start positions onto the new ground</label>
+ <label><input type="checkbox" id="gdrape" checked> open world: move AI waypoints onto the new ground</label>
  <div>name <input id="gname" size="9" placeholder="optional"></div>
  <div><button id="gbuild">build new ground candidate</button> <button id="gclear">clear</button></div>
  <div id="gresult" class="k"></div>
@@ -634,6 +635,7 @@ document.getElementById('gbuild').onclick = async () => {
     edge_blend: gnum('gblend') ?? 0, snap: document.getElementById('gsnap').checked,
     name: document.getElementById('gname').value.trim() || null,
     cell: ground.options.cell || null,
+    drape: Boolean(ground.options.cell) && document.getElementById('gdrape').checked,
   };
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_ground', {method: 'POST',
@@ -647,6 +649,7 @@ document.getElementById('gbuild').onclick = async () => {
       `added ${c.new_part.triangles} triangles</div>`).join('') +
     (res.placements ? `<div>placements moved: ${res.placements.moved}</div>` : '') +
     (res.start_points_moved ? `<div>start positions moved: ${res.start_points_moved.points.length}</div>` : '') +
+    (res.waypoints ? `<div>waypoints moved: ${res.waypoints.reduce((s, w) => s + w.moved, 0)} in ${res.waypoints.length} tile(s)</div>` : '') +
     (res.navigation ? `<div>navmesh ${res.navigation.generated.nodes} nodes (was ${res.navigation.shipped.nodes})</div>` : '') +
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}<br>` +
       `candidate <b>${esc(a.repacked_archive_id)}</b>` +
@@ -942,6 +945,7 @@ def new_ground(body):
         "reseat_placements": bool(body.get("reseat")),
         "snap_start_points": bool(body.get("snap")),
         "edge_blend": body.get("edge_blend") or 0.0,
+        "drape_waypoints": bool(body.get("drape")),
         "cell": body.get("cell") if isinstance(body.get("cell"), str) else None,
     }
     if not isinstance(spec["model"], str) or not isinstance(spec["template_mesh"], int):

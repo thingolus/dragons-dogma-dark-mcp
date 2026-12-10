@@ -20,7 +20,7 @@ import struct
 
 from .common import ToolFailure
 
-MOD_TYPE, SBC_TYPE, NAV_TYPE, LOT_TYPE = 0x58A15856, 0x51FC779F, 0x4EF19843, 0x15302EF4
+MOD_TYPE, SBC_TYPE, NAV_TYPE, LOT_TYPE, WAY_TYPE = 0x58A15856, 0x51FC779F, 0x4EF19843, 0x15302EF4, 0x5F36B659
 STANDING = 100.0  # a placement within this height of removed ground counts as standing on it
 LIMITS = (
     "The new ground is one mesh in the material and vertex format of template_mesh. Collision "
@@ -107,7 +107,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     cell (open world only: "<m>m<n>n"; the cell archive is edited instead of a
     master archive, origin and cut regions stay in world coordinates and are
     moved into the cell's local space, and navigation is refused because the
-    open world uses waypoints, which drape_waypoints re-seats).
+    open world uses waypoints), drape_waypoints (open world: waypoint nodes
+    over the new ground take its height; a node that would move more than
+    waypoint_max_shift, default 500, is held, as on a bridge).
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import parse_mod
@@ -149,8 +151,11 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         ]
         dx, dz = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
     else:
+        m = n = None
         if spec.get("cell"):
             invalid("cell applies to the open world (stage 100) only.")
+        if spec.get("drape_waypoints"):
+            invalid("Waypoint tiles belong to the open world; interiors use a navmesh (navigation).")
         masters = [path.relative_to(config.game).as_posix() for path, row in stage_rows if row["layer"] == "master"]
         dx = dz = 0.0
 
@@ -382,6 +387,33 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         }
         archives.append(repack(nav_target, nav_opened, nav_base, {nav_rows[0]["index"]: (nav_raw, "ddda_generated_navigation_v1")}))
 
+    # Open world: AI waypoints over the new ground take its height.
+    waypoints = None
+    if spec.get("drape_waypoints"):
+        from .way import drape_waypoints as drape
+
+        max_shift = spec.get("waypoint_max_shift", 500.0)
+        on_new_ground = surface_query(world, triangles)
+        waypoints = []
+        for path, row in stage_rows:
+            # Waypoint tiles use another grid than terrain cells; nodes off the new ground are untouched.
+            if row["layer"] != "split_way" or row["cell_m"] is None:
+                continue
+            if abs(row["cell_m"] - m) > 2 or abs(row["cell_n"] - n) > 2:
+                continue
+            way_target = path.relative_to(config.game).as_posix()
+            way_opened, way_base = _base_of(assets, config, way_target, bases)
+            changes = {}
+            for way_row in arc_table(way_base):
+                if way_row["type_hash"] != WAY_TYPE:
+                    continue
+                draped, stats = drape(unpack_entry(way_base, way_row), on_new_ground, (0.0, 0.0), "nearest", max_shift)
+                if stats["moved"]:
+                    changes[way_row["index"]] = (draped, "ddda_way_draped_v1")
+                    waypoints.append({"archive": way_target, "entry": way_row["name"], **stats})
+            if changes:
+                archives.append(repack(way_target, way_opened, way_base, changes))
+
     # Start positions over the new ground move onto it (entry points live in game_main.arc).
     overrides = {t: raw for t, (_id, raw) in bases.items()} | built
     snapped = None
@@ -458,6 +490,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         "collision": collision_report,
         "placements": placements,
         "start_points_moved": snapped,
+        "waypoints": waypoints,
         "navigation": navigation,
         "archives": archives,
         "start_positions": starts,

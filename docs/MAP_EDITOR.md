@@ -189,11 +189,14 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
 
 `replace_stage_ground(stage=100, cell="49m47n", model_name="st100_49m47n",
 collision_names=["st100h_49m47n_mrg00"], ...)` does steps 2 and 3 (the
-wall-keeping way) in one call. Origin and cut regions are given in world
+wall-keeping way) in one call, and step 4 too with `drape_waypoints=true`
+(waypoint nodes over the new ground take its height; `waypoint_max_shift`,
+default 500, holds nodes that stand on bridges). On cell 49m47n it drapes
+the same three tiles as the step-by-step dry run, 73 nodes in the first. Origin and cut regions are given in world
 coordinates (cell 49m47n spans x -30000 to -20000, z -10000 to 0) and
 moved into the cell's local space; `remove_meshes` can list all of the
 cell model's meshes to replace its terrain outright. Navmesh regeneration
-is refused there; drape the waypoints separately (step 4). On cell 49m47n
+is refused there. On cell 49m47n
 it builds in a few seconds and validates clean. `edge_blend=1500` fades
 the heightfield into the old ground within 1,500 units of the area's edge
 (the removed meshes' surface, else the cell's collision floor, else any

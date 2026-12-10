@@ -275,6 +275,39 @@ def test_edge_blend_needs_removed_meshes_and_is_reported(stage):
         replace_stage_ground(assets, config, 900, spec(edge_blend=-1.0))
 
 
+def test_open_world_waypoints_over_the_new_ground_are_draped(development):
+    from test_sculpt import open_world
+    from test_way import build_way
+
+    from ddda_mcp.way import parse_way
+
+    open_world(development)
+    tile = "nativePC/rom/stage/stage100/split_way/m50/n50/st100_51m52n_way.arc"
+    nodes = [
+        ((20003.0, 0.0, 10003.0), [(1, 1.0)], []),  # on the plateau of the new ground
+        ((20500.0, 0.0, 10500.0), [(0, 1.0)], []),  # beyond it
+    ]
+    path = development.game / tile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(archive([("scr\\st100\\etc\\st100h_51m52n_mrg00", 0x5F36B659, build_way(nodes))]))
+    assets = Assets(development, Artifacts(development))
+    base = dict(model="st100_51m52n", collision=["st100h_51m52n_mrg00"], origin=[20000.0, 10000.0], remove_meshes=[])
+    report = replace_stage_ground(assets, development, 100, spec(**base, cell="51m52n", drape_waypoints=True))
+    (moved,) = report["waypoints"]
+    assert moved["archive"] == tile and moved["moved"] == 1 and moved["no_surface"] == 1
+    draped = next(a for a in report["archives"] if a["target"] == tile)
+    assert draped["verdict"] == "clean"
+    _, raw = assets.read(draped["repacked_archive_id"], "asset_archive")
+    positions = [node["position"] for node in parse_way(unpack_entry(raw, arc_table(raw)[0]))["nodes"]]
+    assert positions[0][1] == pytest.approx(30.0) and positions[1] == (20500.0, 0.0, 10500.0)
+    held = replace_stage_ground(
+        assets, development, 100, spec(**base, cell="51m52n", drape_waypoints=True, waypoint_max_shift=10.0)
+    )
+    assert held["waypoints"] == []
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, development, 900, spec(drape_waypoints=True))
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))
