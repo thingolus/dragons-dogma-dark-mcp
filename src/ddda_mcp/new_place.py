@@ -100,7 +100,11 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     with optional min_y / max_y]), cut_touching,
     floor_flag, navigation (bool; built from the first collision entry),
     wall_inset, reseat_placements (bool), snap_start_points (bool: start positions
-    over the new ground move onto it; entry points change game_main.arc).
+    over the new ground move onto it; entry points change game_main.arc),
+    cell (open world only: "<m>m<n>n"; the cell archive is edited instead of a
+    master archive, origin and cut regions stay in world coordinates and are
+    moved into the cell's local space, and navigation is refused because the
+    open world uses waypoints, which drape_waypoints re-seats).
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import parse_mod
@@ -120,11 +124,38 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     if len(set(remove)) != len(remove) or not all(isinstance(m, int) and m >= 0 for m in remove):
         invalid("remove_meshes holds distinct mesh indices.")
     bases = candidate_bases(config, assets, list(base_archives))
-    masters = [
-        path.relative_to(config.game).as_posix()
-        for path, row in stage_archive_rows(config, stage)
-        if row["layer"] == "master"
-    ]
+    stage_rows = stage_archive_rows(config, stage)
+    if any(row["cell_m"] is not None for _path, row in stage_rows):
+        from .preview import parse_cell
+        from .stage_scene import GRID_BASE, GRID_SCALE
+
+        if spec.get("navigation"):
+            invalid("The open world has waypoints, not navmeshes; re-seat them with drape_waypoints.")
+        m, n = parse_cell(spec.get("cell"))
+        masters = [
+            path.relative_to(config.game).as_posix()
+            for path, row in stage_rows
+            if row["layer"] == "split" and (row["cell_m"], row["cell_n"]) == (m, n)
+        ]
+        dx, dz = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+    else:
+        if spec.get("cell"):
+            invalid("cell applies to the open world (stage 100) only.")
+        masters = [path.relative_to(config.game).as_posix() for path, row in stage_rows if row["layer"] == "master"]
+        dx = dz = 0.0
+
+    def local_region(region):
+        if "radius" in region:
+            return {**region, "x": region["x"] - dx, "z": region["z"] - dz}
+        return {
+            **region,
+            "x_min": region["x_min"] - dx,
+            "x_max": region["x_max"] - dx,
+            "z_min": region["z_min"] - dz,
+            "z_max": region["z_max"] - dz,
+        }
+
+    cut_regions = [local_region(r) for r in spec.get("cut_regions") or []]
     wanted = _tail(spec["model"])
     target = row_of_model = None
     for candidate in masters:
@@ -156,7 +187,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         spec["heights"],
         spec["size_x"],
         spec["size_z"],
-        tuple(spec["origin"]),
+        (spec["origin"][0] - dx, spec["origin"][1] - dz),
         spec.get("uv_repeat", 1.0),
         spec.get("template_mesh"),
         keep_meshes=True,
@@ -169,6 +200,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         old_vertices, old_triangles, _ = model_triangles(donor, meshes=set(remove))
         removed_ground += [tuple(old_vertices[i] for i in tri) for tri in old_triangles]
     vertices, triangles, weld_stats = model_triangles(model, meshes=[new_mesh])
+    world = [(x + dx, y, z + dz) for x, y, z in vertices]  # placements and start positions are in world space
 
     # Collision: cut the old floor, then add the new ground to the floor group.
     replaced = {row_of_model["index"]: (model, "ddda_mod_0212_terrain_v1")}
@@ -177,8 +209,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         raw = unpack_entry(base, collisions[name])
         ground_part_id = parse_sbc(raw)["parts"][0]["group"]
         cut_stats = None
-        if spec.get("cut_regions"):
-            choose = _cutter(spec["cut_regions"], spec.get("cut_touching", False), {floor_flag})
+        if cut_regions:
+            choose = _cutter(cut_regions, spec.get("cut_touching", False), {floor_flag})
 
             def drop(part, word, positions, choose=choose):
                 if choose(part, word, positions):
@@ -208,11 +240,11 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
 
     placements = None
     if spec.get("reseat_placements"):
-        surface = surface_query(vertices, triangles)
+        surface = surface_query(world, triangles)
         index_of, old_vertices, old_triangles = {}, [], []
         for tri in removed_ground:
             corners = []
-            for p in tri:
+            for p in ((x + dx, y, z + dz) for x, y, z in tri):
                 if p not in index_of:
                     index_of[p] = len(old_vertices)
                     old_vertices.append(p)
@@ -296,7 +328,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     if spec.get("snap_start_points"):
         from .start_points import edit_start_points
 
-        new_surface = surface_query(vertices, triangles)
+        new_surface = surface_query(world, triangles)
         edits = []
         for point in stage_start_points(config, stage, overrides):
             if not point["used"]:
@@ -331,12 +363,16 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
             archives = list(by_target.values())
             snapped = {"points": snapped["points"], "warnings": snapped["warnings"]}
 
-    # Ground under the stage's start positions, read from the new archives.
+    # Ground under the stage's start positions, read from the new archives. In the open world only
+    # the positions over the new ground are reported: the stage has hundreds elsewhere.
+    x0, z0 = spec["origin"]
     starts, warnings, cache = [], [], {}
     for point in stage_start_points(config, stage, overrides):
         if not point["used"]:
             continue
         x, y, z = point["position"]
+        if (dx or dz) and not (x0 <= x <= x0 + spec["size_x"] and z0 <= z <= z0 + spec["size_z"]):
+            continue
         try:
             heights = ground_heights(config, stage, x, z, cache, overrides)["heights"]
         except ToolFailure:

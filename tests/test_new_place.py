@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import math
+import struct
 
 import pytest
 from test_mod_remove import three_meshes
@@ -201,6 +202,46 @@ def test_start_positions_over_the_new_ground_move_onto_it(stage, monkeypatch):
     assert 30.0 in [round(h) for h in report["start_positions"][0]["ground"]]
     assert len(report["warnings"]) == 1 and "restart position 1" in report["warnings"][0]  # outside the stage
     assert replace_stage_ground(assets, config, 900, spec())["start_points_moved"] is None
+
+
+def test_an_open_world_cell_keeps_its_walls_and_works_in_world_coordinates(development):
+    from test_sculpt import open_world
+
+    from ddda_mcp.preview import stage_triangles
+
+    open_world(development)  # cell 51m52n: world x 20000.., z 10000..; floor grid 0..6 local
+    assets = Assets(development, Artifacts(development))
+    target = "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc"
+    report = replace_stage_ground(
+        assets,
+        development,
+        100,
+        spec(
+            model="st100_51m52n",
+            collision=["st100h_51m52n_mrg00"],
+            origin=[20000.0, 10000.0],
+            remove_meshes=[],
+            cut_regions=[{"x": 20003.0, "z": 10003.0, "radius": 1.6}],
+            cell="51m52n",
+        ),
+    )
+    assert [a["target"] for a in report["archives"]] == [target] and report["archives"][0]["verdict"] == "clean"
+    assert report["collision"][0]["cut"]["removed_triangles"] > 0
+    raw, _ = stage_triangles(development, assets, 100, "h", report["archives"][0]["repacked_archive_id"], cell="51m52n")
+    values = struct.unpack(f"<{len(raw) // 4}f", raw)
+    xs, ys = values[0::3], values[1::3]
+    assert min(xs) >= 20000.0 and max(xs) <= 20006.0 and max(ys) == pytest.approx(30.0)
+    for bad in ({"navigation": True}, {"cell": None}, {"cell": "10m10n"}):
+        with pytest.raises(ToolFailure):
+            replace_stage_ground(
+                assets,
+                development,
+                100,
+                spec(model="st100_51m52n", collision=["st100h_51m52n_mrg00"], origin=[20000.0, 10000.0], remove_meshes=[],
+                     **{"cell": "51m52n", **bad}),
+            )
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, development, 900, spec(cell="51m52n"))
 
 
 def test_both_collision_files_and_continuing_from_a_candidate(stage):

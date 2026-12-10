@@ -185,6 +185,15 @@ as `scr\st100\model\...\st100_<m>m<n>n`.
    (for example 500) so nodes standing on bridges or buildings the
    heightfield lacks stay where they are.
 
+`replace_stage_ground(stage=100, cell="49m47n", model_name="st100_49m47n",
+collision_names=["st100h_49m47n_mrg00"], ...)` does steps 2 and 3 (the
+wall-keeping way) in one call. Origin and cut regions are given in world
+coordinates (cell 49m47n spans x -30000 to -20000, z -10000 to 0) and
+moved into the cell's local space; `remove_meshes` can list all of the
+cell model's meshes to replace its terrain outright. Navmesh regeneration
+is refused there; drape the waypoints separately (step 4). On cell 49m47n
+it builds in a few seconds and validates clean.
+
 A full dry run of these steps on cell 49m47n (65 by 65 resample plus a
 400-unit mound, cell edges unchanged) produced a cell archive and three
 waypoint archives that all validate clean; they are recorded in
