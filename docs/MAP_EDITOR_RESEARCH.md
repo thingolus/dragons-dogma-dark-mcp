@@ -757,8 +757,37 @@ aligning a stage's collision walls with its map image. A first attempt
 of map pixels, searched over scale, offset, flips and an axis swap) did
 not converge: the best score, 54% of wall points on dark pixels, put the
 walls in the most densely drawn corner rather than along the city's
-outline. A fit needs a better similarity measure (edges against wall
-lines, or matched landmarks); the mapping remains open.
+outline.
+
+A second attempt worked for Gran Soren (`map_fit2.py` to `map_fit5.py`,
+`map_tile_render.py`, all scratch probes):
+
+1. A two-way chamfer distance between the map's strong edges and the wall
+   collision (bottom edges of triangles with |normal y| < 0.3), searched
+   at 1/12 resolution over scale, offset, flips and an axis swap, finds
+   the overall placement: no swap, no flips, the walls trace the city
+   outline. Scoring only wall-to-edge distance is biased toward shrinking
+   the walls into the densely drawn middle; the reverse term must cover
+   every map edge, not just those inside the projected walls' box.
+2. That fit is about 1,000 units off at tile level, and at higher
+   resolution the score is nearly flat in scale, so it cannot settle the
+   rest. A landmark does: the octagonal fountain collision lies at the
+   centre of the place area "Fountain Square" (x 4310, z -2369), and the
+   drawn fountain sits at stitched map pixel (1886, 1851). With that point
+   fixed, scanning the scale puts the octagon, the boxes beside it and
+   the building outlines on their drawings, and a tile 1,100 px away
+   (0102) shows the city wall within 10 to 20 px of its drawing.
+
+Result for stage 220: x = -17568 + 11.6 * px, z = -23841 + 11.6 * py,
+where px, py are map-screen pixels counted from tile column 0, row 0,
+512 px per tile (`map220_<RRCC>`). Rows follow +z, columns +x; no
+rotation. The scale is good to about 1 to 2%; a second landmark would
+pin it. The coarse fit of Cassardis (stage 200) gives a similar scale
+(11.2 at 1/12, where Gran Soren gave 11.0), so the scale may be shared,
+but each stage's offset differs and has to be found per stage. With a
+calibration a map tile could be redrawn for new ground; that still needs
+a BC1 encoder for the TEX writer (the round trip today takes DDS files
+made elsewhere).
 
 ## Zones (`.zon`)
 
