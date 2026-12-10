@@ -759,12 +759,13 @@ def terrain_model_layers(
     gentle_mesh=0,
     steep_mesh=0,
     slope=0.6,
+    keep_original=False,
 ):
     """A terrain model in two of the donor's materials: gentle ground in one, steep ground in another.
 
     Each triangle of the heightfield goes to the steep mesh when its rise over run exceeds `slope`,
     else to the gentle mesh; both are appended in their template mesh's material and vertex format,
-    then the donor's own meshes are removed. Shared vertices are written once per mesh, with the
+    then the donor's own meshes are removed (kept with keep_original; the new ones are last). Shared vertices are written once per mesh, with the
     smooth normals of the whole grid, so the two materials meet without a crack.
     """
     from .mod_write import remove_static_mesh
@@ -793,7 +794,7 @@ def terrain_model_layers(
         records = [encode_vertex(positions[i], normals[i], uvs[i], vertex_format=vertex_format) for i in used]
         raw = append_static_mesh(raw, records, [tuple(local[i] for i in tri) for tri in tris], template)
         counts[template] = len(tris)
-    for _ in range(original):
+    for _ in range(0 if keep_original else original):
         raw = remove_static_mesh(raw, 0)
     return raw, {
         "meshes": parse_mod(raw)["mesh_count"],
@@ -801,6 +802,7 @@ def terrain_model_layers(
         "steep_triangles": len(groups[steep_mesh]) if gentle_mesh != steep_mesh else 0,
         "slope": slope,
         "templates": {"gentle": gentle_mesh, "steep": steep_mesh},
+        "appended": len(counts),
         "vertices": len(positions),
         "triangles": len(triangles),
     }

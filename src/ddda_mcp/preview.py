@@ -210,9 +210,10 @@ def candidate_points(assets, candidates, limit=50000):
             if row["type_hash"] == 0x15302EF4:
                 payload = unpack_entry(raw, row)
                 values = {f.path: f.value for f in parse(payload)[1]}
+                from .new_cells import record_positions
+
                 for index, record in enumerate(record_table(payload)[2]):
-                    position = [values.get(f"$/{index}/mPosition/{axis}") for axis in range(3)]
-                    if None not in position:
+                    for _stem, position in record_positions(values, index):
                         points.append({"position": position, "group": group_name(record["type"])})
             elif row["type_hash"] == 0x5F36B659:
                 for node in parse_way(unpack_entry(raw, row))["nodes"]:

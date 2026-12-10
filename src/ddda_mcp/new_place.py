@@ -255,24 +255,58 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             float(width),
             lambda x, z: mesh_surface(x, z) or floor_surface(x, z) or stage_ground(x, z),
         )
-    model, terrain_stats = terrain_model(
-        donor,
-        heights,
-        spec["size_x"],
-        spec["size_z"],
-        (spec["origin"][0] - dx, spec["origin"][1] - dz),
-        spec.get("uv_repeat", 1.0),
-        spec.get("template_mesh"),
-        keep_meshes=True,
-    )
+    # Two materials by slope (grass and rock): "auto" reads them from the model's material file.
+    layers = None
+    if spec.get("materials") == "auto":
+        from .new_cells import grass_and_rock
+
+        mrl_row = next(
+            (r for r in arc_table(base) if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]), None
+        )
+        layers = grass_and_rock(donor, unpack_entry(base, mrl_row) if mrl_row else None)
+    elif isinstance(spec.get("materials"), dict):
+        layers = (spec["materials"].get("gentle"), spec["materials"].get("steep"))
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in layers):
+            invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
+    elif spec.get("materials") is not None:
+        invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
+    if layers:
+        from .terrain import terrain_model_layers
+
+        model, terrain_stats = terrain_model_layers(
+            donor,
+            heights,
+            spec["size_x"],
+            spec["size_z"],
+            (spec["origin"][0] - dx, spec["origin"][1] - dz),
+            spec.get("uv_repeat", 1.0),
+            layers[0],
+            layers[1],
+            spec.get("slope", 0.6),
+            keep_original=True,
+        )
+        appended = terrain_stats["appended"]
+    else:
+        model, terrain_stats = terrain_model(
+            donor,
+            heights,
+            spec["size_x"],
+            spec["size_z"],
+            (spec["origin"][0] - dx, spec["origin"][1] - dz),
+            spec.get("uv_repeat", 1.0),
+            spec.get("template_mesh"),
+            keep_meshes=True,
+        )
+        appended = 1
     for mesh in sorted(remove, reverse=True):
         model = remove_static_mesh(model, mesh)
     after_meshes = parse_mod(model)["mesh_count"]
-    new_mesh = after_meshes - 1
+    new_meshes = list(range(after_meshes - appended, after_meshes))
+    new_mesh = new_meshes[-1]
     if remove and spec.get("reseat_placements"):
         old_vertices, old_triangles, _ = model_triangles(donor, meshes=set(remove))
         removed_ground += [tuple(old_vertices[i] for i in tri) for tri in old_triangles]
-    vertices, triangles, weld_stats = model_triangles(model, meshes=[new_mesh])
+    vertices, triangles, weld_stats = model_triangles(model, meshes=new_meshes)
     world = [(x + dx, y, z + dz) for x, y, z in vertices]  # placements and start positions are in world space
 
     # Collision: add the new ground to the floor group, then cut the old floor out of the other parts
@@ -438,7 +472,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         from .map_tiles import redraw_map_tiles
 
         drawn = redraw_map_tiles(
-            config, assets, stage, archives[0]["repacked_archive_id"], wanted, new_mesh, bases=bases
+            config, assets, stage, archives[0]["repacked_archive_id"], wanted, new_meshes, bases=bases
         )
         map_tiles = drawn["tiles"]
         for tile in map_tiles:
@@ -548,6 +582,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             "entry": row_of_model["name"],
             "meshes": [before_meshes, after_meshes],
             "new_mesh": new_mesh,
+            "new_meshes": new_meshes,
             "removed_meshes": sorted(remove),
             "terrain": terrain_stats,
             "edge_blend": blend_stats,
@@ -810,6 +845,8 @@ def replace_world_region(assets, config, spec):
                     "size_z": GRID_SCALE,
                     "origin": [cx, cz],
                     "uv_repeat": spec.get("uv_repeat", 1.0),
+                    "materials": spec.get("materials"),
+                    "slope": spec.get("slope", 0.6),
                     "template_mesh": next(mesh["mesh"] for mesh in model["meshes"] if mesh["writable"]),
                     "remove_meshes": [mesh["mesh"] for mesh in model["meshes"]],
                     "collision": [f"st100h_{cell}_mrg00"],

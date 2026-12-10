@@ -67,9 +67,12 @@ def main():
         parser.error("give a spec file, or --example")
     config = Config.load(ROOT)
     config.require_development()
-    spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-    if not isinstance(spec, dict):
-        raise SystemExit("The spec is a JSON object.")
+    try:
+        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot read the spec: {exc}") from None
+    if not isinstance(spec, dict) or not isinstance(spec.get("cell"), str) or not isinstance(spec.get("donor_cell"), str):
+        raise SystemExit("The spec is a JSON object with at least cell and donor_cell (see --example).")
     assets = Assets(config, Artifacts(config))
     started = time.time()
     try:
@@ -78,12 +81,16 @@ def main():
         ok, checks = preflight(config, assets, [(a["target"], a["repacked_archive_id"]) for a in archives])
     except ToolFailure as exc:
         raise SystemExit(f"refused ({exc.code}): {exc}") from None
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SystemExit(f"The spec has a value of the wrong kind or shape: {exc!r}") from None
     summary = {
         "seconds": round(time.time() - started),
         "cells": [(c["cell"], c["verdict"]) for c in report["cells"]],
         "heights": {k: report["heights"][k] for k in ("base_height", "min", "max")},
         "fitted_to": (report["heights"].get("edge_blend") or {}).get("joined"),
         "layouts": [e["entry"] for item in report["layouts"] for e in item["entries"]],
+        "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
+        "name": (report.get("name") or {}).get("slot"),
         "waypoint_tiles": [(t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]],
         "left_out": report["left_out"],
         "archives": len(archives),

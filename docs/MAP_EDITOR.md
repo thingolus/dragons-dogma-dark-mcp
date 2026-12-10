@@ -537,7 +537,10 @@ cell. That archive holds object layouts (`p` placeables, `t`
 target-only records, `s` lights, plus copies of the enemy and NPC
 layouts) and every model, material, collision file, sound and effect
 they use. The tool copies the donor's archive with the chosen letters
-(default `p`, `t` and `s`). It moves each record onto the new ground at
+(default `p` and `s`). `t` layouts are refused: their records keep their
+position in a nested `target` object (`target/mPos`) that the reviewed
+parameter editor does not write. Copied `e` and `n` layouts get fresh set
+numbers, as `add_world_cell_layout` gives them. It moves each record onto the new ground at
 its old height above the donor's ground, and leaves out the donor's grass
 file, whose format is not decoded. Objects keep the donor's arrangement,
 so pick a donor whose ground is like the new one. 50m46n, 63m53n and
@@ -549,7 +552,8 @@ area uses. The text goes into the first of them in every language, in
 both archives that hold the list. A place area pointing at it is then
 added to stage 100, copied from a region record such as Verda
 Woodlands. `new_land` does this with `name` (the area is centred on the
-block), and so does the viewer's "call it" field.
+block), and so does the viewer's "call it" field. With `base_archives`,
+a second name continues from the first and takes the next blank slot.
 
 Two things are not known:
 

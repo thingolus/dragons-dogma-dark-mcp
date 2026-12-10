@@ -790,3 +790,85 @@ def test_auto_materials_fall_back_to_one_when_the_donor_has_no_grass_and_rock(de
             edge_blend=0,
             materials={"gentle": 9, "steep": 0},
         )
+
+
+def test_props_refuse_target_only_layouts_and_find_both_position_fields(development):
+    from ddda_mcp.new_cells import new_cell_props, record_positions
+
+    values = {"$/0/mPosition/0": 1.0, "$/0/mPosition/1": 2.0, "$/0/mPosition/2": 3.0}
+    values.update({"$/1/target/mPos/0": 4.0, "$/1/target/mPos/1": 5.0, "$/1/target/mPos/2": 6.0})
+    assert record_positions(values, 0) == [("mPosition", [1.0, 2.0, 3.0])]
+    assert record_positions(values, 1) == [("target/mPos", [4.0, 5.0, 6.0])]
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    ground = new_world_cell(assets, development, "50m51n", "51m52n", base_height=10.0, edge_blend=0)
+    with pytest.raises(ToolFailure) as caught:
+        new_cell_props(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"], ("p", "t"))
+    assert "target" in str(caught.value)
+
+
+def test_new_land_refuses_more_archives_than_one_candidate_holds(development):
+    from ddda_mcp.new_cells import MAX_TRIAL_ARCHIVES, new_land
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "60m40n",
+        "donor_cell": "51m52n",
+        "cells_m": 4,
+        "cells_n": 4,
+        "base_height": 0.0,
+        "edge_blend": 0,
+    }
+    props = [{"cell": f"{m}m{n}n", "donor": "50m50n"} for m in range(60, 64) for n in range(40, 44)]
+    with pytest.raises(ToolFailure) as caught:
+        new_land(assets, development, {**spec, "props": props, "name": "x"})
+    assert "at most 32" in str(caught.value) and MAX_TRIAL_ARCHIVES == 32
+
+
+def test_a_second_name_continues_from_the_first_and_languages_are_checked(development):
+    from test_place_areas import NAMES, spn
+    from test_stage_check import archive
+    from test_workbench import labelled_gmd
+
+    from ddda_mcp.place_areas import SPN_TYPE, name_place
+
+    donor_world(development)
+    rom = development.game / "nativePC/rom"
+    master = rom / "stage/stage100/stage100.arc"
+    raw = master.read_bytes()
+    master.write_bytes(
+        archive(
+            [(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)]
+            + [("scr/st100/etc/st100", SPN_TYPE, spn())]
+        )
+    )
+    names = NAMES + ["  "]
+    labels = [(n, f"map_list_area{n}") for n in range(len(names))]
+    (rom / "bbsrpg_core.arc").write_bytes(
+        archive([("id/DDN/message/common/map_placelist_eng", 0x242BB29A, labelled_gmd(names, labels))])
+    )
+    assets = Assets(development, Artifacts(development))
+    first = name_place(assets, development, 100, "First Hills", [0.0, 0.0, 0.0], 1000.0)
+    bases = [(a["target"], a["repacked_archive_id"]) for a in first["archives"]]
+    second = name_place(
+        assets, development, 100, "Second Hills", [5000.0, 0.0, 0.0], 1000.0, base_archives=bases
+    )
+    assert (first["slot"], second["slot"]) == (3, 5)
+    assert second["area"]["record"] == first["area"]["record"] + 1  # the place-area file has both
+    with pytest.raises(ToolFailure):
+        name_place(assets, development, 100, "Third", [0.0, 0.0, 0.0], 1000.0, texts={"french": "Troisième"})
+
+
+def test_default_reach_stays_within_its_limit_for_wide_spacing(development):
+    from ddda_mcp.new_cells import link_waypoint_tiles, new_cell_waypoints
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    ids = [c["repacked_archive_id"] for c in new_world_cells_for(assets, development)]
+    tiles = [
+        new_cell_waypoints(assets, development, c, ids, spacing=1900.0, minimap=False)["repacked_archive_id"]
+        for c in ("51m54n", "51m55n")
+    ]
+    report = link_waypoint_tiles(assets, development, tiles, ground_archive_ids=ids, spacing=1900.0)
+    assert report["archives"]

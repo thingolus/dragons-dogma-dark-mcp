@@ -415,8 +415,10 @@ def register_tools(mcp, app):
         drape_waypoints: bool = True,
         reseat_placements: bool = True,
         snap_start_points: bool = True,
+        two_materials: bool = False,
+        slope: Annotated[float, Field(gt=0, le=20)] = 0.6,
     ) -> Result:
-        """Replace the terrain of a block of open-world cells (at most 4 by 4; cell m spans z from 10000 (m - 50), cell n x from 10000 (n - 50)) from one hash-checked heightmap (PGM or JSON) covering the whole block: each cell's terrain meshes become a 65 by 65 heightfield sampled from it, so neighbouring new cells meet exactly; the block's outer border fades into the surrounding ground over edge_blend; each cell's floor collision is cut and replaced while walls stay; waypoints, placements and start positions follow. Returns private archives with their checks. Engine acceptance is unverified."""
+        """Replace the terrain of a block of open-world cells (at most 4 by 4; cell m spans z from 10000 (m - 50), cell n x from 10000 (n - 50)) from one hash-checked heightmap (PGM or JSON) covering the whole block: each cell's terrain meshes become a 65 by 65 heightfield sampled from it, so neighbouring new cells meet exactly; the block's outer border fades into the surrounding ground over edge_blend; each cell's floor collision is cut and replaced while walls stay; waypoints, placements and start positions follow. With two_materials each cell's new ground is grass below `slope` and rock above, in the cell's own grass and rock materials. Returns private archives with their checks. Engine acceptance is unverified."""
 
         def run():
             from .assets import relative_name
@@ -449,6 +451,8 @@ def register_tools(mcp, app):
                     "drape_waypoints": drape_waypoints,
                     "reseat_placements": reseat_placements,
                     "snap_start_points": snap_start_points,
+                    "materials": "auto" if two_materials else None,
+                    "slope": slope,
                 },
             )
             return {**report, "heightmap_sha256": expected_sha256}
@@ -529,9 +533,9 @@ def register_tools(mcp, app):
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
-        letters: Annotated[list[Literal["p", "t", "s", "e", "n"]], Field(min_length=1, max_length=5)] | None = None,
+        letters: Annotated[list[Literal["p", "s", "e", "n"]], Field(min_length=1, max_length=4)] | None = None,
     ) -> Result:
-        """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, t target-only records, s lights; e enemies and n NPCs are better copied with add_world_cell_layout). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
+        """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, s lights; e enemies and n NPCs get fresh set numbers but are better copied with add_world_cell_layout; target-only t layouts keep their position in a nested object the reviewed editor does not write, so they are not copied). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
 
         def run():
             from .new_cells import PROP_LETTERS, new_cell_props
@@ -554,14 +558,16 @@ def register_tools(mcp, app):
         slot: Annotated[int, Field(ge=0, le=999)] | None = None,
         template: Annotated[int, Field(ge=0, le=999)] | None = None,
         texts: dict[str, Annotated[str, Field(min_length=1, max_length=60)]] | None = None,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Give a place a new name: the text goes into a place-name slot the shipped list leaves blank (default the first; 22 are blank) in every language of map_placelist (texts sets other languages), in both archives that hold the table, and a place area at (x, y, z) with `radius` is added to the stage, copied from a region record (default the first whose second word follows name + 681), pointing at that slot. Returns the repacked text archives and the stage master archive, each checked. Which of two overlapping areas the game shows, and what the copied second word points at, are not known; nothing has been seen in the game."""
+        """Give a place a new name: the text goes into a place-name slot the shipped list leaves blank (default the first; 22 are blank) in every language of map_placelist (texts sets other languages), in both archives that hold the table, and a place area at (x, y, z) with `radius` is added to the stage, copied from a region record (default the first whose second word follows name + 681), pointing at that slot. base_archives continues from earlier candidates of the same archives (a second name then takes the next blank slot). Returns the repacked text archives and the stage master archive, each checked. Which of two overlapping areas the game shows, and what the copied second word points at, are not known; nothing has been seen in the game."""
 
         def run():
             from .place_areas import name_place
 
             app.config.require_development()
-            return name_place(app.assets, app.config, stage, text, [x, y, z], radius, template, slot, texts)
+            bases = [(b.target, b.archive_id) for b in base_archives or []]
+            return name_place(app.assets, app.config, stage, text, [x, y, z], radius, template, slot, texts, bases)
 
         return await app.invoke("name_world_place", run)
 

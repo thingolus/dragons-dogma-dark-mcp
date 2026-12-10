@@ -43,6 +43,50 @@ def invalid(message):
     raise ToolFailure("invalid_parameters", message)
 
 
+POSITION_STEMS = ("mPosition", "target/mPos")
+
+
+def record_positions(values, record):
+    """The position fields of one layout record: [(stem, [x, y, z])] for mPosition and target/mPos.
+
+    Most records keep their place in mPosition; target-only records (letter t, 3,418 shipped) keep it
+    in target/mPos and have no mPosition.
+    """
+    found = []
+    for stem in POSITION_STEMS:
+        position = [values.get(f"$/{record}/{stem}/{axis}") for axis in range(3)]
+        if None not in position:
+            found.append((stem, position))
+    return found
+
+
+def tail_of(name):
+    """The last segment of an entry name, whatever the separator."""
+    return re.split(r"[\\/]", name)[-1]
+
+
+def grass_and_rock(model_raw, mrl_raw):
+    """(gentle, steep) writable mesh numbers whose materials bind grass and rock textures, or None."""
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE
+    from .mrl import material_summary
+
+    if mrl_raw is None:
+        return None
+    summary = model_summary(model_raw)
+    bound = {
+        entry["name"]: " ".join((b["path"] or "").lower() for b in entry["textures"])
+        for entry in material_summary(mrl_raw, summary["materials"])["materials"]
+    }
+    writable = [m for m in summary["meshes"] if WRITABLE.get(int(m["format"], 16)) == m["stride"]]
+
+    def by_texture(word):
+        return next((m["mesh"] for m in writable if word in bound.get(m.get("material"), "")), None)
+
+    gentle, steep = by_texture("grass"), by_texture("rock")
+    return (gentle, steep) if gentle is not None and steep is not None else None
+
+
 def parse_cell(cell):
     match = re.fullmatch(r"(\d{2})m(\d{2})n", cell or "")
     if match is None:
@@ -993,6 +1037,17 @@ def new_land(assets, config, spec):
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
     """
+    planned = (
+        spec.get("cells_m", 1) * spec.get("cells_n", 1)
+        if all(isinstance(spec.get(k, 1), int) for k in ("cells_m", "cells_n"))
+        else 0
+    )
+    planned += len(spec.get("layouts") or []) + bool(spec.get("layout_donor")) + len(spec.get("props") or [])
+    planned += 3 if spec.get("name") else 0
+    if planned > MAX_TRIAL_ARCHIVES:
+        invalid(
+            f"This new land would need {planned} archives before waypoints; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
+        )
     block = new_world_cells(
         assets,
         config,
@@ -1064,6 +1119,12 @@ def new_land(assets, config, spec):
         report["props"].append(built)
         archives.append(built)
     report["name"] = None
+
+    def within_budget(count, what):
+        if count > MAX_TRIAL_ARCHIVES:
+            invalid(f"{what} make {count} archives; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}.")
+
+    within_budget(len(archives) + (3 if spec.get("name") else 0), "The cells, layouts, objects and name")
     if spec.get("name"):
         from .place_areas import name_place
         from .stage_scene import GRID_BASE, GRID_SCALE
@@ -1142,6 +1203,7 @@ def new_land(assets, config, spec):
             ids = [t["repacked_archive_id"] for t in tiles]
             linked = link_waypoint_tiles(assets, config, ids, include_shipped=True, **options)
             if len(archives) + len(linked["archives"]) > MAX_TRIAL_ARCHIVES:
+                options["shipped_cells"] = []
                 linked = link_waypoint_tiles(assets, config, ids, include_shipped=False, **options)
                 report["left_out"].append(
                     {
@@ -1158,6 +1220,7 @@ def new_land(assets, config, spec):
             tiles = linked["archives"]
             report["waypoints"] = tiles
         archives += tiles
+    within_budget(len(archives), "The new land")
     report["archives"] = archives
     return report
 
@@ -1303,7 +1366,7 @@ def link_waypoint_tiles(
         invalid("Give new waypoint tiles, or shipped tile cells to extend over new ground.")
     if reach is None:
         # Across a tile border the nearest nodes are about one grid step apart.
-        reach = max(900.0, 1.7 * spacing)
+        reach = min(3000.0, max(900.0, 1.7 * spacing))
     if not (isinstance(reach, (int, float)) and 100.0 <= reach <= 3000.0):
         invalid("reach is 100-3,000 units.")
     if not (isinstance(bridge_distance, (int, float)) and 0.0 <= bridge_distance <= 30000.0):
@@ -1333,7 +1396,7 @@ def link_waypoint_tiles(
     wanted = set()
     if include_shipped:
         wanted = {(m + dm, n + dn) for m, n in tiles for dm in (-1, 0, 1) for dn in (-1, 0, 1)}
-    wanted |= {parse_cell(c) for c in shipped_cells}
+        wanted |= {parse_cell(c) for c in shipped_cells}
     for other in sorted(wanted):
         if other in tiles:
             continue
@@ -1400,8 +1463,8 @@ def link_waypoint_tiles(
         for b in cells:
             if a >= b or max(abs(a[0] - b[0]), abs(a[1] - b[1])) != 1:
                 continue
-            if not (tiles[a]["new"] or tiles[b]["new"]):
-                continue  # two shipped tiles: leave their links alone
+            if not (tiles[a]["new"] or tiles[b]["new"] or a in extended or b in extended):
+                continue  # two shipped tiles neither of which grew: leave their links alone
             tag_ab = (b[0] - a[0] + 1) * 3 + (b[1] - a[1] + 1)
             tag_ba = (a[0] - b[0] + 1) * 3 + (a[1] - b[1] + 1)
             nodes_a, nodes_b = tiles[a]["way"]["nodes"], tiles[b]["way"]["nodes"]
@@ -1513,7 +1576,7 @@ def link_waypoint_tiles(
 
 
 GRASS_TYPE = 0x11C35522
-PROP_LETTERS = ("p", "t", "s")
+PROP_LETTERS = ("p", "s")
 
 
 def cell_sub_target(m, n):
@@ -1529,7 +1592,7 @@ def new_cell_props(
     placeables, t target-only records, s lights, e and n enemies and NPCs) together with the object
     models, materials, collision, sounds and effects those use, and a per-cell grass file. This
     copies every resource entry of the donor's archive, keeps the layouts whose letter is in
-    `letters` (renamed to the new cell), moves each record by the offset between the cells and sets
+    `letters` (target-only t layouts cannot be moved yet: their position sits in a nested object) (renamed to the new cell), moves each record by the offset between the cells and sets
     it on the new ground at the height it had above the donor's ground. The grass file, whose
     format is not decoded, is left out.
     """
@@ -1548,8 +1611,13 @@ def new_cell_props(
         invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
     if (config.game / target).exists():
         invalid(f"Cell {cell} already has a detail archive.")
-    if not set(letters) <= {"p", "t", "s", "e", "n"} or not letters:
-        invalid("letters are some of p (placeables), t (target-only), s (lights), e (enemies), n (NPCs).")
+    if not set(letters) <= {"p", "s", "e", "n"} or not letters:
+        if "t" in letters:
+            invalid(
+                "Target-only layouts (t) keep their position in a nested target object (target/mPos) that the "
+                "reviewed parameter editor does not write; they cannot be moved to a new cell yet."
+            )
+        invalid("letters are some of p (placeables), s (lights), e (enemies), n (NPCs).")
     ground, ground_raw = assets.read(ground_archive_id, "asset_archive")
     if (
         ground.get("format") != NEW_ARCHIVE
@@ -1578,7 +1646,8 @@ def new_cell_props(
     dx, dz = GRID_SCALE * (n - dn), GRID_SCALE * (m - dm)
     donor_id, new_id = f"{dm}m{dn}n", f"{m}m{n}n"
     cache = {}
-    entries, layouts, dropped, total, off_ground = [], [], [], 0, 0
+    entries, layouts, dropped, total, moved = [], [], [], 0, 0
+    used_sets = shipped_set_numbers(config) if set(letters) & {"e", "n"} else {"e": set(), "n": set()}
     for row in rows:
         payload = unpack_entry(donor, row)
         if row["type_hash"] == GRASS_TYPE:
@@ -1597,32 +1666,40 @@ def new_cell_props(
                 invalid(f"More than {max_records} records to move; choose fewer letters.")
             edits = []
             for record in range(len(table)):
-                old = [values.get(f"$/{record}/mPosition/{axis}") for axis in range(3)]
-                if None in old:
-                    continue
-                x, z = old[0] + dx, old[2] + dz
-                try:
-                    under = [
-                        h
-                        for h in ground_heights(config, 100, old[0], old[2], cache)["heights"]
-                        if h <= old[1] + 50
+                for stem, old in record_positions(values, record):
+                    x, z = old[0] + dx, old[2] + dz
+                    try:
+                        under = [
+                            h
+                            for h in ground_heights(config, 100, old[0], old[2], cache)["heights"]
+                            if h <= old[1] + 50
+                        ]
+                    except ToolFailure:
+                        under = []
+                    above = old[1] - max(under) if under else 0.0
+                    surface = new_surface(x - x0, z - z0)
+                    if not surface:
+                        invalid(
+                            f"Record {record} of {tail_of(row['name'])} would stand outside the new ground."
+                        )
+                    new = [x, max(surface) + above, z]
+                    moved += 1
+                    edits += [
+                        {
+                            "path": f"$/{record}/{stem}/{axis}",
+                            "expected": old[axis],
+                            "value": float(new[axis]),
+                        }
+                        for axis in range(3)
+                        if float(new[axis]) != old[axis]
                     ]
-                except ToolFailure:
-                    under = []
-                above = old[1] - max(under) if under else 0.0
-                surface = new_surface(x - x0, z - z0)
-                if not surface:
-                    off_ground += 1
-                    continue
-                new = [x, max(surface) + above, z]
-                edits += [
-                    {"path": f"$/{record}/mPosition/{axis}", "expected": old[axis], "value": float(new[axis])}
-                    for axis in range(3)
-                    if float(new[axis]) != old[axis]
-                ]
             for start in range(0, len(edits), 100):
                 payload, _applied = patch(payload, edits[start : start + 100])
-            name = row["name"][: match.start()] + f"st100_{new_id}_{match.group(1)}{match.group(2)}"
+            letter, number = match.group(1), match.group(2)
+            if letter in ("e", "n"):  # set numbers: a fresh one, as add_world_cell_layout gives
+                number = str(max(used_sets[letter] | {-1}) + 1)
+                used_sets[letter].add(int(number))
+            name = row["name"][: match.start()] + f"st100_{new_id}_{letter}{number}"
             layouts.append(
                 {"from": row["name"][match.start() :], "entry": name[match.start() :], "records": len(table)}
             )
@@ -1660,7 +1737,7 @@ def new_cell_props(
         "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
         "layouts": layouts,
         "records": total,
-        "records_left_where_they_were": off_ground,
+        "positions_moved": moved,
         "resources": len(entries) - len(layouts),
         "left_out": dropped,
         "limitations": "Objects keep their arrangement inside the cell, which was made for the donor's ground: on new "

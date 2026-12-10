@@ -116,7 +116,8 @@ def redraw_map_tiles(
     rows = [r for r in arc_table(raw) if r["type_hash"] == 0x58A15856 and r["name"].lower().endswith(model_name.lower())]
     if len(rows) != 1:
         invalid(f"The candidate holds no single model called {model_name}.")
-    vertices, triangles, _ = model_triangles(unpack_entry(raw, rows[0]), meshes={mesh})
+    meshes = set(mesh) if isinstance(mesh, (list, tuple, set)) else {mesh}  # one mesh or several
+    vertices, triangles, _ = model_triangles(unpack_entry(raw, rows[0]), meshes=meshes)
     if not triangles:
         invalid(f"Mesh {mesh} of {model_name} has no readable triangles.")
     query = surface_query(vertices, triangles)

@@ -301,26 +301,63 @@ def blank_place_names(config):
     return [i for i, text in enumerate(names) if not text.strip()]
 
 
-def name_place(assets, config, stage, text, position, radius, template=None, slot=None, texts=None):
+def name_place(
+    assets, config, stage, text, position, radius, template=None, slot=None, texts=None, base_archives=()
+):
     """A new place name and a place area that shows it: the name in a blank slot, the area copied from a region.
 
     The text goes into place-name slot `slot` (default: the first blank one) in every language's
     map_placelist table, in both archives that hold the tables (one text, or a {language: text}
-    map; languages not given get `text`). Then a place area is added to the stage, copied from
-    record `template` (default: the stage's first record whose second word follows the name + 681
-    pattern, as region names do) at `position` with `radius`, pointing at the slot. Returns the
-    repacked archives: the two text archives and the stage's master archive.
+    map for the languages the tables have; others get `text`). Then a place area is added to the
+    stage, copied from record `template` (default: the stage's first record whose second word
+    follows the name + 681 pattern, as region names do) at `position` with `radius`, pointing at
+    the slot. base_archives continues from earlier candidates of the same archives (another name,
+    text or place-area edits), so a second name takes the next blank slot. Returns the repacked
+    archives: the two text archives and the stage's master archive.
     """
     from .assets import arc_table, gmd_layout
+    from .stage_check import candidate_bases, validate
 
     if not isinstance(text, str) or not text.strip() or len(text) > 60 or "\0" in text:
         invalid("Give a place name of 1-60 characters.")
     if texts is not None and (
         not isinstance(texts, dict)
-        or not all(isinstance(k, str) and isinstance(v, str) and v.strip() and len(v) <= 60 for k, v in texts.items())
+        or not all(
+            isinstance(k, str) and isinstance(v, str) and v.strip() and len(v) <= 60 and "\0" not in v
+            for k, v in texts.items()
+        )
     ):
         invalid("texts maps a language code (eng, fre, ger, ...) to its name.")
-    blanks = blank_place_names(config)
+    bases = candidate_bases(config, assets, list(base_archives), 64)
+    tables = {}  # target -> (archive id, raw, [(row, language, strings)])
+    for target in NAME_TABLES:
+        if target in bases:
+            archive_id, raw = bases[target]
+        elif (config.game / target).is_file():
+            archive_id = assets.open(target)["artifact_id"]
+            raw = assets.read(archive_id, "asset_archive")[1]
+        else:
+            continue
+        rows = []
+        for row in arc_table(raw):
+            if row["type_hash"] == GMD_TYPE and "map_placelist_" in row["name"]:
+                rows.append((row, row["name"].rsplit("_", 1)[-1]))
+        if rows:
+            tables[target] = (archive_id, raw, rows)
+    if not tables:
+        raise ToolFailure("place_names_missing", "No place-name table was found.")
+    languages = {language for _id, _raw, rows in tables.values() for _row, language in rows}
+    if texts and set(texts) - languages:
+        invalid(f"texts has languages the tables do not: {sorted(set(texts) - languages)}; they have {sorted(languages)}.")
+    english = None
+    for archive_id, _raw, rows in tables.values():
+        for row, language in rows:
+            if language == "eng" and english is None:
+                entry = assets.extract(archive_id, row["index"])
+                english = gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1]
+    if english is None:
+        raise ToolFailure("place_names_missing", "No English place-name table was found.")
+    blanks = [i for i, value in enumerate(english) if not value.strip()]
     if slot is None:
         if not blanks:
             invalid("The place-name list has no blank slot left.")
@@ -328,17 +365,10 @@ def name_place(assets, config, stage, text, position, radius, template=None, slo
     if slot not in blanks:
         invalid(f"Place name {slot} is not blank; only blank slots are used for new names.")
     archives, written = [], {}
-    for target in NAME_TABLES:
-        if not (config.game / target).is_file():
-            continue
-        opened = assets.open(target)
-        _data, raw = assets.read(opened["artifact_id"], "asset_archive")
+    for target, (archive_id, _raw, rows) in tables.items():
         replacements = []
-        for row in arc_table(raw):
-            if row["type_hash"] != GMD_TYPE or "map_placelist_" not in row["name"]:
-                continue
-            language = row["name"].rsplit("_", 1)[-1]
-            entry = assets.extract(opened["artifact_id"], row["index"])
+        for row, language in rows:
+            entry = assets.extract(archive_id, row["index"])
             _meta, data = assets.read(entry["artifact_id"], "asset_blob")
             strings = gmd_layout(data)[1]
             if slot >= len(strings):
@@ -349,26 +379,23 @@ def name_place(assets, config, stage, text, position, radius, template=None, slo
                 {"index": row["index"], "artifact_id": changed["artifact_id"], "expected_sha256": entry["content_sha256"]}
             )
             written[language] = value
-        if not replacements:
-            continue
-        packed = assets.repack(opened["artifact_id"], replacements)
+        packed = assets.repack(archive_id, replacements)
         _meta, packed_raw = assets.read(packed["artifact_id"], "asset_archive")
-        from .stage_check import validate
-
-        check = validate(packed_raw, raw)
+        installed = (config.game / target).read_bytes()
+        check = validate(packed_raw, installed)
         archives.append(
             {
                 "target": target,
                 "repacked_archive_id": packed["artifact_id"],
+                "continued_from": archive_id if target in bases else None,
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
             }
         )
-    if not archives:
-        raise ToolFailure("place_names_missing", "No place-name table was found.")
-    names = list(place_names(config) or [])
+    names = list(english)
     names[slot] = text
-    files = stage_place_areas(config, stage)
+    overrides = {t: raw for t, (_id, raw) in bases.items()}
+    files = stage_place_areas(config, stage, overrides)
     if not files:
         raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
     records = files[0][3]
@@ -384,7 +411,8 @@ def name_place(assets, config, stage, text, position, radius, template=None, slo
         "radius": radius,
         "name": slot,
     }
-    area = edit_place_areas(assets, config, stage, [operation], names=names)
+    stage_bases = [(t, archive_id) for t, (archive_id, _raw) in bases.items() if t not in NAME_TABLES]
+    area = edit_place_areas(assets, config, stage, [operation], stage_bases, names=names)
     return {
         "slot": slot,
         "text": written,
