@@ -905,6 +905,17 @@ Shared pieces a new cell relies on:
 - `splitfmfore` holds far versions of foreground objects, also per cell
   (`fmfore_50m42n`).
 
+The layout archives (`lot`) of the open world hold only enemy groups
+(523 entries named `st100_<cell>_e<number>`) and NPCs (134 named
+`..._n<number>`). There are 2,281 enemy records and 559 NPC records. Record
+identities are small numbers that count within each file: 30 of the 32
+values in use appear in more than one file. The set numbers behave
+differently: 279 distinct `e` numbers (0-291) over 523 entries, with the
+same number in neighbouring cells. So a number probably names one
+encounter set that spans cells. No such entry name appears among the
+executable's strings. A record's only world position is `mPosition`, in
+world coordinates.
+
 How the game decides which cells to load is not known: it might open each
 registered path and skip missing files, or keep a separate record of the
 cells that exist. Candidate NC1 tells these apart. If the new land appears,

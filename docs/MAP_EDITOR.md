@@ -500,14 +500,29 @@ preview draws new-cell candidates with their neighbours: give one of them
 as the cell. The candidate box takes several archive ids, separated by
 commas, so a whole block can be seen at once.
 
+Placements come from `add_world_cell_layout(cell, donor_cell,
+ground_archive_id)`. It builds the new cell's layout archive, which is also
+a registered path that is still empty. The archive holds copies of a donor
+cell's layout entries (enemy groups `e###` and NPCs `n##`; you can choose
+which). Every record moves by the offset between the two cells, so a
+group keeps its arrangement. Each record is set on the new ground at the
+height it had above the old ground. Give the new cell's terrain candidate
+as `ground_archive_id`.
+
+Each copied entry gets a set number that no shipped layout uses, unless
+you pass `keep_set_numbers`. Shipped numbers repeat across neighbouring
+cells, so they may name encounter sets the game tracks. How a new set
+saves and respawns is not known. Copying NPC entries may duplicate story
+characters.
+
 What a new cell does not have yet:
 
-- placements, AI waypoints, a minimap tile, sounds or effects;
+- AI waypoints, a minimap tile, sounds or effects;
 - a far-distance model, so it may only appear once you are close.
 
 Whether the game loads a cell archive where it shipped none has not been
 observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
-cells) test.
+cells) test. NC3 adds enemies to NC1's cell.
 
 ## The map screen
 

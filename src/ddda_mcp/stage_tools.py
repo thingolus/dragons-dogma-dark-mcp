@@ -499,6 +499,26 @@ def register_tools(mcp, app):
         return await app.invoke("add_world_cell", run)
 
     @mcp.tool(annotations=Write)
+    async def add_world_cell_layout(
+        cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+        entries: Annotated[list[Annotated[str, Field(pattern=r"^st100_\d{2}m\d{2}n_[en]\d{1,4}$")]], Field(min_length=1, max_length=16)] | None = None,
+        keep_set_numbers: bool = False,
+    ) -> Result:
+        """Give a new open-world cell (built with add_world_cell) a layout archive: copies of a donor cell's layout entries (enemy groups e###, NPCs n##; default all of them), every record moved by the offset between the two cells and set on the new ground (ground_archive_id, the new cell's terrain candidate) at the height it had above the donor's ground. Each entry gets a set number no shipped layout uses unless keep_set_numbers. Returns a private archive for the cell's layout path, which must not exist yet. Shipped set numbers repeat across neighbouring cells and may name encounter sets the game tracks; whether the game loads the layout, and how new sets save and respawn, is unverified. No waypoints are added."""
+
+        def run():
+            from .new_cells import new_cell_layout
+
+            app.config.require_development()
+            return new_cell_layout(
+                app.assets, app.config, cell, donor_cell, ground_archive_id, entries, keep_set_numbers
+            )
+
+        return await app.invoke("add_world_cell_layout", run)
+
+    @mcp.tool(annotations=Write)
     async def redraw_map_tiles(
         stage: Annotated[int, Field(ge=0, le=999)],
         candidate_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],

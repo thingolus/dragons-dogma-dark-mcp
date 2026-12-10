@@ -241,6 +241,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "replace_world_region",
             "list_world_cells",
             "add_world_cell",
+            "add_world_cell_layout",
             "redraw_map_tiles",
             "inspect_place_areas",
             "edit_place_areas",

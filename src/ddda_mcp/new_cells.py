@@ -474,3 +474,166 @@ def world_cells(config):
         "grid_key": "# terrain archive, . registered and empty; rows are m from 72 down to 40, columns n from 30 to 69",
         "source": "The registered grid comes from the executable's cell archive path strings (docs/MAP_EDITOR_RESEARCH.md, New cells).",
     }
+
+
+LOT_TYPE = 0x15302EF4
+MAX_LAYOUT_ENTRIES = 16
+
+
+def cell_lot_target(m, n):
+    return f"nativePC/rom/stage/stage100/lot/m{m // 10 * 10}/st100_{m}m{n}n_lot.arc"
+
+
+def shipped_set_numbers(config):
+    """The e### and n## numbers used by the open world's shipped layout entries."""
+    from .assets import arc_table
+
+    used = {"e": set(), "n": set()}
+    root = config.game / "nativePC/rom/stage/stage100/lot"
+    for path in root.glob("m*/st100_*_lot.arc") if root.is_dir() else ():
+        for row in arc_table(path.read_bytes()):
+            match = re.search(r"_([en])(\d+)$", row["name"])
+            if match and row["type_hash"] == LOT_TYPE:
+                used[match.group(1)].add(int(match.group(2)))
+    return used
+
+
+def new_cell_layout(
+    assets, config, cell, donor_cell, ground_archive_id, entries=None, keep_set_numbers=False
+):
+    """A layout archive for a new cell: copies of a donor cell's layout entries, moved onto the new ground.
+
+    Every record moves by the offset between the two cells, so each group keeps its arrangement
+    inside the cell; its height becomes the new ground's height under it plus the height it had above
+    the donor's ground. `ground_archive_id` is the new cell's own terrain candidate (add_world_cell).
+    Each copied entry gets a set number (the e### or n## at the end of its name) that no shipped
+    layout uses, unless keep_set_numbers. Record identities and all other fields stay as they are.
+    """
+    from .assets import arc_table, unpack_entry
+    from .game_parameters import parse, patch
+    from .sbc import model_triangles
+    from .stage_check import validate
+    from .stage_layout import group_name, record_table
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+    from .terrain import surface_query
+
+    m, n = parse_cell(cell)
+    dm, dn = parse_cell(donor_cell)
+    target = cell_lot_target(m, n)
+    if m not in REGISTERED_M or n not in REGISTERED_N:
+        invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
+    if (config.game / target).exists():
+        invalid(f"Cell {cell} already has a layout archive; edit it with edit_stage_layout instead.")
+    ground, ground_raw = assets.read(ground_archive_id, "asset_archive")
+    if ground.get("format") != NEW_ARCHIVE or ground.get("cell") != f"{m}m{n}n":
+        invalid(f"The ground archive is not a new-cell terrain candidate for {cell}.")
+    donor_path = config.game / cell_lot_target(dm, dn)
+    if not donor_path.is_file():
+        invalid(f"Donor cell {donor_cell} has no layout archive.")
+    donor = donor_path.read_bytes()
+    layouts = [r for r in arc_table(donor) if r["type_hash"] == LOT_TYPE]
+    names = {r["name"].rsplit(chr(92), 1)[-1]: r for r in layouts}
+    chosen = list(names) if entries is None else list(entries)
+    if not 1 <= len(chosen) <= MAX_LAYOUT_ENTRIES or len(set(chosen)) != len(chosen):
+        invalid(f"Choose 1-{MAX_LAYOUT_ENTRIES} distinct layout entries of the donor.")
+    missing = [name for name in chosen if name not in names]
+    if missing:
+        invalid(f"The donor layout archive has no entries {missing}; it has {sorted(names)}.")
+
+    model_row = next(
+        (
+            r
+            for r in arc_table(ground_raw)
+            if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{m}m{n}n")
+        ),
+        None,
+    )
+    if model_row is None:
+        invalid("The ground archive has no terrain model.")
+    vertices, triangles, _ = model_triangles(unpack_entry(ground_raw, model_row))
+    new_surface = surface_query(vertices, triangles)
+    x0, z0 = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+    dx, dz = GRID_SCALE * (n - dn), GRID_SCALE * (m - dm)
+    cache = {}
+    used = shipped_set_numbers(config)
+    out_entries, report = [], []
+    for name in chosen:
+        row = names[name]
+        raw = unpack_entry(donor, row)
+        _meta, fields = parse(raw)
+        values = {f.path: f.value for f in fields}
+        _m, _f, table = record_table(raw)
+        edits, moved = [], []
+        for record in range(len(table)):
+            old = [values.get(f"$/{record}/mPosition/{axis}") for axis in range(3)]
+            if None in old:
+                continue
+            x, z = old[0] + dx, old[2] + dz
+            try:
+                under_old = [
+                    h
+                    for h in ground_heights(config, 100, old[0], old[2], cache)["heights"]
+                    if h <= old[1] + 50
+                ]
+            except ToolFailure:
+                under_old = []
+            above = old[1] - max(under_old) if under_old else 0.0
+            under_new = new_surface(x - x0, z - z0)
+            if not under_new:
+                invalid(f"Record {record} of {name} would stand outside the new ground.")
+            y = max(under_new) + above
+            new = [x, y, z]
+            edits += [
+                {"path": f"$/{record}/mPosition/{axis}", "expected": old[axis], "value": float(new[axis])}
+                for axis in range(3)
+                if float(new[axis]) != old[axis]
+            ]
+            moved.append(
+                {"record": record, "kind": group_name(table[record]["type"]), "from": old, "to": new}
+            )
+        for start in range(0, len(edits), 100):
+            raw, _applied = patch(raw, edits[start : start + 100])
+        match = re.search(r"_([en])(\d+)$", name)
+        letter = match.group(1) if match else "e"
+        if keep_set_numbers and match:
+            number = int(match.group(2))
+        else:
+            number = max(used[letter] | {-1}) + 1
+            used[letter].add(number)
+        new_name = row["name"][: -len(name)] + f"st100_{m}m{n}n_{letter}{number}"
+        new_name = new_name.replace(
+            f"{chr(92)}m{dm // 10 * 10}{chr(92)}", f"{chr(92)}m{m // 10 * 10}{chr(92)}"
+        )
+        out_entries.append((new_name, LOT_TYPE, raw, row["quality"]))
+        report.append({"from": name, "entry": new_name.rsplit(chr(92), 1)[-1], "records": moved})
+    raw = build_archive(out_entries)
+    table = arc_table(raw)
+    for (name, kind, payload, _q), row in zip(out_entries, table, strict=True):
+        if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
+            raise ToolFailure("asset_invalid", "The new layout archive did not read back as written.")
+    check = validate(raw, None, cell_local=True)
+    stored = assets.blob(
+        raw,
+        {
+            "game_path": target,
+            "format": NEW_ARCHIVE,
+            "entries": table,
+            "donor": cell_lot_target(dm, dn),
+            "cell": f"{m}m{n}n",
+            "kind": "lot",
+        },
+        "asset_archive",
+    )
+    return {
+        "cell": f"{m}m{n}n",
+        "target": target,
+        "repacked_archive_id": stored["artifact_id"],
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        "entries": report,
+        "limitations": "Set numbers (e###/n##) repeat across neighbouring cells in shipped layouts, so they may "
+        "identify encounter sets the game tracks; a fresh number makes a new set whose save and respawn "
+        "behaviour is unknown. Copied NPC entries may duplicate story characters. No waypoints are added, "
+        "so enemies may not path. Whether the game loads a layout archive for a cell that shipped none is unverified.",
+        "native_acceptance": "unverified",
+    }

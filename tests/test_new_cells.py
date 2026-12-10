@@ -205,7 +205,53 @@ def test_the_preview_takes_several_candidates_for_a_block_of_new_cells(developme
     report = new_world_cells(assets, development, "51m53n", "51m52n", 1, 2, base_height=10.0, edge_blend=0)
     ids = [c["repacked_archive_id"] for c in report["cells"]]
     _data, stats = stage_triangles(development, assets, 100, "model", ids, cell="51m53n")
-    assert {"scr\\st100\\model\\m50\\st100_51m53n", "scr\\st100\\model\\m50\\st100_51m54n"} <= set(stats["sources"])
+    assert {"scr\\st100\\model\\m50\\st100_51m53n", "scr\\st100\\model\\m50\\st100_51m54n"} <= set(
+        stats["sources"]
+    )
     assert stats["box_max"][0] == pytest.approx(50000.0)
     with pytest.raises(ToolFailure):
         stage_triangles(development, assets, 100, "model", [ids[0], ids[0]], cell="51m53n")
+
+
+def test_a_new_cell_gets_a_layout_copied_from_a_donor_onto_its_ground(development):
+    from test_stage_layout import light_record, lot, target_record
+
+    from ddda_mcp.game_parameters import parse, patch
+    from ddda_mcp.new_cells import new_cell_layout
+
+    donor_world(development)
+    layout = lot([light_record(0), target_record(1)])
+    layout, _ = patch(
+        layout,
+        [{"path": f"$/0/mPosition/{a}", "expected": 0.0, "value": v} for a, v in ((0, 2500.0), (2, 4000.0))],
+    )
+    donor_lot = development.game / "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc"
+    from test_stage_check import archive
+
+    donor_lot.write_bytes(archive([("scr\\st100\\etc\\st100_50m50n_e145", 0x15302EF4, layout)]))
+    assets = Assets(development, Artifacts(development))
+    ground = new_world_cell(assets, development, "50m51n", "51m52n", base_height=10.0, edge_blend=0)
+    report = new_cell_layout(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"])
+    target = "nativePC/rom/stage/stage100/lot/m50/st100_50m51n_lot.arc"
+    assert report["target"] == target and report["verdict"] == "clean"
+    assert report["entries"][0]["entry"] == "st100_50m51n_e146"  # e145 is taken by the shipped layout
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    row = arc_table(raw)[0]
+    assert row["name"] == "scr\\st100\\etc\\st100_50m51n_e146"
+    values = {f.path: f.value for f in parse(unpack_entry(raw, row))[1]}
+    assert [values[f"$/0/mPosition/{a}"] for a in range(3)] == pytest.approx(
+        [12500.0, 10.0, 4000.0], abs=1e-3
+    )
+    ok, reports = preflight(development, assets, [(target, report["repacked_archive_id"])])
+    assert ok and reports[0]["new_file"]
+    kept = new_cell_layout(
+        assets, development, "50m51n", "50m50n", ground["repacked_archive_id"], keep_set_numbers=True
+    )
+    assert kept["entries"][0]["entry"] == "st100_50m51n_e145"
+    for cell, donor, ground_id, entries in (
+        ("50m52n", "50m50n", ground["repacked_archive_id"], None),  # ground built for another cell
+        ("50m51n", "50m49n", ground["repacked_archive_id"], None),  # donor has no layout archive
+        ("50m51n", "50m50n", ground["repacked_archive_id"], ["st100_50m50n_e999"]),
+    ):
+        with pytest.raises(ToolFailure):
+            new_cell_layout(assets, development, cell, donor, ground_id, entries)
