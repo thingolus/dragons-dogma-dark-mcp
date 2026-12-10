@@ -65,6 +65,41 @@ def tail_of(name):
     return re.split(r"[\\/]", name)[-1]
 
 
+TARGET_POSITION = re.compile(r"\$/\d+/target/mPos/[012]")
+
+
+def patch_positions(raw, edits):
+    """Write position edits to a layout: mPosition through the reviewed editor, target/mPos directly.
+
+    Target-only records keep their place in a nested AI sensor target (cAISensorTargetGeneralPoint)
+    whose fields the reviewed editor reads but does not mark writable. Only the allowlisted
+    target/mPos floats are written here, at the offsets the reviewed parser reports, after checking
+    the stored value; the result is parsed again and every value compared.
+    """
+    from .game_parameters import parse, patch
+
+    direct = [e for e in edits if TARGET_POSITION.fullmatch(e["path"])]
+    typed = [e for e in edits if not TARGET_POSITION.fullmatch(e["path"])]
+    for start in range(0, len(typed), 100):
+        raw, _applied = patch(raw, typed[start : start + 100])
+    if direct:
+        fields = {f.path: f for f in parse(raw)[1]}
+        out = bytearray(raw)
+        for edit in direct:
+            field = fields.get(edit["path"])
+            if field is None or field.type != "f32" or field.size != 4:
+                invalid(f"{edit['path']} is not a reviewed 32-bit float in this layout.")
+            if out[field.offset : field.offset + 4] != struct.pack("<f", edit["expected"]):
+                raise ToolFailure("parameter_conflict", f"{edit['path']} does not hold the expected value.")
+            struct.pack_into("<f", out, field.offset, edit["value"])
+        raw = bytes(out)
+        again = {f.path: f.value for f in parse(raw)[1]}
+        for edit in direct:
+            if again.get(edit["path"]) != struct.unpack("<f", struct.pack("<f", edit["value"]))[0]:
+                raise ToolFailure("asset_invalid", f"{edit['path']} did not read back as written.")
+    return raw
+
+
 def grass_and_rock(model_raw, mrl_raw):
     """(gentle, steep) writable mesh numbers whose materials bind grass and rock textures, or None."""
     from .mod_mesh import model_summary
@@ -603,6 +638,9 @@ def new_world_cell(
     uv_repeat=1.0,
     template_mesh=None,
     ambience=False,
+    materials=None,
+    slope=0.6,
+    shape_from=None,
 ):
     """One new cell: new_world_cells for a block of one, with that cell's report at the top level."""
     block = new_world_cells(
@@ -618,6 +656,9 @@ def new_world_cell(
         uv_repeat,
         template_mesh,
         ambience=ambience,
+        materials=materials,
+        slope=slope,
+        shape_from=shape_from,
     )
     return {
         **block["cells"][0],
@@ -1646,7 +1687,7 @@ def link_waypoint_tiles(
 
 
 GRASS_TYPE = 0x11C35522
-PROP_LETTERS = ("p", "s")
+PROP_LETTERS = ("p", "t", "s")
 
 
 def cell_sub_target(m, n):
@@ -1662,12 +1703,12 @@ def new_cell_props(
     placeables, t target-only records, s lights, e and n enemies and NPCs) together with the object
     models, materials, collision, sounds and effects those use, and a per-cell grass file. This
     copies every resource entry of the donor's archive, keeps the layouts whose letter is in
-    `letters` (target-only t layouts cannot be moved yet: their position sits in a nested object) (renamed to the new cell), moves each record by the offset between the cells and sets
+    `letters` (t layouts are AI target points whose position sits in a nested object; patch_positions moves it) (renamed to the new cell), moves each record by the offset between the cells and sets
     it on the new ground at the height it had above the donor's ground. The grass file, whose
     format is not decoded, is left out.
     """
     from .assets import arc_table, unpack_entry
-    from .game_parameters import parse, patch
+    from .game_parameters import parse
     from .sbc import model_triangles
     from .stage_check import validate
     from .stage_layout import record_table
@@ -1681,13 +1722,10 @@ def new_cell_props(
         invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
     if (config.game / target).exists():
         invalid(f"Cell {cell} already has a detail archive.")
-    if not set(letters) <= {"p", "s", "e", "n"} or not letters:
-        if "t" in letters:
-            invalid(
-                "Target-only layouts (t) keep their position in a nested target object (target/mPos) that the "
-                "reviewed parameter editor does not write; they cannot be moved to a new cell yet."
-            )
-        invalid("letters are some of p (placeables), s (lights), e (enemies), n (NPCs).")
+    if not set(letters) <= {"p", "t", "s", "e", "n"} or not letters:
+        invalid(
+            "letters are some of p (placeables), t (AI target points), s (lights), e (enemies), n (NPCs)."
+        )
     ground, ground_raw = assets.read(ground_archive_id, "asset_archive")
     if (
         ground.get("format") != NEW_ARCHIVE
@@ -1763,8 +1801,7 @@ def new_cell_props(
                         for axis in range(3)
                         if float(new[axis]) != old[axis]
                     ]
-            for start in range(0, len(edits), 100):
-                payload, _applied = patch(payload, edits[start : start + 100])
+            payload = patch_positions(payload, edits)
             letter, number = match.group(1), match.group(2)
             if letter in ("e", "n"):  # set numbers: a fresh one, as add_world_cell_layout gives
                 number = str(max(used_sets[letter] | {-1}) + 1)

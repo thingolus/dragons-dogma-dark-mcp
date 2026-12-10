@@ -535,9 +535,9 @@ def register_tools(mcp, app):
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
-        letters: Annotated[list[Literal["p", "s", "e", "n"]], Field(min_length=1, max_length=4)] | None = None,
+        letters: Annotated[list[Literal["p", "t", "s", "e", "n"]], Field(min_length=1, max_length=5)] | None = None,
     ) -> Result:
-        """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, s lights; e enemies and n NPCs get fresh set numbers but are better copied with add_world_cell_layout; target-only t layouts keep their position in a nested object the reviewed editor does not write, so they are not copied). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
+        """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, t AI target points, s lights; e enemies and n NPCs get fresh set numbers but are better copied with add_world_cell_layout). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
 
         def run():
             from .new_cells import PROP_LETTERS, new_cell_props

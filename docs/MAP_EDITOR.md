@@ -547,9 +547,11 @@ cell. That archive holds object layouts (`p` placeables, `t`
 target-only records, `s` lights, plus copies of the enemy and NPC
 layouts) and every model, material, collision file, sound and effect
 they use. The tool copies the donor's archive with the chosen letters
-(default `p` and `s`). `t` layouts are refused: their records keep their
-position in a nested `target` object (`target/mPos`) that the reviewed
-parameter editor does not write. Copied `e` and `n` layouts get fresh set
+(default `p`, `t` and `s`). `t` records are AI target points
+(`cAISensorTargetGeneralPoint`) that keep their position in a nested
+`target/mPos`. The reviewed parameter editor reads but does not write
+that field, so an allowlisted writer moves just those three floats. It
+checks the old value first and parses the result again. Copied `e` and `n` layouts get fresh set
 numbers, as `add_world_cell_layout` gives them. It moves each record onto the new ground at
 its old height above the donor's ground, and leaves out the donor's grass
 file, whose format is not decoded. Objects keep the donor's arrangement,

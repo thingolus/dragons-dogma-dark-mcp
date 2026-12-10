@@ -792,19 +792,21 @@ def test_auto_materials_fall_back_to_one_when_the_donor_has_no_grass_and_rock(de
         )
 
 
-def test_props_refuse_target_only_layouts_and_find_both_position_fields(development):
-    from ddda_mcp.new_cells import new_cell_props, record_positions
+def test_positions_are_found_in_both_fields_and_the_direct_writer_is_allowlisted():
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import parse
+    from ddda_mcp.new_cells import patch_positions, record_positions
 
     values = {"$/0/mPosition/0": 1.0, "$/0/mPosition/1": 2.0, "$/0/mPosition/2": 3.0}
     values.update({"$/1/target/mPos/0": 4.0, "$/1/target/mPos/1": 5.0, "$/1/target/mPos/2": 6.0})
     assert record_positions(values, 0) == [("mPosition", [1.0, 2.0, 3.0])]
     assert record_positions(values, 1) == [("target/mPos", [4.0, 5.0, 6.0])]
-    donor_world(development)
-    assets = Assets(development, Artifacts(development))
-    ground = new_world_cell(assets, development, "50m51n", "51m52n", base_height=10.0, edge_blend=0)
-    with pytest.raises(ToolFailure) as caught:
-        new_cell_props(assets, development, "50m51n", "50m50n", ground["repacked_archive_id"], ("p", "t"))
-    assert "target" in str(caught.value)
+    raw = lot([light_record(0)])
+    moved = patch_positions(raw, [{"path": "$/0/mPosition/0", "expected": 0.0, "value": 250.0}])
+    assert {f.path: f.value for f in parse(moved)[1]}["$/0/mPosition/0"] == 250.0
+    with pytest.raises(ToolFailure):  # no such target field in this layout
+        patch_positions(raw, [{"path": "$/0/target/mPos/0", "expected": 0.0, "value": 1.0}])
 
 
 def test_new_land_refuses_more_archives_than_one_candidate_holds(development):
