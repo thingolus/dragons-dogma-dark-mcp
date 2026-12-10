@@ -46,7 +46,7 @@ def main():
     parser.add_argument("command", choices=["check", "apply", "restore", "status"])
     parser.add_argument("--target", action="append")
     parser.add_argument("--asset", action="append")
-    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, DM, E, C2, B, C, P, S, L1, T, T2, W1, R1, R2, R3, N or G)")
+    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, DM, E, C2, B, C, P, S, L1, T, T2, W1, R1, R2, R3, N, G or NC1)")
     parser.add_argument("--label", default="Map editor stage trial")
     parser.add_argument("--force", action="store_true", help="apply even if the offline check reports problems")
     args = parser.parse_args()

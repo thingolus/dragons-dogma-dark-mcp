@@ -1,0 +1,151 @@
+"""New open-world cells built where the registered grid has no terrain archive (synthetic data only)."""
+
+import pytest
+from test_mrl import BASE_SLOT, build_mrl
+from test_sculpt import MOD, SBC, archive, build_sbc, grid, open_world
+
+from ddda_mcp.artifacts import Artifacts
+from ddda_mcp.assets import Assets, arc_table, unpack_entry
+from ddda_mcp.common import ToolFailure
+from ddda_mcp.mod_mesh import model_summary
+from ddda_mcp.new_cells import (
+    border_blend,
+    build_archive,
+    cell_target,
+    fill_gaps,
+    new_world_cell,
+    world_cells,
+)
+from ddda_mcp.sbc import model_triangles, parse_sbc
+from ddda_mcp.stage_check import preflight
+from ddda_mcp.terrain import surface_query
+
+MRL, TEX = 0x2749C8A8, 0x241F5DEB
+
+
+def donor_world(config):
+    """Synthetic world: cell 51m52n with a material, a texture it binds, an unrelated texture and both collision files."""
+    files = open_world(config)
+    raw = files["stage/stage100/split/m50/n50/st100_51m52n.arc"]
+    rows = arc_table(raw)
+    model = unpack_entry(
+        raw, next(r for r in rows if r["name"].endswith("st100_51m52n") and r["type_hash"] == MOD)
+    )
+    materials = model_summary(model)["materials"]
+    texture = "scr\\st100\\model\\textures\\High\\t00_rock_NM"
+    mrl = build_mrl([texture], [(name, [(3, 1, BASE_SLOT)]) for name in materials])
+    vertices, triangles = grid(6)
+    donor = archive(
+        [
+            (texture, TEX, b"TEX\0bound"),
+            ("scr\\st100\\model\\textures\\High\\t00_other_NM", TEX, b"TEX\0unbound"),
+            ("scr\\st100\\model\\m50\\st100_51m52n", MRL, mrl),
+            ("scr\\st100\\model\\m50\\st100_51m52n", MOD, model),
+            ("scr\\st100\\collision\\m50\\marge\\st100h_51m52n_mrg00", SBC, build_sbc(vertices, triangles)),
+            ("scr\\st100\\collision\\m50\\marge\\st100e_51m52n_mrg00", SBC, build_sbc(vertices, triangles)),
+        ]
+    )
+    (config.game / "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc").write_bytes(donor)
+    return texture
+
+
+def test_world_cells_lists_the_registered_grid_and_empty_cells_beside_land(development):
+    open_world(development)  # terrain archives at 51m52n and 58m58n
+    report = world_cells(development)
+    assert report["registered"]["cells"] == 33 * 40 and report["built"] == 2
+    touching = {c["cell"]: c["land_on"] for c in report["empty_next_to_land"]}
+    assert touching["51m53n"] == ["west"] and touching["50m52n"] == ["north"] and "51m52n" not in touching
+    assert len(report["grid"]) == 33 and report["grid"][72 - 51].split()[1][52 - 30] == "#"
+
+
+def test_a_new_cell_is_built_from_a_donor_and_checked_as_a_new_file(development):
+    texture = donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    hill = {"x": 35000.0, "z": 15000.0, "height": 400.0, "radius": 2000.0}  # the middle of cell 51m53n
+    report = new_world_cell(
+        assets, development, "51m53n", "51m52n", base_height=10.0, hills=[hill], edge_blend=0
+    )
+    target = "nativePC/rom/stage/stage100/split/m50/n50/st100_51m53n.arc"
+    assert report["target"] == target and report["verdict"] == "clean" and report["donor_parts_missing"] == []
+    data, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    names = [r["name"] for r in arc_table(raw)]
+    assert names == [
+        texture,
+        "scr\\st100\\model\\m50\\st100_51m53n",
+        "scr\\st100\\model\\m50\\st100_51m53n",
+        "scr\\st100\\collision\\m50\\marge\\st100h_51m53n_mrg00",
+        "scr\\st100\\collision\\m50\\marge\\st100e_51m53n_mrg00",
+    ]
+    model = unpack_entry(raw, arc_table(raw)[2])
+    vertices, triangles, _ = model_triangles(model)
+    surface = surface_query(vertices, triangles)
+    assert max(surface(5000.0, 5000.0)) == pytest.approx(410.0, abs=1e-3)  # cell-local: hill centre
+    assert max(surface(100.0, 100.0)) == pytest.approx(10.0, abs=1e-3)
+    h = parse_sbc(unpack_entry(raw, arc_table(raw)[3]))
+    assert h["triangle_count"] == 2 * 64 * 64
+    ok, reports = preflight(development, assets, [(target, report["repacked_archive_id"])])
+    assert ok and reports[0]["new_file"] and reports[0]["problems"] == []
+    # Once a file exists at the path the candidate is no longer a new cell.
+    (development.game / target).write_bytes(raw)
+    ok, reports = preflight(development, assets, [(target, report["repacked_archive_id"])])
+    assert not ok and "already exists" in reports[0]["problems"][0]
+    with pytest.raises(ToolFailure):
+        new_world_cell(assets, development, "51m53n", "51m52n", base_height=10.0)
+
+
+def test_new_cells_refuse_unregistered_or_missing_cells_and_bad_hills(development):
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    for cell, donor, extra in (
+        ("39m52n", "51m52n", {}),  # outside the registered grid
+        ("51m70n", "51m52n", {}),
+        ("51m53n", "51m54n", {}),  # donor has no archive
+        ("51m53n", "51m52n", {"hills": [{"x": 0.0, "z": 0.0, "height": 1.0, "radius": 0.0}]}),
+        ("5153", "51m52n", {}),
+    ):
+        with pytest.raises(ToolFailure):
+            new_world_cell(assets, development, cell, donor, base_height=0.0, **extra)
+
+
+def test_without_a_base_height_the_neighbours_border_ground_is_used(development):
+    donor_world(development)  # donor floor: a grid near the corner of 51m52n at height 0 and 5
+    assets = Assets(development, Artifacts(development))
+    with pytest.raises(ToolFailure):
+        new_world_cell(assets, development, "45m45n", "51m52n")  # nothing around it
+
+
+def test_border_blend_fits_joined_borders_and_ramps_open_ones():
+    from ddda_mcp.new_cells import SIDE
+
+    flat = [[100.0] * SIDE for _ in range(SIDE)]
+
+    def ground(x, z):
+        return [160.0] if x > 10000.0 else []  # only the east border has land, 60 above
+
+    out, stats = border_blend(flat, 0.0, 0.0, 3000.0, ground)
+    assert stats["joined"] == ["east"] and stats["border_points_with_ground"]["east"] == SIDE
+    assert all(row[-1] == pytest.approx(160.0) for row in out)
+    assert all(row[0] == pytest.approx(100.0) for row in out)  # beyond the fade
+    assert out[0][-2] > 150.0  # the open south border ramps with the corner, no cliff
+    assert fill_gaps([None, 2.0, None, None, 8.0, None]) == [2.0, 2.0, 4.0, 6.0, 8.0, 8.0]
+
+
+def test_build_archive_round_trips_and_targets_follow_the_cell_folders():
+    raw = build_archive([("a\\b", MOD, b"x" * 100, 0), ("c\\d", SBC, b"", 2)])
+    rows = arc_table(raw)
+    assert [r["name"] for r in rows] == ["a\\b", "c\\d"] and rows[1]["quality"] == 2
+    assert unpack_entry(raw, rows[0]) == b"x" * 100 and all(r["offset"] % 16 == 0 for r in rows)
+    assert cell_target(48, 48) == "nativePC/rom/stage/stage100/split/m40/n40/st100_48m48n.arc"
+    with pytest.raises(ToolFailure):
+        build_archive([("x" * 64, MOD, b"", 0)])
+
+
+def test_the_preview_shows_a_new_cell_beside_its_neighbours(development):
+    from ddda_mcp.preview import stage_triangles
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cell(assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0)
+    _data, stats = stage_triangles(development, assets, 100, "model", report["repacked_archive_id"], cell="51m52n")
+    assert "scr\st100\model\m50\st100_51m53n" in stats["sources"]
+    assert stats["box_max"][0] == pytest.approx(40000.0)  # the new cell reaches x 30000-40000

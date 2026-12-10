@@ -60,6 +60,12 @@ def _archives(config, assets, stage, candidate, cell=None):
     replacement = None
     if candidate:
         data, replacement = assets.read(candidate, "asset_archive")
+        if open_world and data.get("format") == "ddda_new_archive_v1" and data.get("game_path") not in chosen:
+            # A new cell (new_cells.py): shown in place of the empty cell it fills.
+            cm, cn = parse_cell(data.get("cell"))
+            if abs(cm - m) <= 1 and abs(cn - n) <= 1:
+                offset = (GRID_SCALE * (cn - GRID_BASE), GRID_SCALE * (cm - GRID_BASE))
+                chosen[data["game_path"]] = (None, offset)
         if data.get("game_path") not in chosen:
             invalid("The candidate was not built for an archive this preview reads.")
         replacement = (data["game_path"], replacement)

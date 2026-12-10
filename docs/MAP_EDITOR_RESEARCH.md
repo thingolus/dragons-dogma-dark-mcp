@@ -879,6 +879,38 @@ music, and no stage-to-track table was found in the archives, so what
 plays in a stage by default is not established. A place built inside an
 existing stage keeps that stage's music.
 
+## New cells (registered but empty grid cells)
+
+Read from the executable's strings (a read-only scan, no code analysis): it
+holds 5,280 open-world archive paths. There are 1,320 for each of
+`split`, `lot`, `split_sub` and `split_way`, so every cell of the full grid
+m 40-72 by n 30-69 is named, for all four kinds. On disk the terrain
+folder has 418 of those cells, and no file outside the grid. That leaves
+902 cells that are registered and empty. 130 of them border land, and most
+of those sit along the coast or in gaps inside the map: 48m48n has land to
+its north (49m48n) and east (48m49n).
+
+Of the shipped cells, 201 have all four archives, 110 lack only the layout
+archive and 56 have the terrain archive alone, so terrain without a layout
+or waypoints is an ordinary combination. The nearest edges of 49m48n and
+48m49n towards 48m48n have no walls in their walked-on collision.
+
+Shared pieces a new cell relies on:
+
+- Terrain base-colour textures are not in the cell archives. They sit in
+  `area_index03/04/05_high.arc`, the backdrop archives that cover the play
+  area. The cell archive carries only the normal maps.
+- Far-distance terrain (`fm/fm_index00-14_*`) is in local coordinates of its
+  own, one model per region, so a new cell has no far model.
+- `splitfmfore` holds far versions of foreground objects, also per cell
+  (`fmfore_50m42n`).
+
+How the game decides which cells to load is not known: it might open each
+registered path and skip missing files, or keep a separate record of the
+cells that exist. Candidate NC1 tells these apart. If the new land appears,
+the grid's 902 empty cells are space for new land without touching the
+executable.
+
 ## Stage registration (M5b) — status
 
 The executable keeps archive paths in a data table of `{path, id}` records

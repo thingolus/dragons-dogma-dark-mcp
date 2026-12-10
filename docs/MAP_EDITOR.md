@@ -461,6 +461,47 @@ a place built inside such a stage, add an area over it and point it at a
 renamed entry. The Rift has no such file, and archives cannot gain new
 entries with these tools, so there it is the name entry alone.
 
+## New land in empty open-world cells
+
+Everything above edits ground that already exists. The open world can also
+gain land where it has none. The game registers a grid of 1,320 cells
+(m 40 to 72 by n 30 to 69), but only 418 of them have a terrain archive.
+`list_world_cells` shows the grid as text (`#` land, `.` registered and
+empty) and lists the 130 empty cells that border land, with the sides they
+touch.
+
+`add_world_cell(cell, donor_cell)` builds the missing archive for one of
+them:
+
+- a 65 by 65 heightfield in the donor cell's terrain material;
+- the donor's material file, with the normal maps it binds from the donor
+  archive (base colours are shared through `stage100/area/area_index*_high`
+  and are already loaded around the cell);
+- both collision files, generated from the new ground.
+
+The height is `base_height`, or by default the median of the neighbours'
+ground along the cell's borders, plus any round `hills`, given in world
+coordinates. Each border that has land outside it is fitted to that land,
+and the fit fades in over `edge_blend`, so the new ground meets the old
+without a step: under one unit in the 48m48n example. Borders with no land
+outside stay open, and the corners ramp between them. Take a neighbour as
+the donor, so the new cell uses a material the area already shows.
+
+The result is a private archive for a path that does not exist yet. The
+offline check (`scripts/stage_profile.py check`) knows such candidates. It
+requires the path to be empty and to be the cell's own terrain path. The
+journaled profile adds the file and deletes it again on restore. The 3D
+preview draws a new-cell candidate with its neighbours: give one of them
+as the cell.
+
+What a new cell does not have yet:
+
+- placements, AI waypoints, a minimap tile, sounds or effects;
+- a far-distance model, so it may only appear once you are close.
+
+Whether the game loads a cell archive where it shipped none has not been
+observed. It is the first thing candidate NC1 tests.
+
 ## The map screen
 
 Interior stages draw their map screen from 512 by 512 tiles in

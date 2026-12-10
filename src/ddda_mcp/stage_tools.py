@@ -45,6 +45,13 @@ class TerrainBrush(Contract):
     max_y: Coordinate | None = None
 
 
+class Hill(Contract):
+    x: Coordinate
+    z: Coordinate
+    height: Annotated[float, Field(ge=-100000, le=100000)]
+    radius: Annotated[float, Field(gt=0, le=1000000)]
+
+
 class BaseArchive(Contract):
     target: Annotated[str, Field(min_length=1, max_length=240)]
     archive_id: Annotated[str, Field(min_length=1, max_length=64)]
@@ -447,6 +454,45 @@ def register_tools(mcp, app):
             return {**report, "heightmap_sha256": expected_sha256}
 
         return await app.invoke("replace_world_region", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_world_cells() -> Result:
+        """List the open-world cell grid the game registers (m 40-72 by n 30-69, 1,320 cells, read from the executable's archive path strings) against the terrain archives installed: how many have land, a text picture of the grid, and every empty registered cell that borders land with the sides it touches. Empty registered cells are where add_world_cell can build new land."""
+
+        def run():
+            from .new_cells import world_cells
+
+            return world_cells(app.config)
+
+        return await app.invoke("list_world_cells", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_world_cell(
+        cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
+        base_height: Annotated[float, Field(ge=-1000000, le=1000000)] | None = None,
+        hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
+        edge_blend: Annotated[float, Field(ge=0, le=5000)] = 3000.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
+    ) -> Result:
+        """Build new land in a registered open-world cell that has no terrain archive (see list_world_cells): a 65 by 65 heightfield in the donor cell's terrain material, the donor's material file and the textures it binds that sit in the donor archive (base colours are shared through the area archives), and both collision files generated from the new ground. Heights are base_height (default: the median of the neighbours' ground along the borders) plus round hills in world coordinates; borders with land outside are fitted to it and the fit fades in over edge_blend. Returns a private archive for a path that does not exist yet; the journaled trial profile adds it and deletes it on restore. Whether the game loads a cell archive where it had none is unverified."""
+
+        def run():
+            from .new_cells import new_world_cell
+
+            app.config.require_development()
+            return new_world_cell(
+                app.assets,
+                app.config,
+                cell,
+                donor_cell,
+                base_height,
+                [h.model_dump() for h in hills or []],
+                edge_blend,
+                uv_repeat,
+            )
+
+        return await app.invoke("add_world_cell", run)
 
     @mcp.tool(annotations=Write)
     async def redraw_map_tiles(
