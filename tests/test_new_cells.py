@@ -136,7 +136,10 @@ def test_build_archive_round_trips_and_targets_follow_the_cell_folders():
     raw = build_archive([("a\\b", MOD, b"x" * 100, 0), ("c\\d", SBC, b"", 2)])
     rows = arc_table(raw)
     assert [r["name"] for r in rows] == ["a\\b", "c\\d"] and rows[1]["quality"] == 2
-    assert unpack_entry(raw, rows[0]) == b"x" * 100 and all(r["offset"] % 16 == 0 for r in rows)
+    assert unpack_entry(raw, rows[0]) == b"x" * 100
+    # streams are contiguous in table order with nothing after the last, as in shipped archives
+    assert rows[1]["offset"] == rows[0]["offset"] + rows[0]["packed_size"]
+    assert len(raw) == rows[1]["offset"] + rows[1]["packed_size"]
     assert cell_target(48, 48) == "nativePC/rom/stage/stage100/split/m40/n40/st100_48m48n.arc"
     with pytest.raises(ToolFailure):
         build_archive([("x" * 64, MOD, b"", 0)])
@@ -1027,3 +1030,36 @@ def test_the_scene_cache_rereads_an_archive_that_changed(development):
     )
     changed = build_scene(development, 100)
     assert any(p["position"][0] == 1234.0 for p in changed["placements"])
+
+
+def test_repack_keeps_streams_contiguous_in_table_order(development):
+    import hashlib
+
+    from ddda_mcp.artifacts import Artifacts
+    from ddda_mcp.assets import Assets
+
+    config = development
+    assets = Assets(config, Artifacts(config))
+    raw = build_archive([("a", MOD, b"x" * 100, 0), ("c", SBC, b"y" * 50, 2), ("e", SBC, b"z" * 10, 0)])
+    stored = assets.blob(
+        raw,
+        {"game_path": "nativePC/rom/test.arc", "sha256": hashlib.sha256(raw).hexdigest()},
+        "asset_archive",
+    )
+    blob = assets.blob(b"w" * 5000, {"format": "test"})
+    out = assets.repack(
+        stored["artifact_id"],
+        [
+            {
+                "index": 0,
+                "artifact_id": blob["artifact_id"],
+                "expected_sha256": hashlib.sha256(b"x" * 100).hexdigest(),
+            }
+        ],
+    )
+    _, packed = assets.read(out["artifact_id"], "asset_archive")
+    rows = arc_table(packed)
+    assert unpack_entry(packed, rows[0]) == b"w" * 5000 and unpack_entry(packed, rows[2]) == b"z" * 10
+    assert rows[0]["offset"] == arc_table(raw)[0]["offset"]
+    assert all(b["offset"] == a["offset"] + a["packed_size"] for a, b in zip(rows, rows[1:], strict=False))
+    assert len(packed) == rows[-1]["offset"] + rows[-1]["packed_size"]

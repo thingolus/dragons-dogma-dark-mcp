@@ -357,12 +357,20 @@ class Assets:
         )
 
     def repack(self, archive_id, replacements, in_place=False):
+        """A copy of an archive with some entries replaced, laid out as shipped archives are.
+
+        Every shipped archive stores its streams contiguously in table order from the first
+        offset. In-game (10 December 2026), archives with a replaced stream appended at the
+        end stopped loading: the entries after it in the table were not read. So the whole
+        data area is rewritten in table order; untouched streams are copied as stored.
+        in_place is accepted for older callers and no longer changes the result.
+        """
         self.config.require_development()
         data, original = self.read(archive_id, "asset_archive")
         rows = arc_table(original)
         if len(replacements) > 100:
             raise ToolFailure("asset_invalid", "At most 100 replacements per archive.")
-        result, seen, changes = bytearray(original), set(), []
+        seen, changes, streams = set(), [], {}
         for replacement in replacements:
             index = replacement["index"]
             if type(index) is not int or not 0 <= index < len(rows) or index in seen:
@@ -374,23 +382,8 @@ class Assets:
             expected = hashlib.sha256(before).hexdigest()
             if replacement["expected_sha256"] != expected or len(value) > MAX_ENTRY:
                 raise ToolFailure("asset_conflict", "Original entry differs or replacement is too large.")
-            packed = zlib.compress(value, 6)  # zlib's default, as every shipped entry (header 0x78 0x9c)
-            if in_place and len(packed) <= entry["packed_size"]:
-                # Keep the archive's size and layout: the new stream goes where the old one was.
-                offset = entry["offset"]
-                result[offset : offset + entry["packed_size"]] = packed + b"\0" * (entry["packed_size"] - len(packed))
-            else:
-                offset = (len(result) + 15) & ~15
-                result.extend(b"\0" * (offset - len(result)))
-                result.extend(packed)
-            struct.pack_into(
-                "<III",
-                result,
-                8 + index * 80 + 68,
-                len(packed),
-                len(value) | (entry["quality"] << 29),
-                offset,
-            )
+            # zlib's default level, as every shipped entry (header 0x78 0x9c)
+            streams[index] = (zlib.compress(value, 6), len(value))
             changes.append(
                 {
                     "index": index,
@@ -401,6 +394,20 @@ class Assets:
                     "replacement": replacement["artifact_id"],
                 }
             )
+        start = min(row["offset"] for row in rows)
+        result = bytearray(original[:start])
+        for index, entry in enumerate(rows):
+            if index in streams:
+                packed, size = streams[index]
+            else:
+                packed, size = (
+                    original[entry["offset"] : entry["offset"] + entry["packed_size"]],
+                    entry["size"],
+                )
+            struct.pack_into(
+                "<III", result, 8 + index * 80 + 68, len(packed), size | (entry["quality"] << 29), len(result)
+            )
+            result += packed
         reparsed = arc_table(result)
         for change in changes:
             if hashlib.sha256(unpack_entry(result, reparsed[change["index"]])).hexdigest() != change["after"]:

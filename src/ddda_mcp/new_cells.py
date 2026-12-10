@@ -184,7 +184,7 @@ def packed_of(raw, row):
 
 
 def build_archive(entries):
-    """ARC v7 bytes from [(name, type_hash, payload, quality)]; payloads deflated, data 16-byte aligned."""
+    """ARC v7 bytes from [(name, type_hash, payload, quality)]; payloads deflated, stored contiguously in table order."""
     if not 1 <= len(entries) <= 8192:
         invalid("An archive holds 1-8192 entries.")
     table = bytearray(80 * len(entries))
@@ -203,8 +203,7 @@ def build_archive(entries):
         struct.pack_into(
             "<64sIIII", table, 80 * number, encoded, kind, len(packed), len(payload) | (quality << 29), offset
         )
-        body += packed
-        body += b"\0" * (-len(body) % 16)
+        body += packed  # contiguous, as in every shipped archive
     header = b"ARC\0" + struct.pack("<HH", 7, len(entries))
     return bytes(header + table + b"\0" * (start - 8 - len(table)) + body)
 
