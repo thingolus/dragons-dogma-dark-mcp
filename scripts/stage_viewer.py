@@ -157,6 +157,7 @@ PAGE = """<!doctype html>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
  <div>texture repeats <input id="luv" size="4" value="1"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
+ <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
  <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
  <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
@@ -804,7 +805,8 @@ document.getElementById('lbuild').onclick = async () => {
     cells_n: parseInt(text('lcn')) || 1, base_height: gnum('lbase'), hills: ground.hills,
     edge_blend: gnum('lblend') ?? 0, layout_donor: text('llot') || null,
     waypoints: document.getElementById('lway').checked, name: text('lname') || null,
-    uv_repeat: gnum('luv') ?? 1, ambience: document.getElementById('lamb').checked, keep_set_numbers: document.getElementById('lkeep').checked,
+    uv_repeat: gnum('luv') ?? 1, ambience: document.getElementById('lamb').checked,
+    materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, keep_set_numbers: document.getElementById('lkeep').checked,
     spacing: gnum('lsp') ?? 540, max_slope: gnum('lslope') ?? 1, minimap: document.getElementById('lmini').checked,
     walkable: gnum('lwalk') ?? 0.45, link_waypoints: document.getElementById('llink').checked,
     bridge_old_ground: document.getElementById('lbridge').checked, bridge_distance: gnum('lbd') ?? 6000};
@@ -1238,9 +1240,10 @@ def new_land_request(body):
         "link_waypoints": body.get("link_waypoints") is not False,
         "bridge_old_ground": body.get("bridge_old_ground") is True,
         "ambience": body.get("ambience") is True,
+        "materials": "auto" if body.get("materials") == "auto" else None,
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
     }
-    for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0)):
+    for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
             raise ToolFailure("invalid_parameters", f"{key} is a finite number.")

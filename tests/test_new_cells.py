@@ -736,3 +736,57 @@ def test_new_land_can_name_its_block(development):
         "nativePC/rom/bbsrpg_core.arc",
         "nativePC/rom/stage/stage100/stage100.arc",
     }
+
+
+def test_terrain_in_two_materials_splits_by_slope_without_a_crack():
+    from test_mod_write import QUAD, TRIANGLES, donor_mod
+
+    from ddda_mcp.mod_mesh import parse_mod
+    from ddda_mcp.mod_write import (
+        append_static_mesh,
+        encode_vertex,
+        static_mod_from_geometry,
+        writable_format,
+    )
+    from ddda_mcp.terrain import terrain_model_layers
+
+    donor = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    fmt = writable_format(donor, 0)
+    records = [encode_vertex(p, (0.0, 1.0, 0.0), (0.0, 0.0), vertex_format=fmt) for p in QUAD]
+    donor = append_static_mesh(donor, records, TRIANGLES, 0)  # a second writable mesh to use as the steep one
+    heights = [[0.0, 0.0, 0.0, 0.0, 0.0] for _ in range(5)]
+    heights[2][2] = 3000.0  # one steep spike in a 1000-unit grid
+    model, stats = terrain_model_layers(donor, heights, 1000.0, 1000.0, (0.0, 0.0), 1.0, 0, 1, 0.6)
+    assert parse_mod(model)["mesh_count"] == 2
+    assert stats["steep_triangles"] == 6 and stats["gentle_triangles"] == 26  # the six around the spike
+    vertices, triangles, _ = model_triangles(model)
+    surface = surface_query(vertices, triangles)
+    assert max(surface(500.0, 500.0)) == pytest.approx(3000.0, abs=1e-3)
+    assert max(surface(100.0, 900.0)) == pytest.approx(0.0, abs=1e-3)
+    flat, flat_stats = terrain_model_layers(
+        donor, [[0.0] * 3] * 3, 1000.0, 1000.0, (0.0, 0.0), 1.0, 0, 1, 0.6
+    )
+    assert parse_mod(flat)["mesh_count"] == 1 and flat_stats["steep_triangles"] == 0
+    with pytest.raises(ToolFailure):
+        terrain_model_layers(donor, heights, 1000.0, 1000.0, (0.0, 0.0), 1.0, 0, 1, 0.0)
+
+
+def test_auto_materials_fall_back_to_one_when_the_donor_has_no_grass_and_rock(development):
+    from ddda_mcp.new_cells import new_world_cells
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cells(
+        assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0, materials="auto"
+    )
+    assert "one material" in report["materials"]
+    with pytest.raises(ToolFailure):
+        new_world_cells(
+            assets,
+            development,
+            "51m53n",
+            "51m52n",
+            base_height=10.0,
+            edge_blend=0,
+            materials={"gentle": 9, "steep": 0},
+        )

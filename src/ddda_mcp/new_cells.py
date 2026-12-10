@@ -290,6 +290,8 @@ def new_world_cells(
     uv_repeat=1.0,
     template_mesh=None,
     ambience=False,
+    materials=None,
+    slope=0.6,
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -356,6 +358,35 @@ def new_world_cells(
         material = material_summary(mrl, summary["materials"])
         wanted = {b["path"].lower() for m in material["materials"] for b in m["textures"] if b["path"]}
     textures = [r for r in rows if r["type_hash"] == TEX_TYPE and r["name"].lower() in wanted]
+    # Two materials by slope: "auto" takes the donor's grass and rock meshes by the textures their
+    # materials bind; {"gentle": mesh, "steep": mesh} names them; None keeps one material.
+    layers, material_note = None, None
+    if materials is not None:
+        from .mod_write import WRITABLE
+
+        writable = [m for m in summary["meshes"] if WRITABLE.get(int(m["format"], 16)) == m["stride"]]
+        if materials == "auto":
+            bound = {}
+            if mrl is not None:
+                for entry in material["materials"]:
+                    bound[entry["name"]] = " ".join((b["path"] or "").lower() for b in entry["textures"])
+
+            def by_texture(word):
+                return next((m["mesh"] for m in writable if word in bound.get(m.get("material"), "")), None)
+
+            gentle, steep = by_texture("grass"), by_texture("rock")
+            if gentle is not None and steep is not None:
+                layers = (gentle, steep)
+            else:
+                material_note = "the donor has no writable grass and rock meshes; one material is used"
+        elif isinstance(materials, dict) and set(materials) <= {"gentle", "steep"}:
+            numbers = {m["mesh"] for m in writable}
+            gentle, steep = materials.get("gentle"), materials.get("steep")
+            if gentle not in numbers or steep not in numbers:
+                invalid(f"gentle and steep are writable meshes of the donor model: {sorted(numbers)}.")
+            layers = (gentle, steep)
+        else:
+            invalid('materials is "auto" or {"gentle": mesh, "steep": mesh}.')
     # With ambience, the donor's regional sounds and effects come along (never ones named after the donor).
     extras = [r for r in rows if ambience and r["type_hash"] in AMBIENCE_TYPES and donor_id not in r["name"]]
     grid, height_stats = block_heights(config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend)
@@ -365,9 +396,16 @@ def new_world_cells(
         new_id = f"{m}m{n}n"
         r0, c0 = STEPS * (m - m0), STEPS * (n - n0)
         heights = [row[c0 : c0 + STEPS + 1] for row in grid[r0 : r0 + STEPS + 1]]
-        model, terrain_stats = terrain_model(
-            donor_model, heights, CELL, CELL, (0.0, 0.0), uv_repeat, template_mesh
-        )
+        if layers:
+            from .terrain import terrain_model_layers
+
+            model, terrain_stats = terrain_model_layers(
+                donor_model, heights, CELL, CELL, (0.0, 0.0), uv_repeat, layers[0], layers[1], slope
+            )
+        else:
+            model, terrain_stats = terrain_model(
+                donor_model, heights, CELL, CELL, (0.0, 0.0), uv_repeat, template_mesh
+            )
         parse_mod(model)
 
         def generated(row, model=model, m=m):
@@ -431,6 +469,7 @@ def new_world_cells(
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
         "textures_copied": len(textures),
         "ambience_entries": len(extras),
+        "materials": {"gentle": layers[0], "steep": layers[1], "slope": slope} if layers else material_note,
         "donor_parts_missing": [
             name for name, row in (("material", mrl_row), ("second collision", e_row)) if row is None
         ],
@@ -966,6 +1005,8 @@ def new_land(assets, config, spec):
         spec.get("edge_blend", 3000.0),
         spec.get("uv_repeat", 1.0),
         ambience=spec.get("ambience", False) is True,
+        materials=spec.get("materials", "auto"),
+        slope=spec.get("slope", 0.6),
     )
     archives = list(block["cells"])
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}

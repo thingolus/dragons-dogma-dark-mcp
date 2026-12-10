@@ -517,6 +517,14 @@ cells, so they may name encounter sets the game tracks. How a new set
 saves and respawns is not known. Copying NPC entries may duplicate story
 characters.
 
+New ground can use two of the donor's materials (`two_materials`, on by
+default in `add_world_cell`, `new_land` and the viewer). Ground steeper
+than `slope` (rise over run, default 0.6) gets the donor's rock material,
+the rest its grass material. They are picked by the textures the
+materials bind (`grass`, `rock`); if the donor has no such pair, one
+material is used and the report says so. The two meshes share their edge
+vertices and normals, so they meet without a crack.
+
 With `ambience`, a new cell also carries the donor's ambient sounds and
 effects: the region's sound banks, sound zones and effect lists, which
 shipped cells of a region share by name. Entries named after the donor

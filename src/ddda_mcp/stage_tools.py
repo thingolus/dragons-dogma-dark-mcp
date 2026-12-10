@@ -477,8 +477,10 @@ def register_tools(mcp, app):
         edge_blend: Annotated[float, Field(ge=0, le=5000)] = 3000.0,
         uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
         ambience: bool = False,
+        two_materials: bool = True,
+        slope: Annotated[float, Field(gt=0, le=20)] = 0.6,
     ) -> Result:
-        """Build new land in registered open-world cells that have no terrain archive (see list_world_cells): one cell, or a block of up to 4 by 4 from cell northwards (cells_m) and eastwards (cells_n) sharing one heights grid so the new cells meet exactly. Each gets a 65 by 65 heightfield in the donor cell's terrain material, the donor's material file and the textures it binds that sit in the donor archive (base colours are shared through the area archives), and both collision files generated from the new ground. Heights are base_height (default: the median of the neighbours' ground along the borders) plus round hills in world coordinates; borders with land outside are fitted to it and the fit fades in over edge_blend. Returns a private archive per cell, for paths that do not exist yet; the journaled trial profile adds them and deletes them on restore. With ambience, the donor's regional ambient sounds and effects (sound banks, sound zones, effect lists; none named after the donor) come along. Whether the game loads a cell archive where it had none is unverified."""
+        """Build new land in registered open-world cells that have no terrain archive (see list_world_cells): one cell, or a block of up to 4 by 4 from cell northwards (cells_m) and eastwards (cells_n) sharing one heights grid so the new cells meet exactly. Each gets a 65 by 65 heightfield in the donor cell's terrain material, the donor's material file and the textures it binds that sit in the donor archive (base colours are shared through the area archives), and both collision files generated from the new ground. Heights are base_height (default: the median of the neighbours' ground along the borders) plus round hills in world coordinates; borders with land outside are fitted to it and the fit fades in over edge_blend. Returns a private archive per cell, for paths that do not exist yet; the journaled trial profile adds them and deletes them on restore. With two_materials, ground steeper than `slope` (rise over run) gets the donor's rock material and the rest its grass material, picked by the textures they bind. With ambience, the donor's regional ambient sounds and effects (sound banks, sound zones, effect lists; none named after the donor) come along. Whether the game loads a cell archive where it had none is unverified."""
 
         def run():
             from .new_cells import new_world_cells
@@ -496,6 +498,8 @@ def register_tools(mcp, app):
                 edge_blend,
                 uv_repeat,
                 ambience=ambience,
+                materials="auto" if two_materials else None,
+                slope=slope,
             )
 
         return await app.invoke("add_world_cell", run)

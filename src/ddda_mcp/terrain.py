@@ -35,7 +35,9 @@ def invalid(message):
 
 
 def read_pgm(data, base=0.0, height_range=1000.0):
-    match = re.match(rb"P5(?:\s+|#[^\n]*\n)+(\d{1,5})(?:\s+|#[^\n]*\n)+(\d{1,5})(?:\s+|#[^\n]*\n)+(\d{1,5})\s", data)
+    match = re.match(
+        rb"P5(?:\s+|#[^\n]*\n)+(\d{1,5})(?:\s+|#[^\n]*\n)+(\d{1,5})(?:\s+|#[^\n]*\n)+(\d{1,5})\s", data
+    )
     if match is None:
         invalid("Expected a binary PGM (P5) heightmap.")
     width, rows, maximum = (int(g) for g in match.groups())
@@ -80,7 +82,12 @@ def check_heights(heights):
         if not isinstance(row, list) or len(row) != width:
             invalid("Every heights row needs the same number of columns.")
         for value in row:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > 1e7:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or abs(value) > 1e7
+            ):
                 invalid("Heights must be finite numbers within 10,000,000 units.")
         out.append([float(v) for v in row])
     return out
@@ -632,7 +639,9 @@ def sculpt_report(assets, config, stage, brushes, base_archives=()):
     from .stage_check import candidate_bases, validate
     from .stages import classify
 
-    result = sculpt_stage(assets, config, stage, brushes, bases=candidate_bases(config, assets, list(base_archives)))
+    result = sculpt_stage(
+        assets, config, stage, brushes, bases=candidate_bases(config, assets, list(base_archives))
+    )
     moved_vertices = 0
     for archive in result["archives"]:
         base = (config.game / archive["target"]).read_bytes()
@@ -679,7 +688,32 @@ def sculpt_report(assets, config, stage, brushes, base_archives=()):
 
 
 RECORD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,23}")
-RESERVED_RECORDS = {"A", "B", "C", "C2", "D", "D2", "DM", "E", "G", "N", "P", "R1", "R2", "R3", "T", "T2", "W1", "NC1", "NC2", "NC3", "NC4", "NC5", "NC6", "NC7"}
+RESERVED_RECORDS = {
+    "A",
+    "B",
+    "C",
+    "C2",
+    "D",
+    "D2",
+    "DM",
+    "E",
+    "G",
+    "N",
+    "P",
+    "R1",
+    "R2",
+    "R3",
+    "T",
+    "T2",
+    "W1",
+    "NC1",
+    "NC2",
+    "NC3",
+    "NC4",
+    "NC5",
+    "NC6",
+    "NC7",
+}
 
 
 def sculpt_record_path(folder, name):
@@ -713,3 +747,60 @@ def save_sculpt_record(folder, name, report, brushes):
     }
     target.write_text(json.dumps(record, indent=1), encoding="utf-8")
     return target
+
+
+def terrain_model_layers(
+    donor_raw,
+    heights,
+    size_x=CELL_SIZE,
+    size_z=CELL_SIZE,
+    origin=(0.0, 0.0),
+    uv_repeat=1.0,
+    gentle_mesh=0,
+    steep_mesh=0,
+    slope=0.6,
+):
+    """A terrain model in two of the donor's materials: gentle ground in one, steep ground in another.
+
+    Each triangle of the heightfield goes to the steep mesh when its rise over run exceeds `slope`,
+    else to the gentle mesh; both are appended in their template mesh's material and vertex format,
+    then the donor's own meshes are removed. Shared vertices are written once per mesh, with the
+    smooth normals of the whole grid, so the two materials meet without a crack.
+    """
+    from .mod_write import remove_static_mesh
+
+    if not (isinstance(slope, (int, float)) and math.isfinite(slope) and 0.0 < slope <= 20.0):
+        invalid("slope (rise over run) is above 0 and at most 20.")
+    positions, triangles, uvs = heightfield_geometry(heights, size_x, size_z, origin, uv_repeat)
+    normals = smooth_normals(positions, triangles)
+    groups = {gentle_mesh: [], steep_mesh: []}
+    for tri in triangles:
+        a, b, c = (positions[i] for i in tri)
+        ux, uy, uz = (b[k] - a[k] for k in range(3))
+        vx, vy, vz = (c[k] - a[k] for k in range(3))
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        steep = math.hypot(nx, nz) > slope * abs(ny)
+        groups[steep_mesh if steep else gentle_mesh].append(tri)
+    raw = donor_raw
+    original = parse_mod(donor_raw)["mesh_count"]
+    counts = {}
+    for template, tris in groups.items():
+        if not tris:
+            continue
+        used = sorted({i for tri in tris for i in tri})
+        local = {old: new for new, old in enumerate(used)}
+        vertex_format = writable_format(donor_raw, template, fallback=False)
+        records = [encode_vertex(positions[i], normals[i], uvs[i], vertex_format=vertex_format) for i in used]
+        raw = append_static_mesh(raw, records, [tuple(local[i] for i in tri) for tri in tris], template)
+        counts[template] = len(tris)
+    for _ in range(original):
+        raw = remove_static_mesh(raw, 0)
+    return raw, {
+        "meshes": parse_mod(raw)["mesh_count"],
+        "gentle_triangles": len(groups[gentle_mesh]) if gentle_mesh != steep_mesh else len(triangles),
+        "steep_triangles": len(groups[steep_mesh]) if gentle_mesh != steep_mesh else 0,
+        "slope": slope,
+        "templates": {"gentle": gentle_mesh, "steep": steep_mesh},
+        "vertices": len(positions),
+        "triangles": len(triangles),
+    }
