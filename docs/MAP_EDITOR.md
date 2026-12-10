@@ -51,6 +51,7 @@ or agent-driven work.
 | Raise or lower existing ground | viewer brush mode; `sculpt_terrain` | Round brushes in world coordinates; moves existing model and collision vertices, waypoints and placements in every affected archive |
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Replace the ground of a place in one step | viewer New ground panel; `replace_stage_ground` | Heightfield in, old meshes and floor collision out, edges blended, navmesh or waypoints, placements and start positions moved; interior stages and open-world cells |
+| Draw new ground on the map screen | `redraw_map_tiles` | Relief shading and contours on map-screen tiles; needs the stage's measured calibration (known: Gran Soren) |
 | Look at a stage or candidate in 3D | viewer `/3d` page | Model and both collision files; installed or candidate; no textures |
 | Make geometry walkable | `inspect_collision` (lists surface groups with their flag words), `generate_collision` (optionally from chosen meshes), `append_collision_part`, `remove_collision_triangles` | SBC; generated single-part files, a new part on an existing file, or triangles cut out of one |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` (optionally from chosen surface groups) | NAV v33 interiors; no off-mesh links |
@@ -438,6 +439,23 @@ points them at another name, copies one to a new spot or removes one. For
 a place built inside such a stage, add an area over it and point it at a
 renamed entry. The Rift has no such file, and archives cannot gain new
 entries with these tools, so there it is the name entry alone.
+
+## The map screen
+
+Interior stages draw their map screen from 512 by 512 tiles in
+`map\st<N>\map<N>_<RRCC>_ID.arc`. `redraw_map_tiles(stage,
+candidate_archive_id, model_name, mesh, units_per_pixel, x_at_column_0,
+z_at_row_0)` draws one mesh of a candidate (for example the `new_mesh`
+that `replace_stage_ground` reports) onto every tile it overlaps: the
+parchment stays, the new ground is shaded by its slope and crossed by
+contour lines every `contour` units. Each touched tile comes back as its
+own private repacked archive, to be applied with the stage's archives.
+
+The calibration is not in the game files and is measured per stage (see
+the research notes). Gran Soren (220) is `11.6, -17568, -23841`. Drawing
+candidate D's ramp with it puts the ramp beside the inn, where it is.
+Other stages need their own measurement; the Rift has no map at all. The
+minimap (`mm` tiles) is not drawn.
 
 ## Combining edits to the same archive
 

@@ -238,6 +238,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "sculpt_terrain",
             "edit_start_points",
             "replace_stage_ground",
+            "redraw_map_tiles",
             "inspect_place_areas",
             "edit_place_areas",
         ),
