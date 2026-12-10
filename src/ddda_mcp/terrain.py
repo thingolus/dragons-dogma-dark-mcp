@@ -796,6 +796,10 @@ def terrain_model_layers(
         counts[template] = len(tris)
     for _ in range(0 if keep_original else original):
         raw = remove_static_mesh(raw, 0)
+    if not keep_original:
+        from .mod_write import refit_static_bounds
+
+        raw = refit_static_bounds(raw)  # the donor's box and group spheres would stay otherwise
     return raw, {
         "meshes": parse_mod(raw)["mesh_count"],
         "gentle_triangles": len(groups[gentle_mesh]) if gentle_mesh != steep_mesh else len(triangles),

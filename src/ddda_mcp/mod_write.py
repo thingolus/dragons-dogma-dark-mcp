@@ -830,3 +830,42 @@ def static_mod_from_geometry(donor_raw, positions, triangles, uvs=None):
         for p, n, uv in zip(positions, normals, uvs, strict=True)
     ]
     return build_static_mod(donor_raw, records, triangles)
+
+
+def refit_static_bounds(raw):
+    """Set a static model's box and sphere, and its used groups' spheres, to its own vertices.
+
+    Shipped models keep the model box equal to the vertex box (12,450 of 12,450) and every group
+    sphere around its meshes (25,633 of 25,633). Appending and removing meshes leaves both as they
+    were; this restores them. Unused groups and everything else stay as they are.
+    """
+    from .mod_mesh import mesh_positions
+
+    model = parse_mod(raw)
+    groups_off, materials_off = struct.unpack_from("<2I", raw, 0x28)
+    points, by_group = [], {}
+    for mesh in model["meshes"]:
+        positions = list(mesh_positions(raw, model, mesh).values())
+        points += positions
+        by_group.setdefault(mesh["group"], []).extend(positions)
+    if not points:
+        invalid("The model has no vertices to fit its bounds to.")
+
+    def sphere(pts):
+        lo = [min(p[k] for p in pts) for k in range(3)]
+        hi = [max(p[k] for p in pts) for k in range(3)]
+        center = [(lo[k] + hi[k]) / 2 for k in range(3)]
+        return lo, hi, center, max(math.dist(center, p) for p in pts)
+
+    out = bytearray(raw)
+    lo, hi, center, radius = sphere(points)
+    struct.pack_into("<4f", out, 0x40, *center, radius)
+    struct.pack_into("<4f", out, 0x50, *lo, 0.0)
+    struct.pack_into("<4f", out, 0x60, *hi, 0.0)
+    for index in range((materials_off - groups_off) // 32):
+        group = struct.unpack_from("<I", out, groups_off + 32 * index)[0]
+        if group in by_group:
+            _lo, _hi, gcenter, gradius = sphere(by_group[group])
+            struct.pack_into("<4f", out, groups_off + 32 * index + 16, *gcenter, gradius)
+    parse_mod(bytes(out))
+    return bytes(out)

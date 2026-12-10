@@ -899,3 +899,63 @@ def test_shape_from_copies_another_cells_terrain_shifted_to_the_base_height(deve
         block_heights(
             development, 52, 54, base_height=1000.0, edge_blend=0, shape_from="60m60n"
         )  # no land there
+
+
+def test_two_material_terrain_fits_its_box_and_group_spheres_to_the_new_ground():
+    import math
+    import struct
+
+    from test_mod_write import QUAD, TRIANGLES, donor_mod
+
+    from ddda_mcp.mod_mesh import mesh_positions, parse_mod
+    from ddda_mcp.mod_write import (
+        append_static_mesh,
+        encode_vertex,
+        static_mod_from_geometry,
+        writable_format,
+    )
+    from ddda_mcp.terrain import terrain_model_layers
+
+    donor = static_mod_from_geometry(donor_mod(), QUAD, TRIANGLES)
+    fmt = writable_format(donor, 0)
+    donor = append_static_mesh(
+        donor, [encode_vertex(p, (0.0, 1.0, 0.0), (0.0, 0.0), vertex_format=fmt) for p in QUAD], TRIANGLES, 0
+    )
+    heights = [[50000.0] * 5 for _ in range(5)]
+    heights[2][2] = 53000.0  # far above the donor's box
+    model, _ = terrain_model_layers(donor, heights, 1000.0, 1000.0, (0.0, 0.0), 1.0, 0, 1, 0.6)
+    parsed = parse_mod(model)
+    points = [p for mesh in parsed["meshes"] for p in mesh_positions(model, parsed, mesh).values()]
+    lo = struct.unpack_from("<3f", model, 0x50)
+    hi = struct.unpack_from("<3f", model, 0x60)
+    for k in range(3):
+        assert lo[k] == pytest.approx(min(p[k] for p in points), abs=1e-2)
+        assert hi[k] == pytest.approx(max(p[k] for p in points), abs=1e-2)
+    groups_off, materials_off = struct.unpack_from("<2I", model, 0x28)
+    used = {mesh["group"] for mesh in parsed["meshes"]}
+    for index in range((materials_off - groups_off) // 32):
+        group = struct.unpack_from("<I", model, groups_off + 32 * index)[0]
+        if group in used:
+            *centre, radius = struct.unpack_from("<4f", model, groups_off + 32 * index + 16)
+            assert all(math.dist(centre, p) <= radius + 1e-2 for p in points)
+
+
+def test_one_new_land_run_never_gives_two_entries_the_same_set_number(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    (development.game / "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc").write_bytes(
+        archive([("scr/st100/etc/st100_50m50n_e145", 0x15302EF4, lot([light_record(0)]))])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "50m51n", "donor_cell": "51m52n", "cells_n": 2, "base_height": 10.0, "edge_blend": 0}
+    report = new_land(
+        assets,
+        development,
+        {**spec, "layouts": [{"cell": "50m51n", "donor": "50m50n"}, {"cell": "50m52n", "donor": "50m50n"}]},
+    )
+    entries = [e["entry"].rsplit("_", 1)[-1] for item in report["layouts"] for e in item["entries"]]
+    assert entries == ["e146", "e147"]

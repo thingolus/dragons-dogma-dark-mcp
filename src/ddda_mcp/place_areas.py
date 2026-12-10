@@ -349,15 +349,24 @@ def name_place(
     languages = {language for _id, _raw, rows in tables.values() for _row, language in rows}
     if texts and set(texts) - languages:
         invalid(f"texts has languages the tables do not: {sorted(set(texts) - languages)}; they have {sorted(languages)}.")
-    english = None
+    english_tables = []
     for archive_id, _raw, rows in tables.values():
         for row, language in rows:
-            if language == "eng" and english is None:
+            if language == "eng":
                 entry = assets.extract(archive_id, row["index"])
-                english = gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1]
-    if english is None:
+                english_tables.append(gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1])
+    if not english_tables:
         raise ToolFailure("place_names_missing", "No English place-name table was found.")
-    blanks = [i for i, value in enumerate(english) if not value.strip()]
+    english = english_tables[0]
+    overrides = {t: raw for t, (_id, raw) in bases.items()}
+    in_use = {r["name"] for _t, _e, _n, recs in stage_place_areas(config, stage, overrides) for r in recs}
+    # A slot is free only if every English table has it blank and no place area of the stage uses it,
+    # so a second name made from only some earlier candidates cannot take the first one's slot.
+    blanks = [
+        i
+        for i, value in enumerate(english)
+        if not value.strip() and i not in in_use and all(i < len(tb) and not tb[i].strip() for tb in english_tables)
+    ]
     if slot is None:
         if not blanks:
             invalid("The place-name list has no blank slot left.")
@@ -394,7 +403,6 @@ def name_place(
         )
     names = list(english)
     names[slot] = text
-    overrides = {t: raw for t, (_id, raw) in bases.items()}
     files = stage_place_areas(config, stage, overrides)
     if not files:
         raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
@@ -412,7 +420,7 @@ def name_place(
         "name": slot,
     }
     stage_bases = [(t, archive_id) for t, (archive_id, _raw) in bases.items() if t not in NAME_TABLES]
-    area = edit_place_areas(assets, config, stage, [operation], stage_bases, names=names)
+    area = edit_place_areas(assets, config, stage, [operation], stage_bases[:16], names=names)
     return {
         "slot": slot,
         "text": written,

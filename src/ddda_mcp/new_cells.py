@@ -754,7 +754,7 @@ def layout_entries(config, cell):
 
 
 def new_cell_layout(
-    assets, config, cell, donor_cell, ground_archive_id, entries=None, keep_set_numbers=False
+    assets, config, cell, donor_cell, ground_archive_id, entries=None, keep_set_numbers=False, used_sets=None
 ):
     """A layout archive for a new cell: copies of a donor cell's layout entries, moved onto the new ground.
 
@@ -810,7 +810,7 @@ def new_cell_layout(
     x0, z0 = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
     dx, dz = GRID_SCALE * (n - dn), GRID_SCALE * (m - dm)
     cache = {}
-    used = shipped_set_numbers(config)
+    used = shipped_set_numbers(config) if used_sets is None else used_sets  # shared within one run
     out_entries, report = [], []
     for name in chosen:
         row = names[name]
@@ -1190,6 +1190,7 @@ def new_land(assets, config, spec):
     if len(layouts) > 16 or not all(isinstance(item, dict) for item in layouts):
         invalid("layouts is a list of up to 16 {cell, donor, entries, keep_set_numbers}.")
     by_cell = {c["cell"]: c for c in block["cells"]}
+    used_sets = shipped_set_numbers(config)  # one counter: no two copied entries share a set number
     report["layouts"] = []
     for item in layouts:
         cell = item.get("cell")
@@ -1205,6 +1206,7 @@ def new_land(assets, config, spec):
             by_cell[cell]["repacked_archive_id"],
             item.get("entries"),
             item.get("keep_set_numbers", False) is True,
+            used_sets=used_sets,
         )
         report["layouts"].append(built)
         archives.append(built)
@@ -1226,6 +1228,7 @@ def new_land(assets, config, spec):
             item.get("donor"),
             by_cell[cell]["repacked_archive_id"],
             tuple(item.get("letters") or PROP_LETTERS),
+            used_sets=used_sets,
         )
         report["props"].append(built)
         archives.append(built)
@@ -1315,7 +1318,15 @@ def new_land(assets, config, spec):
             linked = link_waypoint_tiles(assets, config, ids, include_shipped=True, **options)
             if len(archives) + len(linked["archives"]) > MAX_TRIAL_ARCHIVES:
                 options["shipped_cells"] = []
-                linked = link_waypoint_tiles(assets, config, ids, include_shipped=False, **options)
+                if ids:
+                    linked = link_waypoint_tiles(assets, config, ids, include_shipped=False, **options)
+                else:
+                    linked = {
+                        "archives": [],
+                        "links": [],
+                        "shipped_tiles_changed": [],
+                        "shipped_tiles_extended": {},
+                    }
                 report["left_out"].append(
                     {
                         "tile": "shipped neighbours",
@@ -1525,6 +1536,7 @@ def link_waypoint_tiles(
             }
 
     extended = Counter()
+    first_added = {}  # shipped tile -> index of its first added node
     if ground_archive_ids:
         new_ground = new_ground_query(assets, ground_archive_ids)
         from .stage_scene import ground_heights
@@ -1551,6 +1563,7 @@ def link_waypoint_tiles(
 
         for cell, tile in tiles.items():
             if not tile["new"]:
+                first_added[cell] = len(tile["way"]["nodes"])
                 added_nodes = extend_tile(
                     tile["way"],
                     cell,
@@ -1570,49 +1583,57 @@ def link_waypoint_tiles(
 
     added, changed = Counter(), set(extended)
     cells = sorted(tiles)
+    directions = []
     for a in cells:
         for b in cells:
             if a >= b or max(abs(a[0] - b[0]), abs(a[1] - b[1])) != 1:
                 continue
             if not (tiles[a]["new"] or tiles[b]["new"] or a in extended or b in extended):
                 continue  # two shipped tiles neither of which grew: leave their links alone
-            tag_ab = (b[0] - a[0] + 1) * 3 + (b[1] - a[1] + 1)
-            tag_ba = (a[0] - b[0] + 1) * 3 + (a[1] - b[1] + 1)
-            nodes_a, nodes_b = tiles[a]["way"]["nodes"], tiles[b]["way"]["nodes"]
-            near_b = [
-                (j, node["position"])
-                for j, node in enumerate(nodes_b)
-                if rect_distance(node["position"], a) <= reach
-            ]
-            for i, node in enumerate(nodes_a):
-                p = node["position"]
-                if rect_distance(p, b) > reach:
-                    continue
-                best = None
-                for j, q in near_b:
-                    run = math.hypot(q[0] - p[0], q[2] - p[2])
-                    if (
-                        run <= reach
-                        and abs(q[1] - p[1]) <= max_slope * max(run, 1.0)
-                        and (best is None or run < best[0])
-                    ):
-                        best = (run, j)
-                if best is None:
-                    continue
-                j = best[1]
-                refs_a = [tuple(r) for r in node["refs"]]
-                refs_b = [tuple(r) for r in nodes_b[j]["refs"]]
-                have_ab, have_ba = (j, tag_ab) in refs_a, (i, tag_ba) in refs_b
-                if have_ab and have_ba:
-                    continue
-                if (not have_ab and len(refs_a) >= 255) or (not have_ba and len(refs_b) >= 255):
-                    continue
-                if not have_ab:
-                    node["refs"] = refs_a + [(j, tag_ab)]
-                if not have_ba:
-                    nodes_b[j]["refs"] = refs_b + [(i, tag_ba)]
-                added[(a, b)] += 1
-                changed.update((a, b))
+            if tiles[a]["new"] or tiles[b]["new"]:
+                directions.append((a, b, False))
+            else:  # two shipped tiles: link from each one's added nodes only, so old links stay as shipped
+                directions += [(a, b, True), (b, a, True)]
+    for a, b, both_shipped in directions:
+        tag_ab = (b[0] - a[0] + 1) * 3 + (b[1] - a[1] + 1)
+        tag_ba = (a[0] - b[0] + 1) * 3 + (a[1] - b[1] + 1)
+        nodes_a, nodes_b = tiles[a]["way"]["nodes"], tiles[b]["way"]["nodes"]
+        near_b = [
+            (j, node["position"])
+            for j, node in enumerate(nodes_b)
+            if rect_distance(node["position"], a) <= reach
+        ]
+        for i, node in enumerate(nodes_a):
+            p = node["position"]
+            if rect_distance(p, b) > reach:
+                continue
+            if both_shipped and i < first_added.get(a, len(nodes_a)):
+                continue  # an old shipped node: only added nodes link between two shipped tiles
+            best = None
+            for j, q in near_b:
+                run = math.hypot(q[0] - p[0], q[2] - p[2])
+                if (
+                    run <= reach
+                    and abs(q[1] - p[1]) <= max_slope * max(run, 1.0)
+                    and (best is None or run < best[0])
+                ):
+                    best = (run, j)
+            if best is None:
+                continue
+            j = best[1]
+            refs_a = [tuple(r) for r in node["refs"]]
+            refs_b = [tuple(r) for r in nodes_b[j]["refs"]]
+            have_ab, have_ba = (j, tag_ab) in refs_a, (i, tag_ba) in refs_b
+            if have_ab and have_ba:
+                continue
+            if (not have_ab and len(refs_a) >= 255) or (not have_ba and len(refs_b) >= 255):
+                continue
+            if not have_ab:
+                node["refs"] = refs_a + [(j, tag_ab)]
+            if not have_ba:
+                nodes_b[j]["refs"] = refs_b + [(i, tag_ba)]
+            added[(min(a, b), max(a, b))] += 1
+            changed.update((a, b))
 
     def name(cell):
         return f"{cell[0]}m{cell[1]}n"
@@ -1695,7 +1716,14 @@ def cell_sub_target(m, n):
 
 
 def new_cell_props(
-    assets, config, cell, donor_cell, ground_archive_id, letters=PROP_LETTERS, max_records=4096
+    assets,
+    config,
+    cell,
+    donor_cell,
+    ground_archive_id,
+    letters=PROP_LETTERS,
+    max_records=4096,
+    used_sets=None,
 ):
     """A detail archive for a new cell: a donor cell's object layouts and the resources they use.
 
@@ -1755,7 +1783,8 @@ def new_cell_props(
     donor_id, new_id = f"{dm}m{dn}n", f"{m}m{n}n"
     cache = {}
     entries, layouts, dropped, total, moved = [], [], [], 0, 0
-    used_sets = shipped_set_numbers(config) if set(letters) & {"e", "n"} else {"e": set(), "n": set()}
+    if used_sets is None:
+        used_sets = shipped_set_numbers(config) if set(letters) & {"e", "n"} else {"e": set(), "n": set()}
     for row in rows:
         payload = unpack_entry(donor, row)
         if row["type_hash"] == GRASS_TYPE:
