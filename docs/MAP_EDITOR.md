@@ -57,6 +57,16 @@ Start positions are drawn as diamonds (white entry, blue autosave, pink
 restart) and place areas as dashed circles labelled with the place name
 they point at; both can be switched off.
 
+**open 3D preview** (also `http://127.0.0.1:8787/3d?stage=<N>`) shows an
+interior stage in 3D: the visible model and, optionally, the walked-on
+collision (`h`, green) and the second collision file (`e`, blue). Drag to
+orbit, shift-drag or right-drag to pan, wheel to zoom. Give a candidate
+archive id to see a built candidate instead of the installed stage; the
+New ground result links straight to it. Meshes wider than the given limit
+(50,000 by default; sky domes and cloud layers) are left out, so lower it
+to see the ground in stages with wide backdrops (6,000 suits the Rift).
+Geometry only: no textures, materials or lighting.
+
 **New ground** builds `replace_stage_ground` candidates from the page.
 Press **load stage parts** to list the stage's models, their meshes and
 the collision files. Pick the model, the mesh whose material the new

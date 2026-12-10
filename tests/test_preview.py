@@ -1,0 +1,52 @@
+"""3D preview triangles on a synthetic stage. No game assets."""
+
+import struct
+
+import pytest
+from test_new_place import MASTER, spec, stage  # noqa: F401  (stage is a fixture)
+
+from ddda_mcp.common import ToolFailure
+from ddda_mcp.new_place import replace_stage_ground
+from ddda_mcp.preview import stage_triangles
+
+
+def corners(raw):
+    values = struct.unpack(f"<{len(raw) // 4}f", raw)
+    return [values[i : i + 3] for i in range(0, len(values), 3)]
+
+
+def test_layers_come_out_as_packed_triangles(stage):  # noqa: F811
+    config, assets, _master = stage
+    model, stats = stage_triangles(config, assets, 900, "model")
+    assert len(model) == 36 * stats["triangles"] and stats["decimation"] == 1
+    assert stats["box_min"][1] <= stats["box_max"][1]
+    h, h_stats = stage_triangles(config, assets, 900, "h")
+    assert h_stats["triangles"] == 74 and len(corners(h)) == 3 * 74  # 72 floor + 2 wall triangles
+    e, _ = stage_triangles(config, assets, 900, "e")
+    assert e == h  # the fixture's two collision files are the same
+
+
+def test_a_candidate_replaces_the_installed_archive(stage):  # noqa: F811
+    config, assets, _master = stage
+    built = replace_stage_ground(assets, config, 900, spec())
+    candidate = built["archives"][0]["repacked_archive_id"]
+    before, _ = stage_triangles(config, assets, 900, "h")
+    after, stats = stage_triangles(config, assets, 900, "h", candidate)
+    assert stats["candidate"] == candidate and after != before
+    assert max(c[1] for c in corners(after)) == pytest.approx(30.0)  # the plateau of the new ground
+
+
+def test_wide_meshes_are_skipped_and_bad_requests_refused(stage):  # noqa: F811
+    config, assets, _master = stage
+    _raw, stats = stage_triangles(config, assets, 900, "model", max_extent=1000.0)
+    assert stats["skipped_large_triangles"] == 0
+    with pytest.raises(ToolFailure) as empty:
+        stage_triangles(config, assets, 900, "model", max_extent=0.5)  # every mesh is wider: nothing left
+    assert empty.value.code == "preview_empty"
+    with pytest.raises(ToolFailure):
+        stage_triangles(config, assets, 900, "sky")
+    with pytest.raises(ToolFailure):
+        stage_triangles(config, assets, 900, "model", max_triangles=0)
+    other = assets.blob(b"not an archive")["artifact_id"]
+    with pytest.raises(ToolFailure):
+        stage_triangles(config, assets, 900, "model", other)

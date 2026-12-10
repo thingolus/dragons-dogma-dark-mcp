@@ -33,6 +33,7 @@ from ddda_mcp.new_place import (  # noqa: E402
     replace_stage_ground,
     save_candidate_record,
 )
+from ddda_mcp.preview import stage_triangles  # noqa: E402
 from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
@@ -73,6 +74,7 @@ PAGE = """<!doctype html>
 <div id="side">
  <h3>DDDA stage viewer</h3>
  <select id="stage"></select>
+ <div><a id="open3d" href="/3d" target="_blank" style="color:#7ee0ff">open 3D preview</a></div>
  <label><input type="checkbox" id="tiles" checked> minimap tiles (st100)</label>
  <label><input type="checkbox" id="geom"> geometry footprint</label>
  <label><input type="checkbox" id="coll"> collision footprint</label>
@@ -640,7 +642,10 @@ document.getElementById('gbuild').onclick = async () => {
     (res.start_points_moved ? `<div>start positions moved: ${res.start_points_moved.points.length}</div>` : '') +
     (res.navigation ? `<div>navmesh ${res.navigation.generated.nodes} nodes (was ${res.navigation.shipped.nodes})</div>` : '') +
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}<br>` +
-      `candidate <b>${esc(a.repacked_archive_id)}</b></div>`).join('') +
+      `candidate <b>${esc(a.repacked_archive_id)}</b>` +
+      (a.target.endsWith('stage' + res.stage + '.arc')
+        ? ` <a target="_blank" style="color:#7ee0ff" href="/3d?stage=${res.stage}&candidate=${esc(a.repacked_archive_id)}">view in 3D</a>` : '') +
+      `</div>`).join('') +
     res.start_positions.map(s => `<div>${esc(s.role)} ${s.record}: ground ${s.ground.map(h => Math.round(h)).join(', ')}</div>`).join('') +
     res.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
@@ -651,6 +656,7 @@ async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
   scene = null; images.clear(); selected = null; queue.clear(); brushes.length = 0; showBrushes();
   document.getElementById('qcount').textContent = 0; showSelection(); draw();
+  document.getElementById('open3d').href = '/3d?stage=' + stage;
   const r = await fetch('/api/scene/' + stage);
   scene = await r.json();
   document.getElementById('status').textContent =
@@ -705,6 +711,171 @@ async function load(stage){
   resize();
   if (stages.length) { sel.value = stages.includes(700) ? 700 : stages[0]; load(parseInt(sel.value)); }
 })();
+</script>
+"""
+
+PAGE3D = """<!doctype html>
+<meta charset="utf-8">
+<title>DDDA stage preview (3D)</title>
+<style>
+ body { margin:0; font:13px system-ui; background:#14161a; color:#d8dce2; display:flex; height:100vh; }
+ #side { width:280px; padding:10px; background:#1c1f26; border-right:1px solid #30343d; overflow-y:auto; }
+ #wrap { flex:1; position:relative; } canvas { position:absolute; inset:0; width:100%; height:100%; }
+ input[type=text] { width:95%; } label { display:block; margin:4px 0; } .k { color:#8a93a3; }
+</style>
+<div id="side">
+ <h3>3D preview</h3>
+ <label>stage <input id="stage" size="4"></label>
+ <label>candidate archive <span class="k">(optional)</span><input id="cand" type="text" placeholder="repacked archive id"></label>
+ <label><input type="checkbox" id="lmodel" checked> visible model</label>
+ <label><input type="checkbox" id="lh"> collision h (walked on)</label>
+ <label><input type="checkbox" id="le"> collision e</label>
+ <label>skip meshes wider than <input id="extent" size="7" value="50000"></label>
+ <button id="load">load</button>
+ <div id="status" class="k"></div>
+ <p class="k">Drag to orbit, shift-drag (or right-drag) to pan, wheel to zoom.
+ Interior stages only. Geometry as serialized; materials, textures and
+ lighting are not reproduced. Read-only.</p>
+</div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<script>
+const canvas = document.getElementById('c'), wrap = document.getElementById('wrap');
+const gl = canvas.getContext('webgl', {antialias: true});
+const params = new URLSearchParams(location.search);
+document.getElementById('stage').value = params.get('stage') || '615';
+document.getElementById('cand').value = params.get('candidate') || '';
+const COLORS = {model: [0.78, 0.72, 0.62, 1.0], h: [0.30, 0.80, 0.40, 0.45], e: [0.35, 0.55, 0.95, 0.45]};
+let layers = {}, box = null;
+let cam = {yaw: 0.8, pitch: 0.6, dist: 5000, tx: 0, ty: 0, tz: 0};
+
+function shader(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
+attribute vec3 pos; attribute vec3 nrm; uniform mat4 mvp; varying vec3 vn; varying float vy;
+void main(){ vn = nrm; vy = pos.y; gl_Position = mvp * vec4(pos, 1.0); }`));
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
+precision mediump float; varying vec3 vn; varying float vy; uniform vec4 color; uniform vec2 yr;
+void main(){
+  float light = 0.35 + 0.65 * abs(dot(normalize(vn), normalize(vec3(0.4, 1.0, 0.3))));
+  float t = clamp((vy - yr.x) / max(yr.y - yr.x, 1.0), 0.0, 1.0);
+  gl_FragColor = vec4(color.rgb * light * (0.75 + 0.35 * t), color.a);
+}`));
+gl.linkProgram(prog); gl.useProgram(prog);
+const loc = {pos: gl.getAttribLocation(prog, 'pos'), nrm: gl.getAttribLocation(prog, 'nrm'),
+  mvp: gl.getUniformLocation(prog, 'mvp'), color: gl.getUniformLocation(prog, 'color'), yr: gl.getUniformLocation(prog, 'yr')};
+
+function normals(p){
+  const n = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 9){
+    const ux = p[i+3]-p[i], uy = p[i+4]-p[i+1], uz = p[i+5]-p[i+2];
+    const vx = p[i+6]-p[i], vy = p[i+7]-p[i+1], vz = p[i+8]-p[i+2];
+    let nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (let k = 0; k < 9; k += 3){ n[i+k] = nx; n[i+k+1] = ny; n[i+k+2] = nz; }
+  }
+  return n;
+}
+
+function upload(name, positions){
+  const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+  const nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, normals(positions), gl.STATIC_DRAW);
+  layers[name] = {pb, nb, count: positions.length / 3};
+}
+
+function mul(a, b){
+  const o = new Float32Array(16);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++){
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k*4+j] * b[i*4+k]; o[i*4+j] = s;
+  }
+  return o;
+}
+function perspective(fov, aspect, near, far){
+  const f = 1 / Math.tan(fov / 2), r = 1 / (near - far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*r,-1, 0,0,2*far*near*r,0]);
+}
+function lookAt(e, t){
+  let zx = e[0]-t[0], zy = e[1]-t[1], zz = e[2]-t[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+  let xx = zz, xy = 0, xz = -zx; l = Math.hypot(xx, xz) || 1; xx /= l; xz /= l;
+  const yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+  return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0,
+    -(xx*e[0]+xy*e[1]+xz*e[2]), -(yx*e[0]+yy*e[1]+yz*e[2]), -(zx*e[0]+zy*e[1]+zz*e[2]), 1]);
+}
+
+function draw(){
+  canvas.width = wrap.clientWidth; canvas.height = wrap.clientHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.08, 0.09, 0.10, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!box) return;
+  const eye = [cam.tx + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), cam.ty + cam.dist * Math.sin(cam.pitch),
+               cam.tz + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+  const mvp = mul(perspective(0.9, canvas.width / canvas.height, cam.dist / 500, cam.dist * 50), lookAt(eye, [cam.tx, cam.ty, cam.tz]));
+  gl.uniformMatrix4fv(loc.mvp, false, mvp);
+  gl.uniform2f(loc.yr, box.lo[1], box.hi[1]);
+  gl.enable(gl.DEPTH_TEST);
+  for (const name of ['model', 'h', 'e']){
+    const layer = layers[name];
+    if (!layer || !document.getElementById('l' + name).checked) continue;
+    const c = COLORS[name];
+    if (c[3] < 1){ gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
+    else { gl.disable(gl.BLEND); gl.depthMask(true); }
+    gl.uniform4fv(loc.color, c);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.pb); gl.enableVertexAttribArray(loc.pos); gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.nb); gl.enableVertexAttribArray(loc.nrm); gl.vertexAttribPointer(loc.nrm, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, layer.count);
+  }
+  gl.depthMask(true);
+}
+
+async function load(){
+  const out = document.getElementById('status');
+  const stage = parseInt(document.getElementById('stage').value), cand = document.getElementById('cand').value.trim();
+  const extent = parseInt(document.getElementById('extent').value) || 50000;
+  layers = {}; box = null; const notes = [];
+  for (const name of ['model', 'h', 'e']){
+    if (!document.getElementById('l' + name).checked && name !== 'model') continue;
+    out.textContent = 'loading ' + name + '…';
+    let url = `/api/mesh/${stage}?layer=${name}&extent=${extent}`;
+    if (cand) url += '&candidate=' + encodeURIComponent(cand);
+    const r = await fetch(url);
+    if (!r.ok){ const body = await r.json(); notes.push(name + ': ' + (body.message || body.error)); continue; }
+    const stats = JSON.parse(r.headers.get('X-Preview-Stats'));
+    upload(name, new Float32Array(await r.arrayBuffer()));
+    notes.push(`${name}: ${stats.triangles} triangles` + (stats.decimation > 1 ? ` (1/${stats.decimation})` : '') +
+      (stats.skipped_large_triangles ? `, ${stats.skipped_large_triangles} in wide meshes skipped` : ''));
+    if (name === 'model' || !box) box = {lo: stats.box_min, hi: stats.box_max};
+  }
+  if (box){
+    cam.tx = (box.lo[0] + box.hi[0]) / 2; cam.ty = (box.lo[1] + box.hi[1]) / 2; cam.tz = (box.lo[2] + box.hi[2]) / 2;
+    cam.dist = Math.max(box.hi[0] - box.lo[0], box.hi[2] - box.lo[2], 1000) * 0.9;
+  }
+  out.innerHTML = notes.map(n => '<div>' + n.replace(/[&<>]/g, '') + '</div>').join('') + (cand ? '<div>showing candidate ' + cand.replace(/[^0-9a-f]/g, '') + '</div>' : '');
+  draw();
+}
+
+let drag = null;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousedown', e => { drag = {x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2}; });
+window.addEventListener('mouseup', () => { drag = null; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan){
+    const s = cam.dist / 800;
+    cam.tx -= (Math.cos(cam.yaw) * dx) * s; cam.tz += (Math.sin(cam.yaw) * dx) * s; cam.ty += dy * s;
+  } else {
+    cam.yaw -= dx * 0.008; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch + dy * 0.008));
+  }
+  draw();
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist *= e.deltaY < 0 ? 0.85 : 1/0.85; draw(); });
+window.addEventListener('resize', draw);
+for (const id of ['lmodel', 'lh', 'le']) document.getElementById(id).onchange = () => layers[id.slice(1)] ? draw() : load();
+document.getElementById('load').onclick = load;
+load();
 </script>
 """
 
@@ -817,6 +988,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/":
                 page = PAGE.replace("__TOKEN__", TOKEN)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            if self.path == "/3d" or self.path.startswith("/3d?"):
+                return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
+            match = re.fullmatch(
+                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&candidate=([0-9a-f]{32}))?", self.path
+            )
+            if match:
+                stage, layer, extent, candidate = match.groups()
+                with LOCK:
+                    assets = Assets(CONFIG, Artifacts(CONFIG))
+                    body, stats = stage_triangles(CONFIG, assets, int(stage), layer, candidate, float(extent))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Preview-Stats", json.dumps({k: v for k, v in stats.items() if k != "sources"}))
+                self.end_headers()
+                self.wfile.write(body)
+                return None
             if self.path == "/api/stages":
                 return self.send(200, json.dumps(list_stages()).encode())
             match = re.fullmatch(r"/api/scene/(\d{1,3})", self.path)
