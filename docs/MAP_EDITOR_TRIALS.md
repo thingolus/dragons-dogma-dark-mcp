@@ -20,6 +20,12 @@ is file-side until these run. Candidate archive ids live in
 - End a trial by creating the file `private/native-trial/stop` (or closing
   the game). Do not start the next trial until the script prints
   `finished; save matches original: True`.
+- Before spending a game launch on a geometry candidate, look at it in
+  the viewer's 3D preview (`scripts/stage_viewer.py`, then
+  `http://127.0.0.1:8787/3d?stage=<N>&candidate=<archive id>`; add
+  `&cell=49m47n` for the open-world ones). The archive id is the stage or
+  cell archive listed for the key in `private/native-trial/`. A shape that
+  already looks wrong there needs no trial.
 - If a trial is interrupted (power loss, crash of the script), run
   `scripts/stage_profile.py status`, then `scripts/stage_profile.py restore`
   before anything else.
