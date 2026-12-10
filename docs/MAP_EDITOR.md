@@ -73,7 +73,9 @@ Geometry only: no textures, materials or lighting.
 
 **New ground** builds `replace_stage_ground` candidates from the page.
 Press **load stage parts** to list the stage's models, their meshes and
-the collision files. Pick the model, the mesh whose material the new
+the collision files (for the open world, type a cell such as `49m47n` in
+the field next to the button first: the panel then works on that cell's
+archive, keeps its walls and leaves the waypoints to `drape_waypoints`). Pick the model, the mesh whose material the new
 ground takes, the meshes to remove and the collision files to add it to.
 Set **map clicks** to *drag the ground area* and drag a rectangle on the
 map, then to *add a hill* and click to place hills (height and radius from

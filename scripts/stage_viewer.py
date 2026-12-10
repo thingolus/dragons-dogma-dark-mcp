@@ -114,7 +114,7 @@ PAGE = """<!doctype html>
  <div><button id="sculpt">build sculpt candidate</button> <button id="bclear">clear</button></div>
  <div id="sresult" class="k"></div>
  <h3>New ground</h3>
- <div><button id="gload">load stage parts</button></div>
+ <div><button id="gload">load stage parts</button> <input id="gcell" size="7" placeholder="cell (st100)"></div>
  <div id="gparts" class="k"></div>
  <div>model <select id="gmodel" style="width:auto"></select></div>
  <div>material from mesh <select id="gtemplate" style="width:auto"></select></div>
@@ -590,9 +590,11 @@ document.getElementById('gload').onclick = async () => {
   const info = document.getElementById('gparts');
   if (!scene){ info.textContent = 'pick a stage first'; return; }
   info.textContent = 'reading the stage master archive…';
-  const r = await fetch('/api/ground/' + scene.stage);
+  const cell = document.getElementById('gcell').value.trim();
+  const r = await fetch('/api/ground/' + scene.stage + (/^[0-9]{1,3}m[0-9]{1,3}n$/.test(cell) ? '?cell=' + cell : ''));
   const body = await r.json();
-  if (!r.ok){ info.textContent = 'unavailable: ' + (body.message || body.error); return; }
+  if (!r.ok){ info.textContent = 'unavailable: ' + (body.message || body.error) +
+    (scene.stage === 100 ? ' (the open world needs a cell, e.g. 49m47n)' : ''); return; }
   ground.options = body;
   const models = document.getElementById('gmodel');
   models.innerHTML = body.models.map(m => `<option>${esc(m.name)}</option>`).join('');
@@ -629,6 +631,7 @@ document.getElementById('gbuild').onclick = async () => {
     navigation: document.getElementById('gnav').checked && !document.getElementById('gnav').disabled,
     wall_inset: gnum('ginset') ?? 0, reseat: document.getElementById('greseat').checked, snap: document.getElementById('gsnap').checked,
     name: document.getElementById('gname').value.trim() || null,
+    cell: ground.options.cell || null,
   };
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_ground', {method: 'POST',
@@ -643,8 +646,8 @@ document.getElementById('gbuild').onclick = async () => {
     (res.navigation ? `<div>navmesh ${res.navigation.generated.nodes} nodes (was ${res.navigation.shipped.nodes})</div>` : '') +
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}<br>` +
       `candidate <b>${esc(a.repacked_archive_id)}</b>` +
-      (a.target.endsWith('stage' + res.stage + '.arc')
-        ? ` <a target="_blank" style="color:#7ee0ff" href="/3d?stage=${res.stage}&candidate=${esc(a.repacked_archive_id)}">view in 3D</a>` : '') +
+      (a.target.endsWith('stage' + res.stage + '.arc') || (ground.options.cell && a.target.includes('/split/'))
+        ? ` <a target="_blank" style="color:#7ee0ff" href="/3d?stage=${res.stage}${ground.options.cell ? '&cell=' + ground.options.cell : ''}&candidate=${esc(a.repacked_archive_id)}">view in 3D</a>` : '') +
       `</div>`).join('') +
     res.start_positions.map(s => `<div>${esc(s.role)} ${s.record}: ground ${s.ground.map(h => Math.round(h)).join(', ')}</div>`).join('') +
     res.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
@@ -934,6 +937,7 @@ def new_ground(body):
         "wall_inset": body["wall_inset"],
         "reseat_placements": bool(body.get("reseat")),
         "snap_start_points": bool(body.get("snap")),
+        "cell": body.get("cell") if isinstance(body.get("cell"), str) else None,
     }
     if not isinstance(spec["model"], str) or not isinstance(spec["template_mesh"], int):
         raise ToolFailure("invalid_parameters", "Choose a model and a material mesh.")
@@ -1041,10 +1045,10 @@ class Handler(BaseHTTPRequestHandler):
                     if key not in TILES:
                         TILES[key] = json.dumps(stage_geometry(CONFIG, stage)).encode()
                 return self.send(200, TILES[key])
-            match = re.fullmatch(r"/api/ground/(\d{1,3})", self.path)
+            match = re.fullmatch(r"/api/ground/(\d{1,3})(?:\?cell=(\d{1,3}m\d{1,3}n))?", self.path)
             if match:
                 with LOCK:
-                    result = ground_options(CONFIG, int(match.group(1)))
+                    result = ground_options(CONFIG, int(match.group(1)), match.group(2))
                 return self.send(200, json.dumps(result).encode())
             match = re.fullmatch(r"/api/navigation/(\d{1,3})", self.path)
             if match:

@@ -408,8 +408,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     }
 
 
-def ground_options(config, stage):
-    """What replace_stage_ground can work with in a stage: models, their meshes, collision entries."""
+def ground_options(config, stage, cell=None):
+    """What replace_stage_ground can work with in a stage (or one open-world cell): models, meshes, collision."""
     from .assets import arc_table, unpack_entry
     from .mod_mesh import model_summary
     from .mod_write import WRITABLE
@@ -418,13 +418,26 @@ def ground_options(config, stage):
 
     models, collisions = [], []
     navigation = False
-    for path, row in stage_archive_rows(config, stage):
-        if row["layer"] != "master":
+    rows = stage_archive_rows(config, stage)
+    open_world = any(row["cell_m"] is not None for _path, row in rows)
+    if open_world:
+        from .preview import parse_cell
+
+        wanted = parse_cell(cell)
+    elif cell:
+        invalid("cell applies to the open world (stage 100) only.")
+    for path, row in rows:
+        if open_world:
+            if row["layer"] != "split" or (row["cell_m"], row["cell_n"]) != wanted:
+                continue
+        elif row["layer"] != "master":
             continue
         relative = path.relative_to(config.game).as_posix()
         raw = path.read_bytes()
         for entry in arc_table(raw):
             if entry["type_hash"] == MOD_TYPE:
+                if open_world and _tail(entry["name"]) != f"st100_{wanted[0]}m{wanted[1]}n":
+                    continue  # water and other models in a cell archive use another space
                 try:
                     summary = model_summary(unpack_entry(raw, entry))
                 except ToolFailure:
@@ -463,11 +476,14 @@ def ground_options(config, stage):
         nav_path = path.with_name(path.stem + "_nav.arc")
         if nav_path.is_file():
             navigation = sum(1 for r in arc_table(nav_path.read_bytes()) if r["type_hash"] == NAV_TYPE) == 1
+    if open_world and not models:
+        raise ToolFailure("stage_not_found", f"No archive for cell {cell}.")
     return {
         "stage": stage,
+        "cell": cell if open_world else None,
         "models": models,
         "collision": collisions,
-        "navigation_archive": navigation,
+        "navigation_archive": navigation and not open_world,
         "start_positions": [
             {"role": p["role"], "record": p["record"], "position": p["position"]}
             for p in stage_start_points(config, stage)

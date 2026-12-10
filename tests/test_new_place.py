@@ -242,6 +242,14 @@ def test_an_open_world_cell_keeps_its_walls_and_works_in_world_coordinates(devel
             )
     with pytest.raises(ToolFailure):
         replace_stage_ground(assets, development, 900, spec(cell="51m52n"))
+    from ddda_mcp.new_place import ground_options
+
+    options = ground_options(development, 100, "51m52n")
+    assert options["cell"] == "51m52n" and [c["name"] for c in options["collision"]] == ["st100h_51m52n_mrg00"]
+    assert "st100_51m52n" in [m["name"] for m in options["models"]] and options["navigation_archive"] is False
+    for cell in (None, "10m10n"):
+        with pytest.raises(ToolFailure):
+            ground_options(development, 100, cell)
 
 
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
