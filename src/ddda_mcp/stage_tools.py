@@ -524,16 +524,52 @@ def register_tools(mcp, app):
         ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
         spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
         max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
+        minimap: bool = True,
+        walkable: Annotated[float, Field(ge=0.05, le=5)] = 0.45,
     ) -> Result:
-        """Build the AI waypoint tile of a registered tile name that has none (waypoint tiles use their own grid: tile m, n spans x from 9722.2 (n - 50) - 5555.6 and z from 9697.0 (m - 50) - 3030.3, one step each). Nodes stand every `spacing` units on the highest ground under them, from new-cell terrain candidates (ground_archive_ids, from add_world_cell) and the installed terrain, and link to their eight neighbours where the rise over the run is at most max_slope. Returns a private archive for the tile's path, which must not exist yet. The tile has no links into neighbouring tiles and no minimap texture; whether the game loads and paths on it is unverified."""
+        """Build the AI waypoint tile of a registered tile name that has none (waypoint tiles use their own grid: tile m, n spans x from 9722.2 (n - 50) - 5555.6 and z from 9697.0 (m - 50) - 3030.3, one step each). Nodes stand every `spacing` units on the highest ground under them, from new-cell terrain candidates (ground_archive_ids, from add_world_cell) and the installed terrain, and link to their eight neighbours where the rise over the run is at most max_slope. Returns a private archive for the tile's path, which must not exist yet. With minimap, the archive also carries the minimap texture of the terrain cell of the same name (mm100_<100 (m - 40) + n - 29>), drawn white where the ground's slope is at most `walkable` and black elsewhere, as shipped tiles mark gentle and steep ground. Join tiles to their neighbours with link_world_waypoints; whether the game loads and paths on them is unverified."""
 
         def run():
             from .new_cells import new_cell_waypoints
 
             app.config.require_development()
-            return new_cell_waypoints(app.assets, app.config, cell, ground_archive_ids or [], spacing, max_slope)
+            return new_cell_waypoints(
+                app.assets, app.config, cell, ground_archive_ids or [], spacing, max_slope, minimap, walkable
+            )
 
         return await app.invoke("add_world_waypoints", run)
+
+    @mcp.tool(annotations=Write)
+    async def link_world_waypoints(
+        tile_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(min_length=1, max_length=16)],
+        ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
+        reach: Annotated[float, Field(ge=100, le=3000)] = 900.0,
+        max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
+        spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
+        include_shipped: bool = True,
+        bridge_old_ground: bool = False,
+        bridge_distance: Annotated[float, Field(ge=0, le=30000)] = 6000.0,
+    ) -> Result:
+        """Join new waypoint tiles (add_world_waypoints) to each other and to the shipped tiles around them, the way shipped tiles join: mirrored references {node, direction tag} between nodes of neighbouring tiles, each node within `reach` of the other tile linked to its nearest walkable node there. With ground_archive_ids (the new cells), shipped neighbour tiles first gain nodes on the new ground inside their rectangles; bridge_old_ground also fills the old ground between, up to bridge_distance from the new cells, where the shipped network often stops thousands of units short of the old edge (this changes where AI may walk in a shipped area). Returns rebuilt new tiles and repacked shipped tiles, each checked; whether the game's pathfinding uses the links is unverified."""
+
+        def run():
+            from .new_cells import link_waypoint_tiles
+
+            app.config.require_development()
+            return link_waypoint_tiles(
+                app.assets,
+                app.config,
+                tile_archive_ids,
+                reach,
+                max_slope,
+                include_shipped,
+                ground_archive_ids or [],
+                spacing,
+                bridge_old_ground,
+                bridge_distance,
+            )
+
+        return await app.invoke("link_world_waypoints", run)
 
     @mcp.tool(annotations=Write)
     async def redraw_map_tiles(

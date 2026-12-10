@@ -406,8 +406,10 @@ def preflight(config, assets, pairs):
     from .common import contained
     from .stages import classify
 
-    if not 1 <= len(pairs) <= 16 or len({target for target, _ in pairs}) != len(pairs):
-        raise ToolFailure("invalid_parameters", "Give 1-16 distinct target archives.")
+    # 32: a new area joined to the world (cells, layout, new and extended waypoint tiles) needs more
+    # than the 16 an edit of existing archives does; the journaled profile itself takes 128 files.
+    if not 1 <= len(pairs) <= 32 or len({target for target, _ in pairs}) != len(pairs):
+        raise ToolFailure("invalid_parameters", "Give 1-32 distinct target archives.")
     reports, ok = [], True
     for target, asset_id in pairs:
         name = relative_name(target)

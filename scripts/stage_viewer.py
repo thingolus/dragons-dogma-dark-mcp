@@ -27,7 +27,7 @@ from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
 from ddda_mcp.game_parameters import GameParameters  # noqa: E402
-from ddda_mcp.new_cells import new_land, world_cells  # noqa: E402
+from ddda_mcp.new_cells import layout_entries, new_land, world_cells  # noqa: E402
 from ddda_mcp.new_place import (  # noqa: E402
     candidate_record_path,
     ground_options,
@@ -124,7 +124,8 @@ PAGE = """<!doctype html>
  <div class="k">remove meshes</div><div id="gremove"></div>
  <div class="k">add to collision</div><div id="gcoll"></div>
  <div>map clicks <select id="gmode" style="width:auto"><option value="off">do nothing here</option>
-  <option value="area">drag the ground area</option><option value="hill">add a hill</option></select></div>
+  <option value="area">drag the ground area</option><option value="hill">add a hill</option>
+  <option value="newcell">pick the new-land cell</option></select></div>
  <div>grid <select id="gside" style="width:auto"><option>17</option><option selected>33</option>
   <option>65</option></select> base height <input id="gbase" size="6" value="0"></div>
  <div>hill height <input id="ghh" size="6" value="200"> radius <input id="ghr" size="6" value="500"></div>
@@ -152,9 +153,19 @@ PAGE = """<!doctype html>
  <div>first cell <input id="lcell" size="6" placeholder="48m48n"> block <input id="lcm" size="2" value="1"> by <input id="lcn" size="2" value="1"></div>
  <div>material from <input id="ldonor" size="6" placeholder="49m48n"> height <input id="lbase" size="7" placeholder="auto"></div>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
- <div>enemies from <input id="llot" size="6" placeholder="optional"> waypoints <input id="lway" type="checkbox" checked></div>
+ <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
+  <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
+ <div>texture repeats <input id="luv" size="4" value="1"></div>
+ <div>enemies from <input id="llot" size="6" placeholder="optional"> <button id="llist">list groups</button></div>
+ <div id="lgroups" class="k"></div>
+ <div><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>
+ <div><label><input type="checkbox" id="lway" checked> waypoints</label> every <input id="lsp" size="4" value="540">
+  max slope <input id="lslope" size="3" value="1"></div>
+ <div><label><input type="checkbox" id="lmini" checked> minimap</label> walkable up to slope <input id="lwalk" size="4" value="0.45"></div>
+ <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
+  <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
- <div class="k">the hills above are added; at most 4 by 4 cells</div>
+ <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
@@ -289,6 +300,7 @@ function draw(){
     }
   }
   drawGround();
+  drawLand();
   for (const c of copies){
     const [sx, sz] = worldToScreen(c.position[0], c.position[2]);
     const [ox, oz] = worldToScreen(c.source.position[0], c.source.position[2]);
@@ -537,6 +549,7 @@ canvas.addEventListener('mousemove', e => {
 canvas.addEventListener('click', e => {
   if (moved) return;
   if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (groundMode() === 'newcell' && scene){ pickLandCell(...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (copySource && scene){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
     if (copies.length >= 100){ document.getElementById('result').textContent = 'at most 100 copies'; return; }
@@ -703,11 +716,71 @@ document.getElementById('rbuild').onclick = async () => {
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
 
-document.getElementById('lcells').onclick = async () => {
-  const out = document.getElementById('lresult');
+const land = {built: null};
+async function loadLandCells(){
   const r = await fetch('/api/world_cells');
   const res = await r.json();
+  if (r.ok) land.built = new Set(res.built_cells);
+  return [r, res];
+}
+function cellAt(x, z){ return [Math.floor(z / 10000) + 50, Math.floor(x / 10000) + 50]; }
+const cellName = (m, n) => String(m).padStart(2, '0') + 'm' + String(n).padStart(2, '0') + 'n';
+function landBlock(){
+  const c = /^([0-9][0-9])m([0-9][0-9])n$/.exec(document.getElementById('lcell').value.trim());
+  if (!c) return null;
+  return {m: +c[1], n: +c[2], cm: Math.max(1, Math.min(4, parseInt(document.getElementById('lcm').value) || 1)),
+          cn: Math.max(1, Math.min(4, parseInt(document.getElementById('lcn').value) || 1))};
+}
+function drawLand(){
+  if (!scene || scene.stage !== 100 || !document.getElementById('lshow').checked) return;
+  if (land.built){
+    ctx.save(); ctx.strokeStyle = 'rgba(255,159,28,0.55)'; ctx.setLineDash([4, 4]);
+    for (let m = 40; m <= 72; m++) for (let n = 30; n <= 69; n++){
+      if (land.built.has(cellName(m, n))) continue;
+      const beside = [[1,0],[-1,0],[0,1],[0,-1]].some(([a, b]) => land.built.has(cellName(m + a, n + b)));
+      if (!beside) continue;
+      const [ax, az] = worldToScreen(10000 * (n - 50), 10000 * (m - 50));
+      const [bx, bz] = worldToScreen(10000 * (n - 49), 10000 * (m - 49));
+      ctx.strokeRect(ax, az, bx - ax, bz - az);
+    }
+    ctx.restore();
+  }
+  const b = landBlock();
+  if (b){
+    const [ax, az] = worldToScreen(10000 * (b.n - 50), 10000 * (b.m - 50));
+    const [bx, bz] = worldToScreen(10000 * (b.n - 50 + b.cn), 10000 * (b.m - 50 + b.cm));
+    ctx.save(); ctx.fillStyle = 'rgba(126,231,135,0.18)'; ctx.fillRect(ax, az, bx - ax, bz - az);
+    ctx.strokeStyle = '#7ee787'; ctx.lineWidth = 2; ctx.strokeRect(ax, az, bx - ax, bz - az); ctx.restore();
+    ctx.fillStyle = '#7ee787'; ctx.fillText('new land ' + b.cm + ' x ' + b.cn, ax + 4, az + 14);
+  }
+}
+function pickLandCell(x, z){
+  const [m, n] = cellAt(x, z), name = cellName(m, n);
+  const out = document.getElementById('lresult');
+  if (land.built && land.built.has(name)){ out.textContent = name + ' already has land; pick an empty cell'; return; }
+  document.getElementById('lcell').value = name;
+  if (!document.getElementById('ldonor').value.trim() && land.built){
+    const next = [[1,0],[0,1],[-1,0],[0,-1]].map(([a, b]) => cellName(m + a, n + b)).find(c => land.built.has(c));
+    if (next) document.getElementById('ldonor').value = next;
+  }
+  out.textContent = 'first cell ' + name; draw();
+}
+for (const id of ['lcell', 'lcm', 'lcn', 'lshow']) document.getElementById(id).addEventListener('input', () => draw());
+document.getElementById('llist').onclick = async () => {
+  const out = document.getElementById('lgroups'), cell = document.getElementById('llot').value.trim();
+  if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(cell)){ out.textContent = 'give a cell like 51m49n'; return; }
+  const r = await fetch('/api/lot_entries/' + cell);
+  const res = await r.json();
   if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  if (!res.entries.length){ out.textContent = cell + ' has no layout'; return; }
+  out.innerHTML = res.entries.map(e => `<label><input type="checkbox" class="lentry" value="${esc(e.entry)}" checked> ${esc(e.entry)} ` +
+    `(${Object.entries(e.kinds).map(([k, v]) => v + ' ' + esc(k)).join(', ')})</label>`).join('<br>');
+};
+document.getElementById('lcells').onclick = async () => {
+  const out = document.getElementById('lresult');
+  const [r, res] = await loadLandCells();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  draw();
   out.innerHTML = `<div>${res.built} of ${res.registered.cells} registered cells have land; empty cells beside land:</div>` +
     '<div>' + res.empty_next_to_land.map(c => `${esc(c.cell)} (${c.land_on.map(esc).join(', ')})`).join(', ') + '</div>' +
     '<pre style="font-size:8px;line-height:8px">' + res.grid.map(esc).join('\\n') + '</pre>';
@@ -716,10 +789,25 @@ document.getElementById('lcells').onclick = async () => {
 document.getElementById('lbuild').onclick = async () => {
   const out = document.getElementById('lresult');
   const text = id => document.getElementById(id).value.trim();
+  if (!text('ldonor') && land.built){
+    const b = landBlock();  // a cell with land beside the block lends its material
+    if (b) for (let m = b.m - 1; m <= b.m + b.cm && !text('ldonor'); m++) for (let n = b.n - 1; n <= b.n + b.cn; n++){
+      if (land.built.has(cellName(m, n))){ document.getElementById('ldonor').value = cellName(m, n); break; }
+    }
+  }
   const body = {cell: text('lcell'), donor_cell: text('ldonor'), cells_m: parseInt(text('lcm')) || 1,
     cells_n: parseInt(text('lcn')) || 1, base_height: gnum('lbase'), hills: ground.hills,
     edge_blend: gnum('lblend') ?? 0, layout_donor: text('llot') || null,
-    waypoints: document.getElementById('lway').checked, name: text('lname') || null};
+    waypoints: document.getElementById('lway').checked, name: text('lname') || null,
+    uv_repeat: gnum('luv') ?? 1, keep_set_numbers: document.getElementById('lkeep').checked,
+    spacing: gnum('lsp') ?? 540, max_slope: gnum('lslope') ?? 1, minimap: document.getElementById('lmini').checked,
+    walkable: gnum('lwalk') ?? 0.45, link_waypoints: document.getElementById('llink').checked,
+    bridge_old_ground: document.getElementById('lbridge').checked, bridge_distance: gnum('lbd') ?? 6000};
+  const picked = [...document.querySelectorAll('.lentry')];
+  if (body.layout_donor && picked.length){
+    body.layout_entries = picked.filter(x => x.checked).map(x => x.value);
+    if (!body.layout_entries.length){ out.textContent = 'tick at least one enemy group, or clear "enemies from"'; return; }
+  }
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_land', {method: 'POST',
@@ -730,9 +818,11 @@ document.getElementById('lbuild').onclick = async () => {
   out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: check ${esc(c.verdict)}</div>`).join('') +
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
     (res.layout ? `<div>enemies: ${res.layout.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>` : '') +
-    (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + ' ' + t.nodes).join(', ')}</div>` : '') +
+    (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + (t.shipped ? ' (shipped, joined)' : '')).join(', ')}</div>` : '') +
+    (res.linked ? `<div>links: ${res.linked.links.map(l => l.tiles.map(esc).join('-') + ' ' + l.links).join(', ') || 'none'}` +
+      (Object.keys(res.linked.shipped_tiles_extended).length ? '; shipped tiles extended: ' + Object.entries(res.linked.shipped_tiles_extended).map(([c, s]) => esc(c) + ' +' + s.nodes + ' nodes (' + s.joined_to_existing + ' joined)').join(', ') : '') + '</div>' : '') +
     res.left_out.map(t => `<div style="color:#ff9f1c">left out ${esc(t.tile)}: ${esc(t.reason)}</div>`).join('') +
-    `<div>${res.archives.length} new archives</div>` +
+    `<div>${res.archives.length} archives, ${res.archives.filter(a => a.shipped).length} of them changed shipped tiles</div>` +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
     `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0].cell)}&candidate=${esc(ids)}">view in 3D</a></div>` +
     '<div>private only — nothing deployed, not seen in the game</div>';
@@ -1117,7 +1207,21 @@ def new_land_request(body):
         "edge_blend": body.get("edge_blend") or 0.0,
         "layout_donor": body.get("layout_donor"),
         "waypoints": body.get("waypoints") is True,
+        "keep_set_numbers": body.get("keep_set_numbers") is True,
+        "minimap": body.get("minimap") is not False,
+        "link_waypoints": body.get("link_waypoints") is not False,
+        "bridge_old_ground": body.get("bridge_old_ground") is True,
     }
+    for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0)):
+        value = body.get(key, default)
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise ToolFailure("invalid_parameters", f"{key} is a number.")
+        spec[key] = float(value)
+    entries = body.get("layout_entries")
+    if entries is not None:
+        if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
+            raise ToolFailure("invalid_parameters", "layout_entries are entry names.")
+        spec["layout_entries"] = entries
     if not all(isinstance(spec[k], str) for k in ("cell", "donor_cell")) or (
         spec["layout_donor"] is not None and not isinstance(spec["layout_donor"], str)
     ):
@@ -1237,6 +1341,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
             if self.path == "/api/world_cells":
                 return self.send(200, json.dumps(world_cells(CONFIG)).encode())
+            match = re.fullmatch(r"/api/lot_entries/([0-9]{2}m[0-9]{2}n)", self.path)
+            if match:
+                return self.send(200, json.dumps(layout_entries(CONFIG, match.group(1))).encode())
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(

@@ -522,29 +522,39 @@ or column more. The tool builds a tile whose path is still empty. Nodes
 stand every 540 units (the shipped density) on the highest ground under
 them: the new cells you give and the installed terrain. Nodes link to
 their eight neighbours where the slope is walkable (`max_slope`, rise over
-run). Two limits:
+run). Each new tile also carries the minimap texture of the terrain cell
+with the same name. It is drawn white where the ground is gentle and black
+where it is steep or missing, as shipped minimaps are (they also show
+paths, which a drawn one does not).
 
-- The new tiles are not linked into the shipped tiles around them.
-- Shipped tiles that already reach over part of the new land are not
-  extended.
+`link_world_waypoints` joins new tiles to each other and to the shipped
+tiles around them. It uses mirrored node references, as shipped tiles do.
+Given the new cells, it first adds nodes to shipped neighbour tiles where
+their rectangle reaches over new ground. The shipped network often stops
+thousands of units short of the old edge, on slopes the AI does not use.
+`bridge_old_ground` fills that gap too, up to `bridge_distance` from the
+new cells. That changes where AI may walk in a shipped area, so it is off
+by default.
 
 The stage viewer has a **New land** section that does all of this in one
 step. It lists the empty cells beside land. You give the first cell, the
 block size, the material cell, optionally a cell to copy enemies from,
 and whether to add waypoints; the hills clicked on the map are added.
 It builds the terrain, the layout and the waypoint tiles over the block,
-keeping within the trial profile's 16 archives. It can save the result
+keeping within the 32 archives one trial candidate may hold (the offline
+check's limit; it was 16). It can save the result
 as a named candidate and links to the 3D preview of all of it.
 
 What a new cell does not have yet:
 
-- a minimap tile, sounds or effects;
+- sounds or effects, and paths on its minimap;
 - a far-distance model, so it may only appear once you are close.
 
 Whether the game loads a cell archive where it shipped none has not been
 observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
-cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies and
-waypoint tiles.
+cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
+minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
+the old ground between.
 
 ## The map screen
 

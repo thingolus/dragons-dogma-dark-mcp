@@ -647,6 +647,19 @@ byte: 98,381 nodes and 550,876 edges.
   files store exactly this rectangle (111) or one that contains it (198).
   Tile 48m48n covers x -25000 to -15278 and z -22424 to -12727. The
   terrain cell of the same name covers x and z -20000 to -10000.
+- Cross-tile references are mirrored: 40,622 of 40,623 have a matching
+  reference back.
+- Each waypoint archive also holds the minimap texture of the terrain
+  cell with the same name, `id\minimap\st100\mm100_<100 (m - 40) + n - 29>_ID`
+  (every shipped tile fits). It is a 256 by 256 DXT1 mask in five levels:
+  black, white and three greys. Compared with the collision under it
+  (row 0 at the south edge), white marks gentle ground (median slope
+  0.19) and black marks steep ground and places with no ground (median
+  0.69). The greys are also gentle, probably paths. A two-level drawing
+  from slope agrees with four shipped tiles on 50-86% of pixels.
+- Near the new land north of NC2, the shipped network stops 4,000 to
+  6,000 units short of the old edge (lowest nodes at z -4,400 to -8,100),
+  on ground rising at about 0.85.
 - A reference links to node `index` in a neighbouring cell's file; the tag
   is `(dm + 1) * 3 + (dn + 1)`. All 14,922 sampled references resolve to an
   existing node about one node spacing away (median 549 units).

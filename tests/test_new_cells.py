@@ -283,6 +283,7 @@ def test_a_waypoint_tile_is_generated_on_new_and_old_ground(development):
         "51m53n",
         ids,
         spacing=1000.0,
+        minimap=False,
     )
     assert report["target"] == cell_way_target(51, 53) and report["verdict"] == "clean"
     _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
@@ -304,11 +305,12 @@ def test_a_waypoint_tile_is_generated_on_new_and_old_ground(development):
         ids,
         spacing=1000.0,
         max_slope=0.1,
+        minimap=False,
     )
     assert steep["links"] < report["links"]
     ok, reports = preflight(development, assets, [(report["target"], report["repacked_archive_id"])])
     assert ok and reports[0]["new_file"]
-    for cell, ids in (("45m45n", []), ("39m53n", []), ("51m53n", [arc_table and "0" * 32])):
+    for cell, ids in (("45m45n", []), ("39m53n", []), ("51m53n", ["0" * 32])):
         with pytest.raises((ToolFailure, KeyError, OSError)):
             new_cell_waypoints(assets, development, cell, ids)
 
@@ -409,6 +411,7 @@ def test_new_land_builds_cells_layout_and_waypoints_within_the_trial_limit(devel
         "edge_blend": 0,
         "layout_donor": "50m50n",
         "waypoints": True,
+        "minimap": False,
     }
     report = new_land(assets, development, spec)
     tiles = way_tiles_over(50, 51, 1, 1)
@@ -422,3 +425,92 @@ def test_new_land_builds_cells_layout_and_waypoints_within_the_trial_limit(devel
         development, assets, [(a["target"], a["repacked_archive_id"]) for a in report["archives"]]
     )
     assert ok
+
+
+def minimap_template_archive(config):
+    """A shipped-style waypoint archive holding a 256 by 256 BC1 minimap tile (synthetic)."""
+    import struct
+
+    from test_stage_check import archive
+
+    header = struct.pack(
+        "<4s4I", b"TEX\0", 0x20000099, 1 + (256 << 6) + (256 << 19), 1 + (20 << 8) + (1 << 16), 20
+    )
+    texture = header + b"\0" * (256 * 256 // 2)
+    path = config.game / "nativePC/rom/stage/stage100/split_way/m50/n50/st100_58m58n_way.arc"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(archive([("id\\minimap\\st100\\mm100_1829_ID", 0x241F5DEB, texture)]))
+
+
+def test_new_waypoint_tiles_carry_a_minimap_drawn_from_the_ground_slope(development):
+    from ddda_mcp.new_cells import minimap_number, new_cell_waypoints
+    from ddda_mcp.textures import decode
+
+    donor_world(development)
+    minimap_template_archive(development)
+    assets = Assets(development, Artifacts(development))
+    hill = {"x": 32000.0, "z": 15000.0, "height": 5000.0, "radius": 1500.0}
+    ground = new_world_cell(
+        assets, development, "51m53n", "51m52n", base_height=10.0, hills=[hill], edge_blend=0
+    )
+    report = new_cell_waypoints(
+        assets, development, "51m53n", [ground["repacked_archive_id"]], spacing=1000.0
+    )
+    assert minimap_number(51, 53) == 1124 and report["minimap"]["entry"].endswith("mm100_1124_ID")
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    row = next(r for r in arc_table(raw) if r["name"].endswith("mm100_1124_ID"))
+    w, h, rgba = decode(unpack_entry(raw, row))
+    assert (w, h) == (256, 256)
+
+    def pixel(u, v):  # u east, v north; row 0 is the south edge of the terrain cell
+        return rgba[4 * (int(v * 255) * 256 + int(u * 255))]
+
+    assert pixel(0.2 + 0.1, 0.5) == 0  # the hill's steep flank
+    assert pixel(0.9, 0.1) == 255 and pixel(0.9, 0.9) == 255  # flat new ground
+    assert 0.5 < report["minimap"]["walkable_share"] < 1.0
+
+
+def test_linking_joins_new_tiles_to_each_other_and_extends_shipped_neighbours(development):
+    from ddda_mcp.new_cells import cell_way_target, link_waypoint_tiles, new_cell_waypoints
+    from ddda_mcp.way import parse_way
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    cells = new_world_cells_for(assets, development)
+    ids = [c["repacked_archive_id"] for c in cells]
+    a = new_cell_waypoints(assets, development, "51m54n", ids, spacing=1000.0, minimap=False)
+    b = new_cell_waypoints(assets, development, "51m55n", ids, spacing=1000.0, minimap=False)
+    report = link_waypoint_tiles(
+        assets,
+        development,
+        [a["repacked_archive_id"], b["repacked_archive_id"]],
+        reach=1500.0,
+        ground_archive_ids=ids,
+        spacing=1000.0,
+    )
+    pairs = {tuple(x["tiles"]): x["links"] for x in report["links"]}
+    assert pairs[("51m54n", "51m55n")] > 0
+    tiles = {}
+    for arch in report["archives"]:
+        _, raw = assets.read(arch["repacked_archive_id"], "asset_archive")
+        row = next(r for r in arc_table(raw) if r["type_hash"] == 0x5F36B659)
+        tiles[arch["cell"]] = parse_way(unpack_entry(raw, row))
+    tag = (0 + 1) * 3 + (1 + 1)  # 51m54n -> 51m55n: dm 0, dn +1
+    back = (0 + 1) * 3 + (-1 + 1)
+    for i, node in enumerate(tiles["51m54n"]["nodes"]):
+        for index, t in node["refs"]:
+            if t == tag:
+                assert (i, back) in [tuple(r) for r in tiles["51m55n"]["nodes"][index]["refs"]]
+    # The shipped tile 50m50n is not next to these tiles; nothing shipped changes.
+    assert report["shipped_tiles_changed"] == [] and all(not x["shipped"] for x in report["archives"])
+    assert cell_way_target(51, 54) in [x["target"] for x in report["archives"]]
+    ok, _ = preflight(
+        development, assets, [(x["target"], x["repacked_archive_id"]) for x in report["archives"]]
+    )
+    assert ok
+
+
+def new_world_cells_for(assets, config):
+    from ddda_mcp.new_cells import new_world_cells
+
+    return new_world_cells(assets, config, "51m53n", "51m52n", 1, 3, base_height=10.0, edge_blend=0)["cells"]
