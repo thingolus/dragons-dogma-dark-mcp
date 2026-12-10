@@ -796,7 +796,12 @@ optimum at 12.2; the well, the houses beside it and, three tiles away
 (0404), the cliff edges all lie on their drawings. Result: x = -15756 +
 12.2 px, z = -18803 + 12.2 py. So the scale is set per map (12.2 here,
 11.6 for Gran Soren), not shared. Both are in
-`map_tiles.KNOWN_CALIBRATIONS`. The coarse fit of Cassardis (stage 200) gives a similar scale
+`map_tiles.KNOWN_CALIBRATIONS`.
+
+The minimap (`mm<N>_<RRCC>_ID`, 256 by 256) is drawn in grey silhouettes
+on its own grid (Cassardis: tiles 0002 to 0304 against the map screen's
+0004 to 0505); the map screen's calibration at twice the scale does not
+fit it, so the minimap stays uncalibrated and is not redrawn. The coarse fit of Cassardis (stage 200) gives a similar scale
 (11.2 at 1/12, where Gran Soren gave 11.0), so the scale may be shared,
 but each stage's offset differs and has to be found per stage. With a
 calibration a map tile could be redrawn for new ground; that still needs
