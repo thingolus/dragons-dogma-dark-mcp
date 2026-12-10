@@ -731,6 +731,7 @@ PAGE3D = """<!doctype html>
  <label><input type="checkbox" id="lh"> collision h (walked on)</label>
  <label><input type="checkbox" id="le"> collision e</label>
  <label>skip meshes wider than <input id="extent" size="7" value="50000"></label>
+ <label>cut away above y <input id="above" size="7" placeholder="nothing"></label>
  <button id="load">load</button>
  <div id="status" class="k"></div>
  <p class="k">Drag to orbit, shift-drag (or right-drag) to pan, wheel to zoom.
@@ -839,13 +840,16 @@ async function load(){
     if (!document.getElementById('l' + name).checked && name !== 'model') continue;
     out.textContent = 'loading ' + name + '…';
     let url = `/api/mesh/${stage}?layer=${name}&extent=${extent}`;
+    const above = document.getElementById('above').value.trim();
+    if (/^-?[0-9]{1,8}$/.test(above)) url += '&above=' + above;
     if (cand) url += '&candidate=' + encodeURIComponent(cand);
     const r = await fetch(url);
     if (!r.ok){ const body = await r.json(); notes.push(name + ': ' + (body.message || body.error)); continue; }
     const stats = JSON.parse(r.headers.get('X-Preview-Stats'));
     upload(name, new Float32Array(await r.arrayBuffer()));
     notes.push(`${name}: ${stats.triangles} triangles` + (stats.decimation > 1 ? ` (1/${stats.decimation})` : '') +
-      (stats.skipped_large_triangles ? `, ${stats.skipped_large_triangles} in wide meshes skipped` : ''));
+      (stats.skipped_large_triangles ? `, ${stats.skipped_large_triangles} in wide meshes skipped` : '') +
+      (stats.cut_away_triangles ? `, ${stats.cut_away_triangles} cut away` : ''));
     if (name === 'model' || !box) box = {lo: stats.box_min, hi: stats.box_max};
   }
   if (box){
@@ -991,13 +995,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(
-                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&candidate=([0-9a-f]{32}))?", self.path
+                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&candidate=([0-9a-f]{32}))?",
+                self.path,
             )
             if match:
-                stage, layer, extent, candidate = match.groups()
+                stage, layer, extent, above, candidate = match.groups()
                 with LOCK:
                     assets = Assets(CONFIG, Artifacts(CONFIG))
-                    body, stats = stage_triangles(CONFIG, assets, int(stage), layer, candidate, float(extent))
+                    body, stats = stage_triangles(
+                        CONFIG, assets, int(stage), layer, candidate, float(extent), above=None if above is None else float(above)
+                    )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(len(body)))

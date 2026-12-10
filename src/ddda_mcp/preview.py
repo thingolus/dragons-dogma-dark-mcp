@@ -44,8 +44,14 @@ def _archives(config, assets, stage, candidate):
     return [(t, list(iter_arc(raw)), raw) for t, raw in out]
 
 
-def stage_triangles(config, assets, stage, layer="model", candidate=None, max_extent=50_000.0, max_triangles=MAX_TRIANGLES):
-    """(packed float32 bytes, stats) of one layer of a stage, optionally read from a candidate archive."""
+def stage_triangles(
+    config, assets, stage, layer="model", candidate=None, max_extent=50_000.0, max_triangles=MAX_TRIANGLES, above=None
+):
+    """(packed float32 bytes, stats) of one layer of a stage, optionally read from a candidate archive.
+
+    `above` cuts away: model meshes whose lowest point is above it, and
+    collision triangles wholly above it (sky layers, ceilings, roofs).
+    """
     from .mod_mesh import model_summary
     from .sbc import collision_triangles, collision_vertices, model_triangles, parse_sbc
 
@@ -53,8 +59,10 @@ def stage_triangles(config, assets, stage, layer="model", candidate=None, max_ex
         invalid("layer is model, h or e.")
     if not 1 <= max_triangles <= MAX_TRIANGLES or not 0 < max_extent <= 1e7:
         invalid("Triangle budget or extent limit is out of bounds.")
+    if above is not None and not -1e7 <= above <= 1e7:
+        invalid("The cutaway height is out of bounds.")
     tag = f"st{stage:03d}"
-    soups, skipped = [], 0
+    soups, skipped, cut = [], 0, 0
     for target, entries, raw in _archives(config, assets, stage, candidate):
         for _entry, name, kind, offset, packed, _size in entries:
             tail = name.replace("/", chr(92)).rsplit(chr(92), 1)[-1].lower()
@@ -74,6 +82,9 @@ def stage_triangles(config, assets, stage, layer="model", candidate=None, max_ex
                     if max(xs) - min(xs) > max_extent or max(zs) - min(zs) > max_extent:
                         skipped += len(triangles)  # sky domes, cloud layers, distant backdrops
                         continue
+                    if above is not None and min(v[1] for v in vertices) > above:
+                        cut += len(triangles)
+                        continue
                     soups.append((target, name, vertices, triangles))
             elif layer != "model" and kind == SBC_TYPE and tail.startswith(tag + layer):
                 data = zlib.decompress(raw[offset : offset + packed])
@@ -90,6 +101,9 @@ def stage_triangles(config, assets, stage, layer="model", candidate=None, max_ex
                 abs(c) > max_extent * 4 for p in points for c in p
             ):
                 skipped += 1
+                continue
+            if above is not None and min(p[1] for p in points) > above:
+                cut += 1
                 continue
             total += 1
             corners.append(points)
@@ -112,6 +126,7 @@ def stage_triangles(config, assets, stage, layer="model", candidate=None, max_ex
         "decimation": step,
         "sources": sorted({name for _t, name, _v, _tr in soups}),
         "skipped_large_triangles": skipped,
+        "cut_away_triangles": cut,
         "box_min": lo,
         "box_max": hi,
     }

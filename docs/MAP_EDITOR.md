@@ -64,7 +64,10 @@ orbit, shift-drag or right-drag to pan, wheel to zoom. Give a candidate
 archive id to see a built candidate instead of the installed stage; the
 New ground result links straight to it. Meshes wider than the given limit
 (50,000 by default; sky domes and cloud layers) are left out, so lower it
-to see the ground in stages with wide backdrops (6,000 suits the Rift).
+to see the ground in stages with wide backdrops (6,000 suits the Rift);
+**cut away above y** leaves out meshes that start above that height and
+collision wholly above it, which removes sky layers and opens up
+ceilings and roofs (1,000 suits the Rift).
 Geometry only: no textures, materials or lighting.
 
 **New ground** builds `replace_stage_ground` candidates from the page.

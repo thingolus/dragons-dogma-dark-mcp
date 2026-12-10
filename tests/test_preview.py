@@ -40,6 +40,11 @@ def test_wide_meshes_are_skipped_and_bad_requests_refused(stage):  # noqa: F811
     config, assets, _master = stage
     _raw, stats = stage_triangles(config, assets, 900, "model", max_extent=1000.0)
     assert stats["skipped_large_triangles"] == 0
+    low, low_stats = stage_triangles(config, assets, 900, "h", above=-0.5)  # floor at 0 and 5, wall from -1
+    assert (low_stats["triangles"], low_stats["cut_away_triangles"]) == (2, 72)
+    assert min(c[1] for c in corners(low)) == -1.0
+    with pytest.raises(ToolFailure):
+        stage_triangles(config, assets, 900, "model", above=1e9)
     with pytest.raises(ToolFailure) as empty:
         stage_triangles(config, assets, 900, "model", max_extent=0.5)  # every mesh is wider: nothing left
     assert empty.value.code == "preview_empty"
