@@ -1001,3 +1001,29 @@ def test_new_land_draws_its_cells_on_the_world_map(development):
     i = 4 * (py * 512 + px)
     assert after[i : i + 3] != before[i : i + 3]
     assert report["map_tiles"][0]["verdict"] == "clean"
+
+
+def test_the_scene_cache_rereads_an_archive_that_changed(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import patch
+    from ddda_mcp.stage_scene import build_scene
+
+    open_world(development)
+    first = build_scene(development, 100)
+    assert (development.cache / "scene" / "stage100.json").is_file()
+    again = build_scene(development, 100)
+    assert again["placements"] == first["placements"]
+    moved, _ = patch(lot([light_record(0)]), [{"path": "$/0/mPosition/0", "expected": 0.0, "value": 1234.0}])
+    path = development.game / "nativePC/rom/stage/stage100/lot/m50/st100_50m50n_lot.arc"
+    path.write_bytes(
+        archive(
+            [
+                ("scr/st100/etc/st100_50m50n_e145", 0x15302EF4, moved),
+                ("scr/st100/etc/pad", 0x15302EF4, lot([light_record(1)])),
+            ]
+        )
+    )
+    changed = build_scene(development, 100)
+    assert any(p["position"][0] == 1234.0 for p in changed["placements"])

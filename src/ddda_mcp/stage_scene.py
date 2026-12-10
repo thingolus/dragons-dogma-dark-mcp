@@ -140,56 +140,109 @@ def stage_start_points(config, stage, overrides=None):
     return points
 
 
+SCENE_CACHE_FORMAT = "ddda_scene_cache_v1"
+
+
+def _load_scene_cache(config, stage):
+    import json
+
+    path = config.cache / "scene" / f"stage{stage}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return path, {}
+    return path, data.get("archives", {}) if data.get("format") == SCENE_CACHE_FORMAT else {}
+
+
+def _save_scene_cache(path, archives):
+    import json
+    import os
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps({"format": SCENE_CACHE_FORMAT, "archives": archives}), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _archive_placements(path, relative, row_limit):
+    """(placements, failures, layout entries) of one archive's LOT entries."""
+    raw = path.read_bytes()
+    placements, failures, lots = [], [], 0
+    for entry, name, kind, offset, packed, size in iter_arc(raw):
+        if kind != LOT_TYPE or size > MAX_ENTRY:
+            continue
+        payload = zlib.decompress(raw[offset : offset + packed])
+        try:
+            meta, fields = encounter_fields(payload)
+        except ToolFailure as exc:
+            failures.append({"archive": relative, "entry": name, "error": str(exc)[:120]})
+            continue
+        lots += 1
+        values = {}
+        for f in fields:
+            parts = f.path.split("/")
+            record = int(parts[1])
+            values.setdefault(record, {})[f.path.split("/", 2)[2]] = f.value
+        match = CELL.match(name.rsplit("\\", 1)[-1].rsplit("/", 1)[-1])
+        for record, fields_by_name in sorted(values.items()):
+            kind_value = fields_by_name.get("type")
+            placements.append(
+                {
+                    "archive": relative,
+                    "entry": entry,
+                    "entry_name": name,
+                    "set": match.group(4) if match else None,
+                    "record": record,
+                    "index": fields_by_name.get("index"),
+                    "type": kind_value,
+                    "group": group_name(kind_value),
+                    "name": fields_by_name.get("mName"),
+                    "position": [
+                        fields_by_name.get("mPosition/0"),
+                        fields_by_name.get("mPosition/1"),
+                        fields_by_name.get("mPosition/2"),
+                    ],
+                    "angle_y": fields_by_name.get("mAngle/1"),
+                    "scale": fields_by_name.get("mScale/0"),
+                }
+            )
+            if len(placements) > row_limit:
+                raise ToolFailure("scene_limit", "Stage scene exceeds 100,000 placements.")
+    return placements, failures, lots
+
+
 def build_scene(config, stage):
+    """A stage's placements, start points, place areas and cells for the viewer.
+
+    Each archive's placements are kept in a private cache (config.cache/scene) under the archive's
+    size and modification time, so an unchanged archive is not read again; a changed, added or
+    removed archive is read anew.
+    """
     placements, cells, sources, failures = [], [], [], []
+    cache_path, cached = _load_scene_cache(config, stage)
+    fresh = {}
     for path, row in stage_archive_rows(config, stage):
-        raw = path.read_bytes()
         relative = path.relative_to(config.game).as_posix()
         if row["cell_m"] is not None and row["layer"] == "split":
             cells.append(cell_rect(row["cell_m"], row["cell_n"]))
-        lots = 0
-        for entry, name, kind, offset, packed, size in iter_arc(raw):
-            if kind != LOT_TYPE or size > MAX_ENTRY:
-                continue
-            payload = zlib.decompress(raw[offset : offset + packed])
-            try:
-                meta, fields = encounter_fields(payload)
-            except ToolFailure as exc:
-                failures.append({"archive": relative, "entry": name, "error": str(exc)[:120]})
-                continue
-            lots += 1
-            values = {}
-            for f in fields:
-                parts = f.path.split("/")
-                record = int(parts[1])
-                values.setdefault(record, {})[f.path.split("/", 2)[2]] = f.value
-            match = CELL.match(name.rsplit("\\", 1)[-1].rsplit("/", 1)[-1])
-            for record, fields_by_name in sorted(values.items()):
-                kind_value = fields_by_name.get("type")
-                placements.append(
-                    {
-                        "archive": relative,
-                        "entry": entry,
-                        "entry_name": name,
-                        "set": match.group(4) if match else None,
-                        "record": record,
-                        "index": fields_by_name.get("index"),
-                        "type": kind_value,
-                        "group": group_name(kind_value),
-                        "name": fields_by_name.get("mName"),
-                        "position": [
-                            fields_by_name.get("mPosition/0"),
-                            fields_by_name.get("mPosition/1"),
-                            fields_by_name.get("mPosition/2"),
-                        ],
-                        "angle_y": fields_by_name.get("mAngle/1"),
-                        "scale": fields_by_name.get("mScale/0"),
-                    }
-                )
-                if len(placements) > MAX_PLACEMENTS:
-                    raise ToolFailure("scene_limit", "Stage scene exceeds 100,000 placements.")
-        if lots:
-            sources.append({"archive": relative, "layer": row["layer"], "lot_entries": lots})
+        info = path.stat()
+        stamp = [info.st_size, info.st_mtime_ns]
+        entry = cached.get(relative)
+        if entry is None or entry.get("stamp") != stamp:
+            found, problems, lots = _archive_placements(path, relative, MAX_PLACEMENTS - len(placements))
+            entry = {"stamp": stamp, "placements": found, "failures": problems, "lots": lots}
+        fresh[relative] = entry
+        placements += entry["placements"]
+        failures += entry["failures"]
+        if len(placements) > MAX_PLACEMENTS:
+            raise ToolFailure("scene_limit", "Stage scene exceeds 100,000 placements.")
+        if entry["lots"]:
+            sources.append({"archive": relative, "layer": row["layer"], "lot_entries": entry["lots"]})
+    if fresh != cached:
+        try:
+            _save_scene_cache(cache_path, fresh)
+        except OSError:
+            pass  # the cache only saves time
     xs = [p["position"][0] for p in placements if p["position"][0] is not None]
     zs = [p["position"][2] for p in placements if p["position"][2] is not None]
     try:
