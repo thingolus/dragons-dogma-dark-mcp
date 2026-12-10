@@ -28,6 +28,8 @@ artifacts that a journaled profile can apply and roll back.
 5. `scripts/stage_profile.py check --candidate <name>` checks the saved
    candidate offline; `scripts/native_stage_trial.py --candidate <name>`
    tries it in the game with saves and files restored afterwards.
+   `scripts/stage_profile.py list` checks every saved candidate and prints
+   one line each.
 
 The same steps exist as MCP tools (`replace_stage_ground`,
 `edit_stage_layout`, `edit_start_points` and the rest below) for scripted
