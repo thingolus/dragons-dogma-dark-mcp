@@ -782,7 +782,12 @@ Result for stage 220: x = -17568 + 11.6 * px, z = -23841 + 11.6 * py,
 where px, py are map-screen pixels counted from tile column 0, row 0,
 512 px per tile (`map220_<RRCC>`). Rows follow +z, columns +x; no
 rotation. The scale is good to about 1 to 2%; a second landmark would
-pin it. The coarse fit of Cassardis (stage 200) gives a similar scale
+pin it. A shortcut does not work: with the scale fixed at 11.6, searching
+only the offset by the same edge score (`map_fit6.py`) ends 900 units off
+in x and 1,900 in z for Gran Soren, because the dense line art offers
+many false minima. Each stage needs a landmark (a feature whose world
+position is known from collision or a place area, and its drawing on
+the map) before its tiles can be redrawn. The coarse fit of Cassardis (stage 200) gives a similar scale
 (11.2 at 1/12, where Gran Soren gave 11.0), so the scale may be shared,
 but each stage's offset differs and has to be found per stage. With a
 calibration a map tile could be redrawn for new ground; that still needs
