@@ -19,9 +19,15 @@ import re
 from .common import ToolFailure
 
 INK = (78, 56, 38)
+PARCHMENT = (224, 208, 172)  # used under drawn ground where the tile is transparent
 # Measured map-screen calibrations: stage -> (world units per pixel, x at tile column 0, z at row 0).
 # docs/MAP_EDITOR_RESEARCH.md, "Interior maps", says how each was measured.
-KNOWN_CALIBRATIONS = {200: (12.2, -15756.0, -18803.0), 220: (11.6, -17568.0, -23841.0)}
+KNOWN_CALIBRATIONS = {
+    200: (12.2, -15756.0, -18803.0),  # Cassardis
+    210: (11.46, -17447.0, -11981.0),  # the Encampment
+    220: (11.6, -17568.0, -23841.0),  # Gran Soren
+    230: (11.6, -17568.0, -23841.0),  # Gran Soren after the dragon: same map frame as 220
+}
 LIGHT = (0.45, 0.8, 0.4)
 
 
@@ -58,21 +64,28 @@ def draw_tile(rgba, w, h, row, col, calibration, height_at, contour=50.0, streng
                 other is not None and math.floor(other / contour) != band for other in (east, south)
             )
             at = (py * w + px) * 4
-            base = out[at : at + 3]
+            alpha = out[at + 3]
+            # Tiles fade to transparent beyond the drawn area; new ground there is drawn on parchment.
+            base = list(out[at : at + 3]) if alpha >= 128 else list(PARCHMENT)
             lit = [min(255, int(c * (0.7 + 0.45 * shade))) for c in base]
             if line:
                 lit = list(INK)
             mixed = [int(b * (1 - strength) + v * strength) for b, v in zip(base, lit, strict=True)]
-            out[at : at + 3] = bytes(mixed)
+            out[at : at + 4] = bytes(mixed) + bytes((max(alpha, 235),))
             touched += 1
     return bytes(out), touched
 
 
-def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0):
+def redraw_map_tiles(
+    config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0, bases=None
+):
     """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives.
 
-    calibration defaults to the stage's entry in KNOWN_CALIBRATIONS.
+    calibration defaults to the stage's entry in KNOWN_CALIBRATIONS. Every tile at a grid position
+    is drawn, including the d<NN> variants. `bases` ({target: (archive id, bytes)}, from
+    candidate_bases) makes tiles continue from earlier candidates, so drawings accumulate.
     """
+    bases = bases or {}
     if calibration is None:
         calibration = KNOWN_CALIBRATIONS.get(stage)
         if calibration is None:
@@ -86,6 +99,12 @@ def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibra
     from .terrain import surface_query
     from .textures import decode, from_image, texture
 
+    if (
+        not isinstance(calibration, (list, tuple))
+        or len(calibration) != 3
+        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in calibration)
+    ):
+        invalid("A calibration is three numbers: units per pixel, x at column 0, z at row 0.")
     scale, x0, z0 = calibration
     if not (0.1 <= scale <= 1000 and abs(x0) <= 1e7 and abs(z0) <= 1e7):
         invalid("Calibration is units per pixel in [0.1, 1000] and an origin within 10,000,000.")
@@ -108,7 +127,7 @@ def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibra
     folder = config.game / "nativePC" / "rom" / "map" / f"st{stage}"
     if not folder.is_dir():
         raise ToolFailure("map_missing", f"Stage {stage} has no map tiles.")
-    pattern = re.compile(rf"map{stage}_(\d\d)(\d\d)_ID\.arc")
+    pattern = re.compile(rf"map{stage}_(\d\d)(\d\d)(?:d\d\d)?_ID\.arc")
     results = []
     for path in sorted(folder.iterdir()):
         match = pattern.fullmatch(path.name)
@@ -117,10 +136,11 @@ def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibra
         row, col = int(match.group(1)), int(match.group(2))
         target = path.relative_to(config.game).as_posix()
         installed = path.read_bytes()
-        table = arc_table(installed)
+        current = bases[target][1] if target in bases else installed
+        table = arc_table(current)
         if len(table) != 1:
             continue
-        tex = unpack_entry(installed, table[0])
+        tex = unpack_entry(current, table[0])
         spec = texture(tex)
         w, h = spec["width"], spec["height"]
         left, top = x0 + col * w * scale, z0 + row * h * scale
@@ -131,7 +151,7 @@ def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibra
         if not touched:
             continue
         new_tex = from_image(tex, w, h, drawn)
-        opened = assets.open(target)
+        opened = {"artifact_id": bases[target][0]} if target in bases else assets.open(target)
         extracted = assets.extract(opened["artifact_id"], table[0]["index"])
         blob = assets.blob(new_tex, {"format": "ddda_tex_0099", "source_entry": extracted["artifact_id"]})
         repacked = assets.repack(
@@ -144,8 +164,10 @@ def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibra
             {
                 "target": target,
                 "tile": [row, col],
+                "variant": path.name[len(f"map{stage}_") + 4 : -len("_ID.arc")] or None,
                 "pixels_drawn": touched,
                 "repacked_archive_id": repacked["artifact_id"],
+                "continued_from": bases[target][0] if target in bases else None,
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
             }

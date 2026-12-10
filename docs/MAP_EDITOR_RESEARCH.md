@@ -798,6 +798,14 @@ optimum at 12.2; the well, the houses beside it and, three tiles away
 11.6 for Gran Soren), not shared. Both are in
 `map_tiles.KNOWN_CALIBRATIONS`.
 
+The Encampment (stage 210): its square building on the knoll (wall
+collision x -1971 to -1730, z -2454 to -2279) is drawn at stitched map
+pixel (1361, 839); the scan settles at 11.46, and building corners and the
+cliff ring on other tiles lie on their drawings: x = -17447 + 11.46 px,
+z = -11981 + 11.46 py. Stage 230, Gran Soren after the dragon (the
+fountain square a crater), shares stage 220's map frame exactly; stage 240
+does not (its collision falls on drawn water) and is still to be measured.
+
 The minimap (`mm<N>_<RRCC>_ID`, 256 by 256) is drawn in grey silhouettes
 on its own grid (Cassardis: tiles 0002 to 0304 against the map screen's
 0004 to 0505); the map screen's calibration at twice the scale does not

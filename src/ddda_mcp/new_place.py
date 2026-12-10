@@ -135,6 +135,14 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     remove = list(spec.get("remove_meshes") or [])
     if len(set(remove)) != len(remove) or not all(isinstance(m, int) and m >= 0 for m in remove):
         invalid("remove_meshes holds distinct mesh indices.")
+    if spec.get("redraw_map"):
+        from .map_tiles import KNOWN_CALIBRATIONS
+
+        if spec.get("cell") or stage not in KNOWN_CALIBRATIONS:
+            invalid(
+                f"Stage {stage} has no measured map calibration (the open world has no map-screen tiles here); "
+                "redraw_map_tiles takes one by hand."
+            )
     bases = candidate_bases(config, assets, list(base_archives))
     stage_rows = stage_archive_rows(config, stage)
     if any(row["cell_m"] is not None for _path, row in stage_rows):
@@ -420,18 +428,18 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     # Interiors with a measured map calibration: draw the new ground on the map-screen tiles.
     map_tiles = None
     if spec.get("redraw_map"):
-        from .map_tiles import KNOWN_CALIBRATIONS, redraw_map_tiles
+        from .map_tiles import redraw_map_tiles
 
-        if m is not None or stage not in KNOWN_CALIBRATIONS:
-            invalid(f"Stage {stage} has no measured map calibration; redraw_map_tiles takes one by hand.")
-        drawn = redraw_map_tiles(config, assets, stage, archives[0]["repacked_archive_id"], wanted, new_mesh)
+        drawn = redraw_map_tiles(
+            config, assets, stage, archives[0]["repacked_archive_id"], wanted, new_mesh, bases=bases
+        )
         map_tiles = drawn["tiles"]
         for tile in map_tiles:
             archives.append(
                 {
                     "target": tile["target"],
                     "repacked_archive_id": tile["repacked_archive_id"],
-                    "continued_from": None,
+                    "continued_from": tile["continued_from"],
                     "entries_changed": 1,
                     "verdict": tile["verdict"],
                     "new_findings": tile["new_findings"],

@@ -452,7 +452,7 @@ contour lines every `contour` units. Each touched tile comes back as its
 own private repacked archive, to be applied with the stage's archives.
 
 The calibration is not in the game files and is measured per stage (see
-the research notes). Gran Soren (220) is `11.6, -17568, -23841`, Cassardis (200) `12.2, -15756, -18803`. Drawing
+the research notes). Gran Soren (220, and 230 after the dragon) is `11.6, -17568, -23841`, Cassardis (200) `12.2, -15756, -18803`, the Encampment (210) `11.46, -17447, -11981`. Drawing
 candidate D's ramp with it puts the ramp beside the inn, where it is.
 Other stages need their own measurement; the Rift has no map at all. The
 minimap (`mm` tiles) is not drawn. Measured calibrations are kept in

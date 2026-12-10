@@ -125,6 +125,33 @@ def decode_blocks(blocks, w, h, bc3=False):
     return decode(raw)
 
 
+def test_png_chunk_order_and_transparency_chunks_are_refused():
+    body = png(2, 2, gradient(2, 2))
+
+    def chunk(kind, payload):
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+
+    header_end = 8 + 25
+    with_trns = body[:header_end] + chunk(b"tRNS", b"\0\0") + body[header_end:]
+    twice = body[:header_end] + body[8:header_end] + body[header_end:]
+    data_first = body[:8] + body[header_end:-12] + body[8:header_end] + body[-12:]
+    for bad in (with_trns, twice, data_first):
+        with pytest.raises(ToolFailure):
+            read_png(bad)
+
+
+def test_bc1_textures_refuse_transparency():
+    original = tex(8, 8, 1)
+    with pytest.raises(ToolFailure):
+        from_image(original, 8, 8, gradient(8, 8, alpha=True))
+    cutout = bytearray(original)
+    cutout[-8:] = struct.pack("<HHI", 0x0000, 0xFFFF, 0xFFFFFFFF)  # c0 <= c1, index 3: transparent texels
+    with pytest.raises(ToolFailure):
+        from_image(bytes(cutout), 8, 8, gradient(8, 8))
+    bc3 = tex(8, 8, 1, bc3=True)
+    assert from_image(bc3, 8, 8, gradient(8, 8, alpha=True))  # BC3 keeps alpha
+
+
 def test_downsample_averages():
     w, h, out = downsample(2, 2, bytes((0, 0, 0, 0, 100, 100, 100, 100, 200, 200, 200, 200, 100, 100, 100, 100)))
     assert (w, h, out) == (1, 1, bytes((100, 100, 100, 100)))

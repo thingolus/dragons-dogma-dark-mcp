@@ -31,6 +31,44 @@ def test_draw_tile_shades_only_the_footprint():
     assert out[:4] != rgba[:4]
 
 
+def test_transparent_parts_of_a_tile_become_visible_where_ground_is_drawn():
+    rgba = bytes((0, 0, 0, 0)) * 64
+
+    def ground(x, z):
+        return 0.0
+
+    out, touched = draw_tile(rgba, 8, 8, 0, 0, (1.0, 0.0, 0.0), ground)
+    assert touched == 64 and all(out[i] >= 235 for i in range(3, len(out), 4))
+    assert out[:3] != bytes(3)  # parchment, not the black of the transparent texels
+
+
+def test_variant_tiles_are_drawn_and_drawings_accumulate(stage):  # noqa: F811
+    config, assets, _master = stage
+    folder = config.game / "nativePC" / "rom" / "map" / "st900"
+    folder.mkdir(parents=True)
+    for suffix in ("", "d01"):
+        name = f"map900_0000{suffix}_ID"
+        (folder / f"{name}.arc").write_bytes(archive([(f"id\\map\\st900\\{name}", TEX, tile())]))
+    built = replace_stage_ground(assets, config, 900, spec())
+    candidate, mesh = built["archives"][0]["repacked_archive_id"], built["model"]["new_mesh"]
+    first = redraw_map_tiles(config, assets, 900, candidate, "st900_md00", mesh, (1.0, 0.0, 0.0))
+    assert sorted(t["variant"] or "" for t in first["tiles"]) == ["", "d01"]
+    from ddda_mcp.stage_check import candidate_bases
+
+    pairs = [(t["target"], t["repacked_archive_id"]) for t in first["tiles"]]
+    again = redraw_map_tiles(
+        config, assets, 900, candidate, "st900_md00", mesh, (1.0, 2.0, 2.0), bases=candidate_bases(config, assets, pairs)
+    )
+    assert all(t["continued_from"] in {a for _t, a in pairs} for t in again["tiles"])
+
+
+def test_a_partial_calibration_is_refused_cleanly(stage):  # noqa: F811
+    config, assets, _master = stage
+    for bad in ((1.0, None, None), (1.0, 2.0), "x", (float("nan"), 0.0, 0.0)):
+        with pytest.raises(ToolFailure):
+            redraw_map_tiles(config, assets, 900, "0" * 32, "st900_md00", 0, bad)
+
+
 def test_redraw_touches_only_tiles_under_the_new_ground(stage):  # noqa: F811
     config, assets, _master = stage
     folder = config.game / "nativePC" / "rom" / "map" / "st900"
