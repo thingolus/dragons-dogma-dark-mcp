@@ -809,7 +809,14 @@ does not (its collision falls on drawn water) and is still to be measured.
 The minimap (`mm<N>_<RRCC>_ID`, 256 by 256) is drawn in grey silhouettes
 on its own grid (Cassardis: tiles 0002 to 0304 against the map screen's
 0004 to 0505); the map screen's calibration at twice the scale does not
-fit it, so the minimap stays uncalibrated and is not redrawn. The coarse fit of Cassardis (stage 200) gives a similar scale
+fit it, so the minimap stays uncalibrated and is not redrawn.
+
+The open world's map (`map\st100`, 66 tiles) did not fit the same way:
+the edge score against wall collision gathered from every cell
+(`map_fit_world.py`) found no placement that traces the coast (best
+two-way score 40.9, against 7 to 15 for the interiors). It needs
+landmarks, and possibly a different projection; region edits are not
+drawn on the world map. The coarse fit of Cassardis (stage 200) gives a similar scale
 (11.2 at 1/12, where Gran Soren gave 11.0), so the scale may be shared,
 but each stage's offset differs and has to be found per stage. With a
 calibration a map tile could be redrawn for new ground; that still needs
