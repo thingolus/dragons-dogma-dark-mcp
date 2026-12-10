@@ -978,8 +978,12 @@ walls and six 0x2050 walls reaching y 80,000). **T2** keeps them: the
 installed collision with its 592 floor (0x1) triangles cut and T's terrain
 added as a part, recorded in `private/native-trial/candidate_T2.json`.
 
-Suggested trial order: A, D2, D, E, C2, B, C, then R1, R2, R3 and N (a
-riftstone is enough to reach them), then S, L1, T2, T.
+**DM** (D plus the map tile redrawn with its ramp) and **P** (a PNG-imported
+red tint of the stone texture `st220_stone27_BM`) test the map redraw and
+the PNG encoder; recorded as `candidate_DM.json` and `candidate_P.json`.
+
+Suggested trial order: A, D2, D, DM, P, E, C2, B, C, then R1, R2, R3 and N
+(a riftstone is enough to reach them), then S, L1, T2, T.
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline
