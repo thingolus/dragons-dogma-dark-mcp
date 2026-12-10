@@ -484,7 +484,20 @@ Further decoded for the writer (validated game-wide unless noted):
   median 0.4 units of the `h` surface in stage 220 and 0.0 in cell 49m47n,
   so it follows the visible ground in more detail; stage 402 is an
   exception (thousands of units apart). What the engine uses it for is
-  not known (effects and footsteps are the guess).
+  not known.
+- **Against the visible surface** (`e_vs_render.py`: 3,000 random points per
+  stage near `e` vertices, collision height minus the nearest visible model
+  height): in stages 220, 320, 420 and 701 both files follow the visible
+  surface (median 0, 72 to 96% of points within 5 units), `e` slightly
+  more closely. The Rift differs, and its numbers are telling: visible
+  floor y -4.9, `h` floor (flag 0x1) y 0 with the entry point at y 0.1,
+  `h` flag-0x20 floor y 63.1, and `e` floor y 31.4, while `e` alone holds
+  the rocks in visible detail. So in the Rift the player walks on `h`; `e`
+  is a raised floor plus detailed obstacles, which fits camera collision
+  (keeping the camera above the floor and out of the rocks). This is an
+  inference from geometry only. For new ground it means the walkable part
+  belongs in `h`; adding it to `e` as well (R2, R3) keeps the camera out of
+  new hills, at the visible height rather than raised.
 - **Edge bytes** (three per triangle, fourth always 0), correlated with
   welded adjacency on 15,637 triangles: 0 for every boundary and
   non-manifold edge, 1 only on coplanar quad diagonals, 4 only on concave
