@@ -85,11 +85,11 @@ def test_replaces_ground_in_model_collision_and_navmesh(stage):
     (cut,) = report["collision"]
     assert cut["cut"]["removed_triangles"] > 0 and cut["entry"] == "st900h_mrg00"
     parts = _part_positions(physics, parse_sbc(physics))
-    old = [row for part in sorted(parts)[:-1] for row in parts[part]]  # the last part is the new ground
+    (ground,) = [part for part, rows_ in parts.items() if len(rows_) == 18]  # 4 by 4 heights: 3 by 3 quads
+    old = [row for part in sorted(parts) if part != ground for row in parts[part]]
     inside = [pos for pos, _g in old if all(math.hypot(p[0] - 3.0, p[2] - 3.0) < 1.6 for p in pos)]
     assert inside == [] and len(old) == 72 + 2 - cut["cut"]["removed_triangles"]
     assert sum(1 for _pos, g in old if g == 1) == 2  # the wall is kept
-    assert len(parts[max(parts)]) == 18  # 4 by 4 heights make 3 by 3 quads
     assert unpack_entry(raw, rows[2]) == unpack_entry(master, arc_table(master)[2])  # second collision untouched
     _, nav_archive = assets.read(report["archives"][1]["repacked_archive_id"], "asset_archive")
     generated = navigation_summary(unpack_entry(nav_archive, arc_table(nav_archive)[0]))
@@ -351,6 +351,39 @@ def test_sculpt_names_cannot_shadow_saved_candidates(tmp_path):
     (tmp_path / "candidate_arena1.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ToolFailure):
         sculpt_record_path(tmp_path, "arena1")
+
+
+def test_a_world_region_rebuilds_neighbouring_cells_without_a_seam(development):
+    from test_sculpt import open_world
+
+    from ddda_mcp.new_place import replace_world_region
+    from ddda_mcp.sbc import model_triangles
+    from ddda_mcp.terrain import surface_query
+
+    files = open_world(development)
+    neighbour = development.game / "nativePC/rom/stage/stage100/split/m50/n50/st100_51m53n.arc"
+    raw = files["stage/stage100/split/m50/n50/st100_51m52n.arc"]
+    renamed = raw.replace(b"st100_51m52n", b"st100_51m53n").replace(b"st100h_51m52n", b"st100h_51m53n")
+    neighbour.write_bytes(renamed)
+    heights = [[100.0 + 5.0 * c + 3.0 * r for c in range(9)] for r in range(5)]
+    assets = Assets(development, Artifacts(development))
+    report = replace_world_region(assets, development, {"m_range": [51, 51], "n_range": [52, 53], "heights": heights})
+    assert [c["cell"] for c in report["cells"]] == ["51m52n", "51m53n"]
+    assert all(c["archive"]["verdict"] == "clean" for c in report["cells"])
+
+    def surface(target):
+        archive_id = next(a["repacked_archive_id"] for a in report["archives"] if a["target"].endswith(target))
+        _, packed = assets.read(archive_id, "asset_archive")
+        row = next(r for r in arc_table(packed) if r["name"].endswith(target[:-4]))
+        vertices, triangles, _ = model_triangles(unpack_entry(packed, row))
+        return surface_query(vertices, triangles)
+
+    west, east = surface("st100_51m52n.arc"), surface("st100_51m53n.arc")
+    for z in (1000.0, 5000.0, 9000.0):
+        assert max(west(10000.0, z)) == pytest.approx(max(east(0.0, z)), abs=1e-2)
+    for bad in ({"m_range": [51, 56], "n_range": [52, 52]}, {"m_range": [52, 51], "n_range": [52, 52]}, {"n_range": [1, 2]}):
+        with pytest.raises(ToolFailure):
+            replace_world_region(assets, development, {"m_range": [51, 51], "n_range": [52, 52], "heights": heights, **bad})
 
 
 def test_both_collision_files_and_continuing_from_a_candidate(stage):

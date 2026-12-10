@@ -52,6 +52,7 @@ or agent-driven work.
 | Rebuild terrain from a heightmap | `export_terrain_heightmap`, `generate_terrain_model` | Model → 16-bit PGM → model; one mesh, donor's material |
 | Replace the ground of a place in one step | viewer New ground panel; `replace_stage_ground` | Heightfield in, old meshes and floor collision out, edges blended, navmesh or waypoints, placements and start positions moved; interior stages and open-world cells |
 | Draw new ground on the map screen | `redraw_map_tiles` | Relief shading and contours on map-screen tiles; needs the stage's measured calibration (known: Gran Soren) |
+| Rebuild a block of open-world cells | `replace_world_region` | One heightmap over up to 4 by 4 cells; new cells meet exactly, the block's border blends into the old ground |
 | Look at a stage or candidate in 3D | viewer `/3d` page | Model and both collision files; installed or candidate; no textures |
 | Make geometry walkable | `inspect_collision` (lists surface groups with their flag words), `generate_collision` (optionally from chosen meshes), `append_collision_part`, `remove_collision_triangles` | SBC; generated single-part files, a new part on an existing file, or triangles cut out of one |
 | Give AI a navmesh | `inspect_navigation`, `generate_navigation` (optionally from chosen surface groups) | NAV v33 interiors; no off-mesh links |
@@ -230,6 +231,18 @@ collision of the stage there, which reaches into the neighbouring cells),
 so a cell's borders keep matching its neighbours: with the whole cell
 raised by 400, the step at its eastern border went from a median 400 to
 0 (worst 30, where the 65-point grid is coarser than the neighbour).
+
+For more than one cell, `replace_world_region(m_first, m_last, n_first,
+n_last, source_name, relative_path, expected_sha256, ...)` takes one
+heightmap over the whole block (up to 4 by 4 cells; row 0 at the lowest
+z). Each cell gets a 65 by 65 heightfield sampled from it, so the new
+cells meet exactly where they touch; the block's outer border fades into
+the surrounding ground over `edge_blend` (default 1,500); walls, waypoints,
+placements and start positions are handled per cell as above, with shared
+archives (waypoint tiles, layout archives, `game_main.arc`) carried from
+cell to cell. On cells 49m47n and 49m48n it builds eight archives in under
+half a minute, all validating clean, with no step at all between the two
+new cells.
 
 A full dry run of these steps on cell 49m47n (65 by 65 resample plus a
 400-unit mound, cell edges unchanged) produced a cell archive and three

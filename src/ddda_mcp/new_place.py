@@ -89,7 +89,7 @@ def _cutter(regions, touching, flags):
     return drop
 
 
-def replace_stage_ground(assets, config, stage, spec, base_archives=()):
+def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_limit=16):
     """Build the candidate archives for new ground in `stage`; see the module docstring.
 
     spec: model (entry name or its last part), heights (rows of floats),
@@ -143,7 +143,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
                 f"Stage {stage} has no measured map calibration (the open world has no map-screen tiles here); "
                 "redraw_map_tiles takes one by hand."
             )
-    bases = candidate_bases(config, assets, list(base_archives))
+    bases = candidate_bases(config, assets, list(base_archives), base_limit)
     stage_rows = stage_archive_rows(config, stage)
     if any(row["cell_m"] is not None for _path, row in stage_rows):
         from .preview import parse_cell
@@ -275,18 +275,28 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
     vertices, triangles, weld_stats = model_triangles(model, meshes=[new_mesh])
     world = [(x + dx, y, z + dz) for x, y, z in vertices]  # placements and start positions are in world space
 
-    # Collision: cut the old floor, then add the new ground to the floor group.
+    # Collision: add the new ground to the floor group, then cut the old floor out of the other parts
+    # (in that order, so a file that is nothing but floor never has to become empty in between).
     replaced = {row_of_model["index"]: (model, "ddda_mod_0212_terrain_v1")}
     collision_report, physics = [], None
     for name in collision_names:
         raw = unpack_entry(base, collisions[name])
-        ground_part_id = parse_sbc(raw)["parts"][0]["group"]
+        model_info = parse_sbc(raw)
+        ground_part_id = model_info["parts"][0]["group"]
+        new_part_index = model_info["part_count"]
+        words = [struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0] for g in range(model_info["group_count"])]
+        if floor_flag not in words:
+            invalid(f"Collision {name} has no surface group with flag word {floor_flag:#x}.")
+        raw = append_collision_part(
+            raw, vertices, triangles, group_index=words.index(floor_flag), part_group_id=ground_part_id
+        )
+        new_part = collision_summary(raw)["parts"][-1]
         cut_stats = None
         if cut_regions:
             choose = _cutter(cut_regions, spec.get("cut_touching", False), {floor_flag})
 
-            def drop(part, word, positions, choose=choose):
-                if choose(part, word, positions):
+            def drop(part, word, positions, choose=choose, keep=new_part_index):
+                if part != keep and choose(part, word, positions):
                     removed_ground.append(tuple(positions))
                     return True
                 return False
@@ -297,19 +307,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
                 if exc.code != "collision_unsupported":
                     raise
                 cut_stats = {"removed_triangles": 0}
-        model_info = parse_sbc(raw)
-        words = [struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0] for g in range(model_info["group_count"])]
-        if floor_flag not in words:
-            invalid(f"Collision {name} has no surface group with flag word {floor_flag:#x}.")
-        # The part group id of the file's first part as shipped, whatever the cut did to part order.
-        raw = append_collision_part(
-            raw, vertices, triangles, group_index=words.index(floor_flag), part_group_id=ground_part_id
-        )
         replaced[collisions[name]["index"]] = (raw, "ddda_collision_new_ground_v1")
         physics = raw if physics is None else physics
-        collision_report.append(
-            {"entry": name, "cut": cut_stats, "new_part": collision_summary(raw)["parts"][-1]}
-        )
+        collision_report.append({"entry": name, "cut": cut_stats, "new_part": new_part})
 
     placements, layout_archives = None, []
 
@@ -715,3 +715,136 @@ def save_candidate_record(folder, name, report, edit):
     }
     target.write_text(json.dumps(record, indent=1), encoding="utf-8")
     return target
+
+
+CELL_SIDE = 65
+
+
+def _bilinear(heights, fx, fz):
+    rows, cols = len(heights), len(heights[0])
+    x, z = fx * (cols - 1), fz * (rows - 1)
+    c0, r0 = min(int(x), cols - 2), min(int(z), rows - 2)
+    tx, tz = x - c0, z - r0
+    top = heights[r0][c0] * (1 - tx) + heights[r0][c0 + 1] * tx
+    bottom = heights[r0 + 1][c0] * (1 - tx) + heights[r0 + 1][c0 + 1] * tx
+    return top * (1 - tz) + bottom * tz
+
+
+def replace_world_region(assets, config, spec):
+    """Replace the terrain of a block of open-world cells from one heights grid.
+
+    spec: m_range [first, last], n_range [first, last] (cells, inclusive; at most 4 by 4), heights
+    (rows of absolute heights spanning the whole block, row 0 at the lowest z), edge_blend (distance
+    over which the block's outer border fades into the surrounding ground), uv_repeat (per cell),
+    drape_waypoints, reseat_placements, snap_start_points. Every cell's terrain model meshes are
+    replaced by a 65 by 65 heightfield sampled from the grid (shared borders are sampled at the same
+    points, so neighbouring new cells meet exactly), its walked-on floor collision is cut and the
+    new terrain added, keeping walls; archives several cells touch (waypoint tiles, layout
+    archives, game_main.arc) are chained from cell to cell.
+    """
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+    from .terrain import check_heights
+
+    try:
+        (m0, m1), (n0, n1) = (int(v) for v in spec["m_range"]), (int(v) for v in spec["n_range"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ToolFailure("invalid_parameters", "Give m_range and n_range as [first, last].") from exc
+    if not (0 <= m0 <= m1 <= 99 and 0 <= n0 <= n1 <= 99 and m1 - m0 < 4 and n1 - n0 < 4):
+        invalid("A region is at most 4 by 4 cells, each range [first, last] within 0..99.")
+    heights = check_heights(spec.get("heights"))
+    x0, z0 = GRID_SCALE * (n0 - GRID_BASE), GRID_SCALE * (m0 - GRID_BASE)
+    size_x, size_z = GRID_SCALE * (n1 - n0 + 1), GRID_SCALE * (m1 - m0 + 1)
+    blend = spec.get("edge_blend") or 0.0
+    blend_stats = None
+    if blend:
+        if not isinstance(blend, (int, float)) or isinstance(blend, bool) or not 0 < blend <= GRID_SCALE:
+            invalid("edge_blend is a distance in (0, 10,000].")
+        cache = {}
+
+        def old_ground(x, z):
+            try:
+                return ground_heights(config, 100, x, z, cache)["heights"]
+            except ToolFailure:
+                return []
+
+        heights, blend_stats = blend_edges(heights, size_x, size_z, (x0, z0), float(blend), old_ground)
+    chain, cells = {}, []
+    for m in range(m0, m1 + 1):
+        for n in range(n0, n1 + 1):
+            cell = f"{m}m{n}n"
+            path = config.game / "nativePC" / "rom" / "stage" / "stage100" / "split"
+            candidates = list(path.rglob(f"st100_{cell}.arc"))
+            if len(candidates) != 1:
+                cells.append({"cell": cell, "skipped": "no cell archive"})
+                continue
+            options = ground_options(config, 100, cell)
+            model = next((mm for mm in options["models"] if mm["name"] == f"st100_{cell}"), None)
+            if model is None or not any(mesh["writable"] for mesh in model["meshes"]):
+                cells.append({"cell": cell, "skipped": "no terrain model in a writable format"})
+                continue
+            fx0, fz0 = (n - n0) / (n1 - n0 + 1), (m - m0) / (m1 - m0 + 1)
+            fx1, fz1 = (n - n0 + 1) / (n1 - n0 + 1), (m - m0 + 1) / (m1 - m0 + 1)
+            grid = [
+                [
+                    _bilinear(heights, fx0 + (fx1 - fx0) * c / (CELL_SIDE - 1), fz0 + (fz1 - fz0) * r / (CELL_SIDE - 1))
+                    for c in range(CELL_SIDE)
+                ]
+                for r in range(CELL_SIDE)
+            ]
+            cx, cz = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+            report = replace_stage_ground(
+                assets,
+                config,
+                100,
+                {
+                    "model": f"st100_{cell}",
+                    "heights": grid,
+                    "size_x": GRID_SCALE,
+                    "size_z": GRID_SCALE,
+                    "origin": [cx, cz],
+                    "uv_repeat": spec.get("uv_repeat", 1.0),
+                    "template_mesh": next(mesh["mesh"] for mesh in model["meshes"] if mesh["writable"]),
+                    "remove_meshes": [mesh["mesh"] for mesh in model["meshes"]],
+                    "collision": [f"st100h_{cell}_mrg00"],
+                    "cut_regions": [{"x": cx + GRID_SCALE / 2, "z": cz + GRID_SCALE / 2, "radius": GRID_SCALE * 0.75}],
+                    "drape_waypoints": bool(spec.get("drape_waypoints")),
+                    "reseat_placements": bool(spec.get("reseat_placements")),
+                    "snap_start_points": bool(spec.get("snap_start_points")),
+                    "cell": cell,
+                },
+                list(chain.items()),
+                base_limit=256,
+            )
+            for archive in report["archives"]:
+                if "/split/" not in archive["target"]:
+                    chain[archive["target"]] = archive["repacked_archive_id"]
+            cells.append(
+                {
+                    "cell": cell,
+                    "archive": report["archives"][0],
+                    "meshes": report["model"]["meshes"],
+                    "cut": report["collision"][0]["cut"],
+                    "waypoints_moved": sum(w["moved"] for w in report["waypoints"] or []),
+                    "placements_moved": (report["placements"] or {}).get("moved", 0),
+                    "warnings": report["warnings"],
+                }
+            )
+    built = [c for c in cells if "archive" in c]
+    if not built:
+        raise ToolFailure("invalid_parameters", "No cell of the region could be rebuilt.")
+    archives = [c["archive"] for c in built] + [
+        {"target": target, "repacked_archive_id": archive_id} for target, archive_id in sorted(chain.items())
+    ]
+    return {
+        "region": {"m": [m0, m1], "n": [n0, n1], "origin": [x0, z0], "size": [size_x, size_z]},
+        "edge_blend": blend_stats,
+        "cells": cells,
+        "archives": archives,
+        "next_step": "Check every archive together with scripts/stage_profile.py check (one --target/--asset pair "
+        "each) or save them as one candidate; apply them together.",
+        "limitations": "Each cell's terrain becomes one heightfield mesh in the material of its first writable mesh "
+        "(water, cliff and overhang meshes of the cell model go with it); walls and barriers of the walked-on "
+        "collision stay, the second collision file and far-distance models are not changed. Engine acceptance "
+        "is unverified.",
+        "native_acceptance": "unverified",
+    }

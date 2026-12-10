@@ -392,6 +392,63 @@ def register_tools(mcp, app):
         return await app.invoke("replace_stage_ground", run)
 
     @mcp.tool(annotations=Write)
+    async def replace_world_region(
+        m_first: Annotated[int, Field(ge=0, le=99)],
+        m_last: Annotated[int, Field(ge=0, le=99)],
+        n_first: Annotated[int, Field(ge=0, le=99)],
+        n_last: Annotated[int, Field(ge=0, le=99)],
+        source_name: str,
+        relative_path: str,
+        expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+        base_height: Annotated[float, Field(ge=-10000000, le=10000000)] = 0.0,
+        height_range: Annotated[float, Field(ge=0, le=10000000)] = 1000.0,
+        flip_rows: bool = False,
+        edge_blend: Annotated[float, Field(ge=0, le=10000)] = 1500.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
+        drape_waypoints: bool = True,
+        reseat_placements: bool = True,
+        snap_start_points: bool = True,
+    ) -> Result:
+        """Replace the terrain of a block of open-world cells (at most 4 by 4; cell m spans z from 10000 (m - 50), cell n x from 10000 (n - 50)) from one hash-checked heightmap (PGM or JSON) covering the whole block: each cell's terrain meshes become a 65 by 65 heightfield sampled from it, so neighbouring new cells meet exactly; the block's outer border fades into the surrounding ground over edge_blend; each cell's floor collision is cut and replaced while walls stay; waypoints, placements and start positions follow. Returns private archives with their checks. Engine acceptance is unverified."""
+
+        def run():
+            from .assets import relative_name
+            from .common import ToolFailure, contained, digest
+            from .new_place import replace_world_region as build
+            from .terrain import MAX_HEIGHTMAP, read_heightmap
+
+            app.config.require_development()
+            source = app.config.settings.mod_sources.get(source_name)
+            if source is None:
+                raise ToolFailure("mod_source", "Select a configured mod_sources directory.")
+            root = (app.config.root / source).resolve()
+            path = contained(root, root / relative_name(relative_path))
+            if (
+                path.suffix.lower() not in {".pgm", ".json"}
+                or path.stat().st_size > MAX_HEIGHTMAP
+                or digest(path) != expected_sha256
+            ):
+                raise ToolFailure("model_changed", "Heightmap file type, size or expected hash differs.")
+            heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
+            report = build(
+                app.assets,
+                app.config,
+                {
+                    "m_range": [m_first, m_last],
+                    "n_range": [n_first, n_last],
+                    "heights": heights,
+                    "edge_blend": edge_blend,
+                    "uv_repeat": uv_repeat,
+                    "drape_waypoints": drape_waypoints,
+                    "reseat_placements": reseat_placements,
+                    "snap_start_points": snap_start_points,
+                },
+            )
+            return {**report, "heightmap_sha256": expected_sha256}
+
+        return await app.invoke("replace_world_region", run)
+
+    @mcp.tool(annotations=Write)
     async def redraw_map_tiles(
         stage: Annotated[int, Field(ge=0, le=999)],
         candidate_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],

@@ -366,7 +366,7 @@ def archive_root_sha256(assets, data):
     raise ToolFailure("asset_invalid", "Candidate was continued more than 32 times; rebuild it in fewer steps.")
 
 
-def candidate_bases(config, assets, pairs):
+def candidate_bases(config, assets, pairs, limit=16):
     """Resolve earlier candidates a tool should continue from: [(target, archive id)] -> {target: (id, bytes)}.
 
     Each must have been built, directly or through earlier candidates, from
@@ -377,8 +377,8 @@ def candidate_bases(config, assets, pairs):
     from .assets import relative_name
     from .common import contained
 
-    if len(pairs) > 16 or len({target for target, _ in pairs}) != len(pairs):
-        raise ToolFailure("invalid_parameters", "Give at most 16 base archives with distinct targets.")
+    if len(pairs) > limit or len({target for target, _ in pairs}) != len(pairs):
+        raise ToolFailure("invalid_parameters", f"Give at most {limit} base archives with distinct targets.")
     bases = {}
     for target, asset_id in pairs:
         name = relative_name(target)
