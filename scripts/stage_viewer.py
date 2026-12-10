@@ -743,6 +743,7 @@ PAGE3D = """<!doctype html>
  <label><input type="checkbox" id="lmodel" checked> visible model</label>
  <label><input type="checkbox" id="lh"> collision h (walked on)</label>
  <label><input type="checkbox" id="le"> collision e</label>
+ <label><input type="checkbox" id="lpts" checked> placements and start positions (installed; interiors)</label>
  <label>skip meshes wider than <input id="extent" size="7" value="50000"></label>
  <label>cut away above y <input id="above" size="7" placeholder="nothing"></label>
  <button id="load">load</button>
@@ -783,6 +784,42 @@ void main(){
 gl.linkProgram(prog); gl.useProgram(prog);
 const loc = {pos: gl.getAttribLocation(prog, 'pos'), nrm: gl.getAttribLocation(prog, 'nrm'),
   mvp: gl.getUniformLocation(prog, 'mvp'), color: gl.getUniformLocation(prog, 'color'), yr: gl.getUniformLocation(prog, 'yr')};
+
+const pprog = gl.createProgram();
+gl.attachShader(pprog, shader(gl.VERTEX_SHADER, `
+attribute vec3 pos; attribute vec3 col; uniform mat4 mvp; varying vec3 vc;
+void main(){ vc = col; gl_Position = mvp * vec4(pos, 1.0); gl_PointSize = 7.0; }`));
+gl.attachShader(pprog, shader(gl.FRAGMENT_SHADER, `
+precision mediump float; varying vec3 vc;
+void main(){ vec2 d = gl_PointCoord - vec2(0.5); if (dot(d, d) > 0.25) discard; gl_FragColor = vec4(vc, 1.0); }`));
+gl.linkProgram(pprog);
+const ploc = {pos: gl.getAttribLocation(pprog, 'pos'), col: gl.getAttribLocation(pprog, 'col'), mvp: gl.getUniformLocation(pprog, 'mvp')};
+const GROUP_COLORS = {enemy: [0.9, 0.28, 0.3], npc: [0.27, 0.65, 0.35], placeable: [0.31, 0.55, 1.0],
+  light: [0.96, 0.85, 0.04], target_only: [0.54, 0.58, 0.64]};
+const ROLE_COLORS = {entry: [1, 1, 1], autosave: [0.49, 0.88, 1.0], restart: [1.0, 0.56, 0.82]};
+let points = null;
+
+async function loadPoints(stage){
+  points = null;
+  if (stage === 100 || !document.getElementById('lpts').checked) return 0;
+  const r = await fetch('/api/scene/' + stage);
+  if (!r.ok) return 0;
+  const scene = await r.json();
+  const pos = [], col = [];
+  for (const p of scene.placements){
+    if (p.position[0] === null) continue;
+    pos.push(...p.position); col.push(...(GROUP_COLORS[p.group] || [1, 1, 1]));
+  }
+  for (const s of scene.start_points || []){
+    if (!s.used) continue;
+    pos.push(...s.position); col.push(...ROLE_COLORS[s.role]);
+  }
+  if (!pos.length) return 0;
+  const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+  const cb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.STATIC_DRAW);
+  points = {pb, cb, count: pos.length / 3};
+  return points.count;
+}
 
 function normals(p){
   const n = new Float32Array(p.length);
@@ -844,6 +881,17 @@ function draw(){
     gl.drawArrays(gl.TRIANGLES, 0, layer.count);
   }
   gl.depthMask(true);
+  gl.disable(gl.BLEND);
+  if (points && document.getElementById('lpts').checked){
+    gl.useProgram(pprog);
+    gl.uniformMatrix4fv(ploc.mvp, false, mvp);
+    gl.disableVertexAttribArray(loc.nrm);
+    gl.bindBuffer(gl.ARRAY_BUFFER, points.pb); gl.enableVertexAttribArray(ploc.pos); gl.vertexAttribPointer(ploc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, points.cb); gl.enableVertexAttribArray(ploc.col); gl.vertexAttribPointer(ploc.col, 3, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, points.count);
+    gl.disableVertexAttribArray(ploc.col);
+    gl.useProgram(prog);
+  }
 }
 
 async function load(){
@@ -869,6 +917,8 @@ async function load(){
       (stats.cut_away_triangles ? `, ${stats.cut_away_triangles} cut away` : ''));
     if (name === 'model' || !box) box = {lo: stats.box_min, hi: stats.box_max};
   }
+  const shown = await loadPoints(stage);
+  if (shown) notes.push(`${shown} placements and start positions (installed files)`);
   if (box){
     cam.tx = (box.lo[0] + box.hi[0]) / 2; cam.ty = (box.lo[1] + box.hi[1]) / 2; cam.tz = (box.lo[2] + box.hi[2]) / 2;
     cam.dist = Math.max(box.hi[0] - box.lo[0], box.hi[2] - box.lo[2], 1000) * 0.9;
@@ -895,6 +945,7 @@ window.addEventListener('mousemove', e => {
 canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist *= e.deltaY < 0 ? 0.85 : 1/0.85; draw(); });
 window.addEventListener('resize', draw);
 for (const id of ['lmodel', 'lh', 'le']) document.getElementById(id).onchange = () => layers[id.slice(1)] ? draw() : load();
+document.getElementById('lpts').onchange = () => points ? draw() : load();
 document.getElementById('load').onclick = load;
 load();
 </script>

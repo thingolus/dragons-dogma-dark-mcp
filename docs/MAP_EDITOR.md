@@ -93,6 +93,8 @@ to see the ground in stages with wide backdrops (6,000 suits the Rift);
 **cut away above y** leaves out meshes that start above that height and
 collision wholly above it, which removes sky layers and opens up
 ceilings and roofs (1,000 suits the Rift).
+Placements and start positions of interior stages can be shown as
+coloured points (from the installed files, not from a candidate).
 Geometry only: no textures, materials or lighting.
 
 **New ground** builds `replace_stage_ground` candidates from the page.
