@@ -122,7 +122,7 @@ def test_border_blend_fits_joined_borders_and_ramps_open_ones():
     def ground(x, z):
         return [160.0] if x > 10000.0 else []  # only the east border has land, 60 above
 
-    out, stats = border_blend(flat, 0.0, 0.0, 3000.0, ground)
+    out, stats = border_blend(flat, 0.0, 0.0, 10000.0, 10000.0, 3000.0, ground)
     assert stats["joined"] == ["east"] and stats["border_points_with_ground"]["east"] == SIDE
     assert all(row[-1] == pytest.approx(160.0) for row in out)
     assert all(row[0] == pytest.approx(100.0) for row in out)  # beyond the fade
@@ -146,6 +146,66 @@ def test_the_preview_shows_a_new_cell_beside_its_neighbours(development):
     donor_world(development)
     assets = Assets(development, Artifacts(development))
     report = new_world_cell(assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0)
-    _data, stats = stage_triangles(development, assets, 100, "model", report["repacked_archive_id"], cell="51m52n")
-    assert "scr\st100\model\m50\st100_51m53n" in stats["sources"]
+    _data, stats = stage_triangles(
+        development, assets, 100, "model", report["repacked_archive_id"], cell="51m52n"
+    )
+    assert "scr\\st100\\model\\m50\\st100_51m53n" in stats["sources"]
     assert stats["box_max"][0] == pytest.approx(40000.0)  # the new cell reaches x 30000-40000
+
+
+def test_a_block_of_new_cells_shares_one_grid_and_meets_without_a_seam(development):
+    from ddda_mcp.new_cells import new_world_cells
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    hill = {
+        "x": 40000.0,
+        "z": 15000.0,
+        "height": 300.0,
+        "radius": 4000.0,
+    }  # on the border of 51m53n and 51m54n
+    report = new_world_cells(
+        assets, development, "51m53n", "51m52n", 1, 2, base_height=20.0, hills=[hill], edge_blend=0
+    )
+    assert [c["cell"] for c in report["cells"]] == ["51m53n", "51m54n"]
+    assert all(c["verdict"] == "clean" for c in report["cells"])
+
+    def surface(index):
+        _, raw = assets.read(report["cells"][index]["repacked_archive_id"], "asset_archive")
+        row = next(r for r in arc_table(raw) if r["type_hash"] == MOD)
+        vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
+        return surface_query(vertices, triangles)
+
+    west, east = surface(0), surface(1)
+    for z in (1000.0, 5000.0, 9000.0):
+        assert max(west(10000.0, z)) == pytest.approx(max(east(0.0, z)), abs=1e-3)
+    assert max(west(10000.0, 5000.0)) == pytest.approx(320.0, abs=1e-3)
+    ok, reports = preflight(
+        development, assets, [(c["target"], c["repacked_archive_id"]) for c in report["cells"]]
+    )
+    assert ok and all(r["new_file"] for r in reports)
+    for bad in (
+        {"cells_m": 5},
+        {"cells_n": 0},
+        {"cell": "51m51n", "cells_n": 2},
+    ):  # 51m52n inside the block has land
+        args = {"cell": "51m53n", "cells_m": 1, "cells_n": 1, **bad}
+        with pytest.raises(ToolFailure):
+            new_world_cells(
+                assets, development, args["cell"], "51m52n", args["cells_m"], args["cells_n"], base_height=0.0
+            )
+
+
+def test_the_preview_takes_several_candidates_for_a_block_of_new_cells(development):
+    from ddda_mcp.new_cells import new_world_cells
+    from ddda_mcp.preview import stage_triangles
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    report = new_world_cells(assets, development, "51m53n", "51m52n", 1, 2, base_height=10.0, edge_blend=0)
+    ids = [c["repacked_archive_id"] for c in report["cells"]]
+    _data, stats = stage_triangles(development, assets, 100, "model", ids, cell="51m53n")
+    assert {"scr\\st100\\model\\m50\\st100_51m53n", "scr\\st100\\model\\m50\\st100_51m54n"} <= set(stats["sources"])
+    assert stats["box_max"][0] == pytest.approx(50000.0)
+    with pytest.raises(ToolFailure):
+        stage_triangles(development, assets, 100, "model", [ids[0], ids[0]], cell="51m53n")

@@ -471,7 +471,9 @@ empty) and lists the 130 empty cells that border land, with the sides they
 touch.
 
 `add_world_cell(cell, donor_cell)` builds the missing archive for one of
-them:
+them. With `cells_m` and `cells_n` it builds a block of up to 4 by 4 empty
+cells, from `cell` northwards and eastwards, as one area: the cells share
+one heights grid, so they meet exactly. Each cell gets:
 
 - a 65 by 65 heightfield in the donor cell's terrain material;
 - the donor's material file, with the normal maps it binds from the donor
@@ -484,15 +486,19 @@ ground along the cell's borders, plus any round `hills`, given in world
 coordinates. Each border that has land outside it is fitted to that land,
 and the fit fades in over `edge_blend`, so the new ground meets the old
 without a step: under one unit in the 48m48n example. Borders with no land
-outside stay open, and the corners ramp between them. Take a neighbour as
+outside stay open, and the corners ramp between them. For a block, the
+fit applies to the block's outer border. A border that has land along at
+least a quarter of its length is fitted, the rest of it follows the
+nearest fitted point. Take a neighbour as
 the donor, so the new cell uses a material the area already shows.
 
 The result is a private archive for a path that does not exist yet. The
 offline check (`scripts/stage_profile.py check`) knows such candidates. It
 requires the path to be empty and to be the cell's own terrain path. The
 journaled profile adds the file and deletes it again on restore. The 3D
-preview draws a new-cell candidate with its neighbours: give one of them
-as the cell.
+preview draws new-cell candidates with their neighbours: give one of them
+as the cell. The candidate box takes several archive ids, separated by
+commas, so a whole block can be seen at once.
 
 What a new cell does not have yet:
 
@@ -500,7 +506,8 @@ What a new cell does not have yet:
 - a far-distance model, so it may only appear once you are close.
 
 Whether the game loads a cell archive where it shipped none has not been
-observed. It is the first thing candidate NC1 tests.
+observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
+cells) test.
 
 ## The map screen
 

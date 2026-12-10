@@ -30,6 +30,7 @@ REGISTERED_N = range(30, 70)
 NEW_ARCHIVE = "ddda_new_archive_v1"
 MOD_TYPE, MRL_TYPE, SBC_TYPE, TEX_TYPE = 0x58A15856, 0x2749C8A8, 0x51FC779F, 0x241F5DEB
 SIDE = 65
+STEPS = SIDE - 1
 CELL = 10000.0
 
 
@@ -70,11 +71,27 @@ def build_archive(entries):
     return bytes(header + table + b"\0" * (start - 8 - len(table)) + body)
 
 
-def cell_heights(config, m, n, base_height=None, hills=(), edge_blend=3000.0):
-    """A 65 by 65 heights grid over cell m, n: base + hills, faded into the neighbours' ground at the edges."""
+def check_hills(hills):
+    for hill in hills:
+        values = [hill.get(k) for k in ("x", "z", "height", "radius")]
+        if not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values
+        ):
+            invalid("A hill is {x, z, height, radius} (world coordinates) with finite numbers.")
+        if hill["radius"] <= 0 or abs(hill["height"]) > 100000:
+            invalid("A hill needs a positive radius and a height within 100,000.")
+
+
+def block_heights(config, m, n, cells_m=1, cells_n=1, base_height=None, hills=(), edge_blend=3000.0):
+    """Heights over a block of cells from (m, n) north and east: 64 steps per cell, one shared grid.
+
+    Base + hills (world coordinates), fitted to the land outside the block's border. Returns
+    (grid, stats); rows follow z and columns follow x, as in terrain_model.
+    """
     from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
 
     x0, z0 = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+    size_x, size_z = CELL * cells_n, CELL * cells_m
     cache = {}
 
     def old_ground(x, z):
@@ -85,9 +102,13 @@ def cell_heights(config, m, n, base_height=None, hills=(), edge_blend=3000.0):
 
     if base_height is None:
         border = []
-        for k in range(1, 20):
-            t = CELL * k / 20
-            for x, z in ((x0 + t, z0), (x0 + t, z0 + CELL), (x0, z0 + t), (x0 + CELL, z0 + t)):
+        for k in range(1, 20 * max(cells_m, cells_n)):
+            for x, z in (
+                (x0 + size_x * k / (20 * max(cells_m, cells_n)), z0 - 1.0),
+                (x0 + size_x * k / (20 * max(cells_m, cells_n)), z0 + size_z + 1.0),
+                (x0 - 1.0, z0 + size_z * k / (20 * max(cells_m, cells_n))),
+                (x0 + size_x + 1.0, z0 + size_z * k / (20 * max(cells_m, cells_n))),
+            ):
                 found = old_ground(x, z)
                 if found:
                     border.append(max(found))
@@ -95,22 +116,21 @@ def cell_heights(config, m, n, base_height=None, hills=(), edge_blend=3000.0):
             invalid("No neighbouring ground to take a height from; give base_height.")
         border.sort()
         base_height = border[len(border) // 2]
-    if not (isinstance(base_height, (int, float)) and math.isfinite(base_height) and abs(base_height) <= 1e6):
+    if not (
+        isinstance(base_height, (int, float))
+        and not isinstance(base_height, bool)
+        and math.isfinite(base_height)
+        and abs(base_height) <= 1e6
+    ):
         invalid("base_height must be a finite number within 1,000,000.")
-    for hill in hills:
-        values = [hill.get(k) for k in ("x", "z", "height", "radius")]
-        if not all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values
-        ):
-            invalid("A hill is {x, z, height, radius} (world coordinates) with finite numbers.")
-        if hill["radius"] <= 0 or abs(hill["height"]) > 100000:
-            invalid("A hill needs a positive radius and a height within 100,000.")
+    check_hills(hills)
+    rows, cols = STEPS * cells_m + 1, STEPS * cells_n + 1
     grid = []
-    for r in range(SIDE):
-        z = z0 + CELL * r / (SIDE - 1)
+    for r in range(rows):
+        z = z0 + size_z * r / (rows - 1)
         row = []
-        for c in range(SIDE):
-            x = x0 + CELL * c / (SIDE - 1)
+        for c in range(cols):
+            x = x0 + size_x * c / (cols - 1)
             h = float(base_height)
             for hill in hills:
                 d = math.hypot(x - hill["x"], z - hill["z"])
@@ -120,10 +140,15 @@ def cell_heights(config, m, n, base_height=None, hills=(), edge_blend=3000.0):
         grid.append(row)
     stats = {"base_height": base_height, "edge_blend": None}
     if edge_blend:
-        if not 0 < edge_blend <= CELL / 2:
-            invalid("edge_blend is a distance in (0, 5,000].")
-        grid, stats["edge_blend"] = border_blend(grid, x0, z0, float(edge_blend), old_ground)
+        if not 0 < edge_blend <= min(size_x, size_z) / 2:
+            invalid("edge_blend is a distance above 0 and at most half the block's shorter side.")
+        grid, stats["edge_blend"] = border_blend(grid, x0, z0, size_x, size_z, float(edge_blend), old_ground)
     return grid, stats
+
+
+def cell_heights(config, m, n, base_height=None, hills=(), edge_blend=3000.0):
+    """A 65 by 65 heights grid over cell m, n (a block of one cell)."""
+    return block_heights(config, m, n, 1, 1, base_height, hills, edge_blend)
 
 
 def fill_gaps(values):
@@ -140,32 +165,38 @@ def fill_gaps(values):
     return out
 
 
-def border_blend(grid, x0, z0, width, old_ground):
+def border_blend(grid, x0, z0, size_x, size_z, width, old_ground):
     """Fit the grid's border to the neighbours' ground and fade that correction inward; returns (grid, stats).
 
-    The neighbours' ground is read just past each border (1 unit outside the cell). A border where at
+    The neighbours' ground is read just past each border (1 unit outside the area). A border where at
     least a quarter of the points have ground is joined: its difference to the new height is filled
     along the border where ground is missing. An open border (no neighbour) takes a straight ramp
     between its corner differences, which come from the joined borders. The four border profiles are
-    spread over the cell with a Coons patch (exact on all four borders, smooth inside), and the
+    spread over the area with a Coons patch (exact on all four borders, smooth inside), and the
     correction fades out over `width` from the nearest joined border, so open sides keep the new
     heights away from the corners.
     """
-    last = SIDE - 1
-    step = CELL / last
+    rows, cols = len(grid), len(grid[0])
+    last_r, last_c = rows - 1, cols - 1
 
     def outside(x, z, now):
         found = old_ground(x, z)
         return min(found, key=lambda h: abs(h - now)) - now if found else None
 
+    def xs(c):
+        return x0 + size_x * c / last_c
+
+    def zs(r):
+        return z0 + size_z * r / last_r
+
     sides = {
-        "south": [outside(x0 + c * step, z0 - 1.0, grid[0][c]) for c in range(SIDE)],
-        "north": [outside(x0 + c * step, z0 + CELL + 1.0, grid[last][c]) for c in range(SIDE)],
-        "west": [outside(x0 - 1.0, z0 + r * step, grid[r][0]) for r in range(SIDE)],
-        "east": [outside(x0 + CELL + 1.0, z0 + r * step, grid[r][last]) for r in range(SIDE)],
+        "south": [outside(xs(c), z0 - 1.0, grid[0][c]) for c in range(cols)],
+        "north": [outside(xs(c), z0 + size_z + 1.0, grid[last_r][c]) for c in range(cols)],
+        "west": [outside(x0 - 1.0, zs(r), grid[r][0]) for r in range(rows)],
+        "east": [outside(x0 + size_x + 1.0, zs(r), grid[r][last_c]) for r in range(rows)],
     }
     found = {name: sum(v is not None for v in values) for name, values in sides.items()}
-    joined = {name for name, count in found.items() if count >= SIDE // 4}
+    joined = {name for name, count in found.items() if count >= len(sides[name]) // 4}
     if not joined:
         return grid, {"border_points_with_ground": found, "joined": [], "largest_change": 0.0}
     profiles = {name: fill_gaps(sides[name]) for name in joined}
@@ -173,9 +204,9 @@ def border_blend(grid, x0, z0, width, old_ground):
     corners = {}
     for corner, (a, ia), (b, ib) in (
         ("sw", ("south", 0), ("west", 0)),
-        ("se", ("south", last), ("east", 0)),
-        ("nw", ("north", 0), ("west", last)),
-        ("ne", ("north", last), ("east", last)),
+        ("se", ("south", last_c), ("east", 0)),
+        ("nw", ("north", 0), ("west", last_r)),
+        ("ne", ("north", last_c), ("east", last_r)),
     ):
         values = [profiles[name][i] for name, i in ((a, ia), (b, ib)) if name in profiles]
         corners[corner] = max(values, key=abs) if values else 0.0
@@ -186,14 +217,15 @@ def border_blend(grid, x0, z0, width, old_ground):
     for name, (first, second) in ends.items():
         if name not in profiles:
             a, b = corners[first], corners[second]
-            profiles[name] = [a + (b - a) * i / last for i in range(SIDE)]
+            count = len(sides[name])
+            profiles[name] = [a + (b - a) * i / (count - 1) for i in range(count)]
     south, north, west, east = (profiles[name] for name in ("south", "north", "west", "east"))
     out = [list(row) for row in grid]
     largest = 0.0
-    for r in range(SIDE):
-        v = r / last
-        for c in range(SIDE):
-            u = c / last
+    for r in range(rows):
+        v = r / last_r
+        for c in range(cols):
+            u = c / last_c
             coons = (
                 (1 - v) * south[c]
                 + v * north[c]
@@ -201,13 +233,18 @@ def border_blend(grid, x0, z0, width, old_ground):
                 + u * east[r]
                 - (
                     (1 - u) * (1 - v) * south[0]
-                    + u * (1 - v) * south[last]
+                    + u * (1 - v) * south[last_c]
                     + (1 - u) * v * north[0]
-                    + u * v * north[last]
+                    + u * v * north[last_c]
                 )
             )
-            distance = {"south": v, "north": 1 - v, "west": u, "east": 1 - u}
-            edge = min(distance[name] for name in joined) * CELL
+            distance = {
+                "south": v * size_z,
+                "north": (1 - v) * size_z,
+                "west": u * size_x,
+                "east": (1 - u) * size_x,
+            }
+            edge = min(distance[name] for name in joined)
             t = min(1.0, edge / width)
             change = coons * (1 - t * t * (3 - 2 * t))
             out[r][c] += change
@@ -219,18 +256,24 @@ def border_blend(grid, x0, z0, width, old_ground):
     }
 
 
-def new_world_cell(
+def new_world_cells(
     assets,
     config,
     cell,
     donor_cell,
+    cells_m=1,
+    cells_n=1,
     base_height=None,
     hills=(),
     edge_blend=3000.0,
     uv_repeat=1.0,
     template_mesh=None,
 ):
-    """Build a private archive for a new open-world cell; returns a report with its archive id."""
+    """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
+
+    Every cell of the block must be registered and empty. The block shares one heights grid, so
+    neighbouring new cells meet exactly; the block's outer border is fitted to the land outside it.
+    """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import model_summary, parse_mod
     from .mrl import material_summary
@@ -238,12 +281,19 @@ def new_world_cell(
     from .stage_check import validate
     from .terrain import terrain_model
 
-    m, n = parse_cell(cell)
-    if m not in REGISTERED_M or n not in REGISTERED_N:
-        invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
-    target = cell_target(m, n)
-    if (config.game / target).exists():
-        invalid(f"Cell {cell} already has a terrain archive; edit it with replace_stage_ground instead.")
+    m0, n0 = parse_cell(cell)
+    if not (
+        isinstance(cells_m, int) and isinstance(cells_n, int) and 1 <= cells_m <= 4 and 1 <= cells_n <= 4
+    ):
+        invalid("A block of new cells is 1-4 cells on each side.")
+    block = [(m0 + i, n0 + j) for i in range(cells_m) for j in range(cells_n)]
+    for m, n in block:
+        if m not in REGISTERED_M or n not in REGISTERED_N:
+            invalid(f"Cell {m}m{n}n is outside the grid the game registers (m 40-72, n 30-69).")
+        if (config.game / cell_target(m, n)).exists():
+            invalid(
+                f"Cell {m}m{n}n already has a terrain archive; edit it with replace_stage_ground instead."
+            )
     dm, dn = parse_cell(donor_cell)
     donor_target = cell_target(dm, dn)
     donor_path = config.game / donor_target
@@ -251,7 +301,7 @@ def new_world_cell(
         invalid(f"Donor cell {donor_cell} has no terrain archive.")
     donor = donor_path.read_bytes()
     rows = arc_table(donor)
-    donor_id, new_id = f"{dm}m{dn}n", f"{m}m{n}n"
+    donor_id = f"{dm}m{dn}n"
 
     def named(kind, prefix, required=True):
         tail = f"{prefix}{donor_id}" + ("_mrg00" if kind == SBC_TYPE else "")
@@ -275,70 +325,112 @@ def new_world_cell(
         if not writable:
             invalid(f"The donor model {donor_id} has no mesh in a writable vertex format.")
         template_mesh = writable[0]
-    heights, height_stats = cell_heights(config, m, n, base_height, hills, edge_blend)
-    model, terrain_stats = terrain_model(
-        donor_model, heights, CELL, CELL, (0.0, 0.0), uv_repeat, template_mesh
-    )
-    parse_mod(model)
-
-    def generated(row):
-        donor_sbc = parse_sbc(unpack_entry(donor, row))
-        group = donor_sbc["parts"][0]["group"] if donor_sbc["parts"] else 0
-        return collision_from_model(model, group_flags=1, group_id=group, kind=donor_sbc["kind"])
-
-    h_new, h_stats = generated(h_row)
+    donor_sbc = {row["name"]: parse_sbc(unpack_entry(donor, row)) for row in (h_row, e_row) if row}
     mrl = unpack_entry(donor, mrl_row) if mrl_row else None
     wanted = set()
     if mrl is not None:
         material = material_summary(mrl, summary["materials"])
         wanted = {b["path"].lower() for m in material["materials"] for b in m["textures"] if b["path"]}
     textures = [r for r in rows if r["type_hash"] == TEX_TYPE and r["name"].lower() in wanted]
+    grid, height_stats = block_heights(config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend)
 
-    def rename(name):
-        out = name.replace(donor_id, new_id)
-        return (
-            out.replace(f"{chr(92)}m{dm // 10 * 10}{chr(92)}", f"{chr(92)}m{m // 10 * 10}{chr(92)}")
-            if new_id in out
-            else out
+    reports = []
+    for m, n in block:
+        new_id = f"{m}m{n}n"
+        r0, c0 = STEPS * (m - m0), STEPS * (n - n0)
+        heights = [row[c0 : c0 + STEPS + 1] for row in grid[r0 : r0 + STEPS + 1]]
+        model, terrain_stats = terrain_model(
+            donor_model, heights, CELL, CELL, (0.0, 0.0), uv_repeat, template_mesh
         )
+        parse_mod(model)
 
-    entries = [(r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"]) for r in textures]
-    if mrl_row:
-        entries.append((rename(mrl_row["name"]), MRL_TYPE, mrl, mrl_row["quality"]))
-    entries.append((rename(model_row["name"]), MOD_TYPE, model, model_row["quality"]))
-    entries.append((rename(h_row["name"]), SBC_TYPE, h_new, h_row["quality"]))
-    if e_row:
-        entries.append((rename(e_row["name"]), SBC_TYPE, generated(e_row)[0], e_row["quality"]))
-    raw = build_archive(entries)
-    table = arc_table(raw)
-    for (name, kind, payload, _q), row in zip(entries, table, strict=True):
-        if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
-            raise ToolFailure("asset_invalid", "The new cell archive did not read back as written.")
-    check = validate(raw, None, cell_local=True)
-    stored = assets.blob(
-        raw,
-        {"game_path": target, "format": NEW_ARCHIVE, "entries": table, "donor": donor_target, "cell": new_id},
-        "asset_archive",
-    )
+        def generated(row, model=model):
+            parsed = donor_sbc[row["name"]]
+            group = parsed["parts"][0]["group"] if parsed["parts"] else 0
+            return collision_from_model(model, group_flags=1, group_id=group, kind=parsed["kind"])
+
+        h_new, h_stats = generated(h_row)
+
+        def rename(name, new_id=new_id, m=m):
+            out = name.replace(donor_id, new_id)
+            return (
+                out.replace(f"{chr(92)}m{dm // 10 * 10}{chr(92)}", f"{chr(92)}m{m // 10 * 10}{chr(92)}")
+                if new_id in out
+                else out
+            )
+
+        entries = [(r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"]) for r in textures]
+        if mrl_row:
+            entries.append((rename(mrl_row["name"]), MRL_TYPE, mrl, mrl_row["quality"]))
+        entries.append((rename(model_row["name"]), MOD_TYPE, model, model_row["quality"]))
+        entries.append((rename(h_row["name"]), SBC_TYPE, h_new, h_row["quality"]))
+        if e_row:
+            entries.append((rename(e_row["name"]), SBC_TYPE, generated(e_row)[0], e_row["quality"]))
+        raw = build_archive(entries)
+        table = arc_table(raw)
+        for (name, kind, payload, _q), row in zip(entries, table, strict=True):
+            if row["name"] != name or row["type_hash"] != kind or unpack_entry(raw, row) != payload:
+                raise ToolFailure("asset_invalid", "The new cell archive did not read back as written.")
+        check = validate(raw, None, cell_local=True)
+        target = cell_target(m, n)
+        stored = assets.blob(
+            raw,
+            {
+                "game_path": target,
+                "format": NEW_ARCHIVE,
+                "entries": table,
+                "donor": donor_target,
+                "cell": new_id,
+            },
+            "asset_archive",
+        )
+        reports.append(
+            {
+                "cell": new_id,
+                "target": target,
+                "repacked_archive_id": stored["artifact_id"],
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+                "entries": [row["name"] for row in table],
+                "terrain": terrain_stats,
+                "collision_triangles": h_stats.get("triangles"),
+            }
+        )
     return {
-        "cell": new_id,
-        "target": target,
-        "repacked_archive_id": stored["artifact_id"],
-        "verdict": check["verdict"],
-        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
-        "entries": [row["name"] for row in table],
+        "cells": reports,
+        "archives": reports,
+        "block": {"first": f"{m0}m{n0}n", "cells_m": cells_m, "cells_n": cells_n},
         "donor": donor_id,
-        "heights": {**height_stats, "min": min(min(r) for r in heights), "max": max(max(r) for r in heights)},
-        "terrain": terrain_stats,
-        "collision_triangles": h_stats.get("triangles"),
+        "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
         "textures_copied": len(textures),
         "donor_parts_missing": [
             name for name, row in (("material", mrl_row), ("second collision", e_row)) if row is None
         ],
-        "limitations": "A new path: the game must load a terrain archive for a cell it registers but had no file for, "
+        "limitations": "New paths: the game must load terrain archives for cells it registers but had no file for, "
         "which is untested. No placements, waypoints, effects, sounds, far-distance model or map tile; textures come "
-        "from the donor's own archive only.",
+        "from the donor's own archive, base colours from the shared area archives.",
         "native_acceptance": "unverified",
+    }
+
+
+def new_world_cell(
+    assets,
+    config,
+    cell,
+    donor_cell,
+    base_height=None,
+    hills=(),
+    edge_blend=3000.0,
+    uv_repeat=1.0,
+    template_mesh=None,
+):
+    """One new cell: new_world_cells for a block of one, with that cell's report at the top level."""
+    block = new_world_cells(
+        assets, config, cell, donor_cell, 1, 1, base_height, hills, edge_blend, uv_repeat, template_mesh
+    )
+    return {
+        **block["cells"][0],
+        **{k: v for k, v in block.items() if k not in ("cells", "archives", "block")},
     }
 
 

@@ -57,9 +57,13 @@ def _archives(config, assets, stage, candidate, cell=None):
         for path, row in rows:
             if row["layer"] == "master":
                 chosen[path.relative_to(config.game).as_posix()] = (path, (0.0, 0.0))
-    replacement = None
-    if candidate:
-        data, replacement = assets.read(candidate, "asset_archive")
+    # One candidate archive id, or several (a block of new cells, edits to neighbouring cells).
+    candidates = [candidate] if isinstance(candidate, str) else list(candidate or ())
+    if len(candidates) > 16:
+        invalid("Give at most 16 candidate archives.")
+    replacements = {}
+    for asset_id in candidates:
+        data, raw = assets.read(asset_id, "asset_archive")
         if open_world and data.get("format") == "ddda_new_archive_v1" and data.get("game_path") not in chosen:
             # A new cell (new_cells.py): shown in place of the empty cell it fills.
             cm, cn = parse_cell(data.get("cell"))
@@ -67,11 +71,19 @@ def _archives(config, assets, stage, candidate, cell=None):
                 offset = (GRID_SCALE * (cn - GRID_BASE), GRID_SCALE * (cm - GRID_BASE))
                 chosen[data["game_path"]] = (None, offset)
         if data.get("game_path") not in chosen:
-            invalid("The candidate was not built for an archive this preview reads.")
-        replacement = (data["game_path"], replacement)
+            if len(candidates) == 1:
+                invalid("The candidate was not built for an archive this preview reads.")
+            continue  # one of several: a cell outside this view
+        if data["game_path"] in replacements:
+            invalid("Two candidates replace the same archive.")
+        replacements[data["game_path"]] = raw
+    if candidates and not replacements:
+        invalid("None of the candidates was built for an archive this preview reads.")
     out = []
     for target, (path, offset) in sorted(chosen.items()):
-        raw = replacement[1] if replacement and replacement[0] == target else path.read_bytes()
+        if target not in replacements and path is None:
+            continue
+        raw = replacements[target] if target in replacements else path.read_bytes()
         out.append((target, list(iter_arc(raw)), raw, offset))
     return out
 

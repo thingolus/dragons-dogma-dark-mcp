@@ -767,7 +767,7 @@ PAGE3D = """<!doctype html>
 <div id="side">
  <h3>3D preview</h3>
  <label>stage <input id="stage" size="4"> cell <input id="cell" size="7" placeholder="open world: 49m47n"></label>
- <label>candidate archive <span class="k">(optional)</span><input id="cand" type="text" placeholder="repacked archive id"></label>
+ <label>candidate archive <span class="k">(optional)</span><input id="cand" type="text" placeholder="repacked archive id(s), comma-separated"></label>
  <label><input type="checkbox" id="lmodel" checked> visible model</label>
  <label><input type="checkbox" id="lh"> collision h (walked on)</label>
  <label><input type="checkbox" id="le"> collision e</label>
@@ -924,7 +924,7 @@ function draw(){
 
 async function load(){
   const out = document.getElementById('status');
-  const stage = parseInt(document.getElementById('stage').value), cand = document.getElementById('cand').value.trim();
+  const stage = parseInt(document.getElementById('stage').value), cand = document.getElementById('cand').value.replace(/[^0-9a-f,]/g, '').replace(/,+/g, ',').replace(/^,|,$/g, '');
   const extent = parseInt(document.getElementById('extent').value) || 50000;
   layers = {}; box = null; const notes = [];
   for (const name of ['model', 'h', 'e']){
@@ -951,7 +951,7 @@ async function load(){
     cam.tx = (box.lo[0] + box.hi[0]) / 2; cam.ty = (box.lo[1] + box.hi[1]) / 2; cam.tz = (box.lo[2] + box.hi[2]) / 2;
     cam.dist = Math.max(box.hi[0] - box.lo[0], box.hi[2] - box.lo[2], 1000) * 0.9;
   }
-  out.innerHTML = notes.map(n => '<div>' + n.replace(/[&<>]/g, '') + '</div>').join('') + (cand ? '<div>showing candidate ' + cand.replace(/[^0-9a-f]/g, '') + '</div>' : '');
+  out.innerHTML = notes.map(n => '<div>' + n.replace(/[&<>]/g, '') + '</div>').join('') + (cand ? '<div>showing candidate ' + cand.replace(/[^0-9a-f,]/g, '').replace(/,/g, ', ') + '</div>' : '');
   draw();
 }
 
@@ -1149,11 +1149,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(
-                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&cell=(\d{1,3}m\d{1,3}n))?(?:&candidate=([0-9a-f]{32}))?",
+                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&cell=(\d{1,3}m\d{1,3}n))?(?:&candidate=([0-9a-f]{32}(?:(?:,|%2C)[0-9a-f]{32}){0,15}))?",
                 self.path,
             )
             if match:
                 stage, layer, extent, above, cell, candidate = match.groups()
+                candidate = re.findall(r"[0-9a-f]{32}", candidate) if candidate else None
                 with LOCK:
                     assets = Assets(CONFIG, Artifacts(CONFIG))
                     body, stats = stage_triangles(
