@@ -951,6 +951,22 @@ Shared pieces a new cell relies on:
 - Terrain base-colour textures are not in the cell archives. They sit in
   `area_index03/04/05_high.arc`, the backdrop archives that cover the play
   area. The cell archive carries only the normal maps.
+  In-game, 10 December 2026 (build 2364871, no co-op runtime): with NC1's cell
+  deployed and Gran Soren's exits moved inside 48m48n, leaving the town stopped
+  the game with a fatal "Failed open file ...\scr\st100\model\textures\Highest\
+  f05_rock15_BM.tex". It stayed the same with the five base colours copied
+  into the cell archive, and with them renamed to High and the material
+  retargeted: the game asks for the Highest base colour itself and finds it
+  only in an area pack, and arriving inside the new cell left none of them
+  loaded. Arriving in shipped 49m48n loaded without error; the walk into the
+  new cell from there is still untested.
+- A changed `game_main.arc` with its edited entry appended at the end (as
+  `repack` writes it) stopped the game while loading a save; the same entry
+  written back in place (`repack(..., in_place=True)`, same size and layout)
+  loaded.
+- At runtime the Arisen's position is relative to a floating origin that moves
+  in 10,000-unit steps: just outside Gran Soren's west gate, world = runtime +
+  (-20000, 0, -10000), fitted to collision heights within 4 units.
 - Far-distance terrain (`fm/fm_index00-14_*`) is in local coordinates of its
   own, one model per region, so a new cell has no far model.
 - `splitfmfore` holds far versions of foreground objects, also per cell

@@ -356,7 +356,7 @@ class Assets:
             },
         )
 
-    def repack(self, archive_id, replacements):
+    def repack(self, archive_id, replacements, in_place=False):
         self.config.require_development()
         data, original = self.read(archive_id, "asset_archive")
         rows = arc_table(original)
@@ -375,9 +375,14 @@ class Assets:
             if replacement["expected_sha256"] != expected or len(value) > MAX_ENTRY:
                 raise ToolFailure("asset_conflict", "Original entry differs or replacement is too large.")
             packed = zlib.compress(value, 6)  # zlib's default, as every shipped entry (header 0x78 0x9c)
-            offset = (len(result) + 15) & ~15
-            result.extend(b"\0" * (offset - len(result)))
-            result.extend(packed)
+            if in_place and len(packed) <= entry["packed_size"]:
+                # Keep the archive's size and layout: the new stream goes where the old one was.
+                offset = entry["offset"]
+                result[offset : offset + entry["packed_size"]] = packed + b"\0" * (entry["packed_size"] - len(packed))
+            else:
+                offset = (len(result) + 15) & ~15
+                result.extend(b"\0" * (offset - len(result)))
+                result.extend(packed)
             struct.pack_into(
                 "<III",
                 result,
