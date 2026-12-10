@@ -56,3 +56,22 @@ def test_redraw_touches_only_tiles_under_the_new_ground(stage):  # noqa: F811
         redraw_map_tiles(config, assets, 900, candidate, "st900_md99", 0, (1.0, 0.0, 0.0))
     with pytest.raises(ToolFailure):
         redraw_map_tiles(config, assets, 900, candidate, "st900_md00", 0, (0.0, 0.0, 0.0))
+    with pytest.raises(ToolFailure) as uncalibrated:
+        redraw_map_tiles(config, assets, 900, candidate, "st900_md00", 0)
+    assert uncalibrated.value.code == "map_uncalibrated"
+
+
+def test_replace_stage_ground_can_redraw_the_map(stage, monkeypatch):  # noqa: F811
+    import ddda_mcp.map_tiles as map_tiles
+
+    config, assets, _master = stage
+    folder = config.game / "nativePC" / "rom" / "map" / "st900"
+    folder.mkdir(parents=True)
+    (folder / "map900_0000_ID.arc").write_bytes(archive([("id\\map\\st900\\map900_0000_ID", TEX, tile())]))
+    monkeypatch.setitem(map_tiles.KNOWN_CALIBRATIONS, 900, (1.0, 0.0, 0.0))
+    report = replace_stage_ground(assets, config, 900, spec(redraw_map=True))
+    assert [t["tile"] for t in report["map_tiles"]] == [[0, 0]]
+    assert "nativePC/rom/map/st900/map900_0000_ID.arc" in [a["target"] for a in report["archives"]]
+    monkeypatch.delitem(map_tiles.KNOWN_CALIBRATIONS, 900)
+    with pytest.raises(ToolFailure):
+        replace_stage_ground(assets, config, 900, spec(redraw_map=True))

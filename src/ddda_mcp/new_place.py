@@ -417,6 +417,27 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         }
         archives.append(repack(nav_target, nav_opened, nav_base, {nav_rows[0]["index"]: (nav_raw, "ddda_generated_navigation_v1")}))
 
+    # Interiors with a measured map calibration: draw the new ground on the map-screen tiles.
+    map_tiles = None
+    if spec.get("redraw_map"):
+        from .map_tiles import KNOWN_CALIBRATIONS, redraw_map_tiles
+
+        if m is not None or stage not in KNOWN_CALIBRATIONS:
+            invalid(f"Stage {stage} has no measured map calibration; redraw_map_tiles takes one by hand.")
+        drawn = redraw_map_tiles(config, assets, stage, archives[0]["repacked_archive_id"], wanted, new_mesh)
+        map_tiles = drawn["tiles"]
+        for tile in map_tiles:
+            archives.append(
+                {
+                    "target": tile["target"],
+                    "repacked_archive_id": tile["repacked_archive_id"],
+                    "continued_from": None,
+                    "entries_changed": 1,
+                    "verdict": tile["verdict"],
+                    "new_findings": tile["new_findings"],
+                }
+            )
+
     # Open world: AI waypoints over the new ground take its height.
     waypoints = None
     if spec.get("drape_waypoints"):
@@ -521,6 +542,7 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=()):
         "placements": placements,
         "start_points_moved": snapped,
         "waypoints": waypoints,
+        "map_tiles": map_tiles,
         "navigation": navigation,
         "archives": archives,
         "start_positions": starts,
@@ -570,6 +592,7 @@ def blend_edges(heights, size_x, size_z, origin, width, old_surface):
 def ground_options(config, stage, cell=None):
     """What replace_stage_ground can work with in a stage (or one open-world cell): models, meshes, collision."""
     from .assets import arc_table, unpack_entry
+    from .map_tiles import KNOWN_CALIBRATIONS
     from .mod_mesh import model_summary
     from .mod_write import WRITABLE
     from .sbc import collision_summary
@@ -640,6 +663,7 @@ def ground_options(config, stage, cell=None):
     return {
         "stage": stage,
         "cell": cell if open_world else None,
+        "map_calibrated": not open_world and stage in KNOWN_CALIBRATIONS,
         "models": models,
         "collision": collisions,
         "navigation_archive": navigation and not open_world,

@@ -455,7 +455,11 @@ The calibration is not in the game files and is measured per stage (see
 the research notes). Gran Soren (220) is `11.6, -17568, -23841`. Drawing
 candidate D's ramp with it puts the ramp beside the inn, where it is.
 Other stages need their own measurement; the Rift has no map at all. The
-minimap (`mm` tiles) is not drawn.
+minimap (`mm` tiles) is not drawn. Measured calibrations are kept in
+`map_tiles.KNOWN_CALIBRATIONS`; for those stages the calibration
+arguments can be left out, and `replace_stage_ground(redraw_map=true)` (or
+the New ground panel's map box) redraws the tiles under the new ground in
+the same call, adding their archives to the result.
 
 ## Combining edits to the same archive
 

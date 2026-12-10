@@ -330,6 +330,7 @@ def register_tools(mcp, app):
         wall_inset: Annotated[float, Field(ge=0, le=1000)] = 0.0,
         reseat_placements: bool = False,
         snap_start_points: bool = False,
+        redraw_map: bool = False,
         edge_blend: Annotated[float, Field(ge=0, le=1000000)] = 0.0,
         drape_waypoints: bool = False,
         waypoint_max_shift: Annotated[float, Field(ge=0, le=300000)] = 500.0,
@@ -379,6 +380,7 @@ def register_tools(mcp, app):
                     "reseat_placements": reseat_placements,
                     "snap_start_points": snap_start_points,
                     "edge_blend": edge_blend,
+                    "redraw_map": redraw_map,
                     "drape_waypoints": drape_waypoints,
                     "waypoint_max_shift": waypoint_max_shift,
                     "cell": cell,
@@ -395,12 +397,12 @@ def register_tools(mcp, app):
         candidate_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
         model_name: Annotated[str, Field(min_length=1, max_length=64)],
         mesh: Annotated[int, Field(ge=0, le=4095)],
-        units_per_pixel: Annotated[float, Field(ge=0.1, le=1000)],
-        x_at_column_0: Annotated[float, Field(ge=-10000000, le=10000000)],
-        z_at_row_0: Annotated[float, Field(ge=-10000000, le=10000000)],
+        units_per_pixel: Annotated[float, Field(ge=0.1, le=1000)] | None = None,
+        x_at_column_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
+        z_at_row_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
         contour: Annotated[float, Field(ge=1, le=100000)] = 50.0,
     ) -> Result:
-        """Draw a candidate's new ground (one mesh of a model in a candidate master archive, e.g. the new_mesh replace_stage_ground reports) onto the stage's map-screen tiles as relief shading and contour lines, re-encoding each touched tile; returns private repacked tile archives. The calibration (units per map pixel, world x of tile column 0, world z of row 0) is measured per stage, not read from the game: Gran Soren (220) is 11.6, -17568, -23841. Not seen in the game."""
+        """Draw a candidate's new ground (one mesh of a model in a candidate master archive, e.g. the new_mesh replace_stage_ground reports) onto the stage's map-screen tiles as relief shading and contour lines, re-encoding each touched tile; returns private repacked tile archives. The calibration (units per map pixel, world x of tile column 0, world z of row 0) is measured per stage, not read from the game; leave it out for a stage with a measured one (Gran Soren, 220: 11.6, -17568, -23841). Not seen in the game."""
 
         def run():
             from .map_tiles import redraw_map_tiles as draw
@@ -413,7 +415,9 @@ def register_tools(mcp, app):
                 candidate_archive_id,
                 model_name,
                 mesh,
-                (units_per_pixel, x_at_column_0, z_at_row_0),
+                None
+                if units_per_pixel is None and x_at_column_0 is None and z_at_row_0 is None
+                else (units_per_pixel, x_at_column_0, z_at_row_0),
                 contour,
             )
 

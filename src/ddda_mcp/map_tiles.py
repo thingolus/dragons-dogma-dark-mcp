@@ -19,6 +19,9 @@ import re
 from .common import ToolFailure
 
 INK = (78, 56, 38)
+# Measured map-screen calibrations: stage -> (world units per pixel, x at tile column 0, z at row 0).
+# docs/MAP_EDITOR_RESEARCH.md, "Interior maps", says how each was measured.
+KNOWN_CALIBRATIONS = {220: (11.6, -17568.0, -23841.0)}
 LIGHT = (0.45, 0.8, 0.4)
 
 
@@ -65,8 +68,18 @@ def draw_tile(rgba, w, h, row, col, calibration, height_at, contour=50.0, streng
     return bytes(out), touched
 
 
-def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibration, contour=50.0):
-    """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives."""
+def redraw_map_tiles(config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0):
+    """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives.
+
+    calibration defaults to the stage's entry in KNOWN_CALIBRATIONS.
+    """
+    if calibration is None:
+        calibration = KNOWN_CALIBRATIONS.get(stage)
+        if calibration is None:
+            raise ToolFailure(
+                "map_uncalibrated",
+                f"No measured map calibration for stage {stage}; give units_per_pixel, x_at_column_0 and z_at_row_0.",
+            )
     from .assets import arc_table, unpack_entry
     from .sbc import model_triangles
     from .stage_check import validate
