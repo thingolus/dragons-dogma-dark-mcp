@@ -747,16 +747,46 @@ walls in the most densely drawn corner rather than along the city's
 outline. A fit needs a better similarity measure (edges against wall
 lines, or matched landmarks); the mapping remains open.
 
-## Zones (`.zon`): ambient sound, not gameplay
+## Zones (`.zon`)
 
-Probes `zon_survey.py`, `zon_dump.py`. All 523 distinct `rZone` files in the
-stage archives are named `sound\se\stage\st<N>\...` (`seg_bg_*`, `tri_bg_*`)
-and start with `zon\0`, a version-like word and a class name, `SoundGenerator`
-(with a following `1`) or `SoundTrigger`. The named-field reader refuses them;
-sizes run from 195 bytes to 488 KB. They place ambient sound generators and
-triggers. A place built inside an existing stage keeps that stage's
-ambience until these are decoded; nothing else in the map-editor route
-depends on them.
+Probes `zon_survey.py`, `zon_dump.py` and a class count over all archives.
+An earlier version of this note said every zone file is an ambient-sound
+zone; that came from looking at the first files only and was wrong.
+
+Every distinct `rZone` file (523) starts with `zon\0`, the word
+`0x77DF25C4`, a small number (0, 1 or 2 by class), the length of a class
+name and the name itself; the body is not decoded and the reviewed XFS
+reader refuses it (some bodies embed XFS further in). By class:
+
+| Class | Files | Where |
+| --- | --- | --- |
+| OM | 102 | `scr\st<N>\etc\st<N>_om<NN>` in stage master archives (st100 to st706) |
+| SoundTrigger | 84 | `sound\se\stage\st<N>\...\tri_bg_*` |
+| SoundOcclusion | 80 | `sound\se\stage\st<N>\...\occ_*` |
+| SoundGenerator | 78 | `sound\se\stage\st<N>\...\seg_bg_*` |
+| Effect | 61 | `effect\zon\b_st<N>_00` |
+| EffectWind | 54 | `effect\zon\k_st<N>_00` |
+| EffectControl | 30 | `effect\zon\c_st<N>_00` |
+| LightAndFog | 17 | |
+| Character | 16 | |
+| StrongWind | 1 | |
+
+So zones also carry object (`OM`), lighting and fog, character and
+effect regions, not just sound. The Rift has sound and effect zones but no
+`OM`, `LightAndFog` or `Character` zone. A place built inside an existing
+stage keeps all of its zones as they are until the body is decoded.
+
+## Music (M8, read-only survey)
+
+Probe `bgm_survey.py`. `sound\stream\bgm\bgm` in `bbs_rpg.arc` (type
+`0x167DBBFF`, magic `SRQR`, 32 KB) lists 125 music streams
+(`bgm\wave\No_001` and so on, with variants such as `No_055_Intro`);
+each event archive has a smaller `event_bgm` list of the same type. Stage
+scripts choose tracks: stage 100 has FSMs called `bgm_call`,
+`q0018_BGMrequest` and `...BgmChange`. The Rift's five scripts mention no
+music, and no stage-to-track table was found in the archives, so what
+plays in a stage by default is not established. A place built inside an
+existing stage keeps that stage's music.
 
 ## Stage registration (M5b) — status
 
