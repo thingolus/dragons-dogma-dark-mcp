@@ -991,7 +991,8 @@ red tint of the stone texture `st220_stone27_BM`) test the map redraw and
 the PNG encoder; recorded as `candidate_DM.json` and `candidate_P.json`.
 
 Suggested trial order: A, D2, D, DM, P, E, C2, B, C, then R1, R2, R3 and N
-(a riftstone is enough to reach them), then S, L1, T2, T.
+(a riftstone is enough to reach them), then S, L1, T2, T, W1 (two cells rebuilt
+together, `candidate_W1.json`).
 
 Procedure: `scripts/native_stage_trial.py --target <archive> --asset <id>`
 backs up saves, applies a journaled profile, launches the owned offline
