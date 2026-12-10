@@ -30,7 +30,9 @@ from ddda_mcp.game_parameters import GameParameters  # noqa: E402
 from ddda_mcp.new_place import (  # noqa: E402
     candidate_record_path,
     ground_options,
+    region_heights,
     replace_stage_ground,
+    replace_world_region,
     save_candidate_record,
 )
 from ddda_mcp.preview import stage_triangles  # noqa: E402
@@ -138,6 +140,12 @@ PAGE = """<!doctype html>
  <div>name <input id="gname" size="9" placeholder="optional"></div>
  <div><button id="gbuild">build new ground candidate</button> <button id="gclear">clear</button></div>
  <div id="gresult" class="k"></div>
+ <h3>World region (stage 100)</h3>
+ <div>cells m <input id="rm0" size="3"> to <input id="rm1" size="3">, n <input id="rn0" size="3"> to <input id="rn1" size="3"></div>
+ <div class="k">starts from the current ground; the hills above are added; at most 4 by 4 cells</div>
+ <div>blend into old ground over <input id="rblend" size="6" value="1500"> name <input id="rname" size="9" placeholder="optional"></div>
+ <div><button id="rbuild">build region candidate</button></div>
+ <div id="rresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
 </div>
@@ -665,6 +673,26 @@ document.getElementById('gbuild').onclick = async () => {
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
 
+document.getElementById('rbuild').onclick = async () => {
+  const out = document.getElementById('rresult');
+  if (!scene || scene.stage !== 100){ out.textContent = 'pick stage 100 first'; return; }
+  const v = id => parseInt(document.getElementById(id).value);
+  const body = {m_range: [v('rm0'), v('rm1')], n_range: [v('rn0'), v('rn1')], hills: ground.hills,
+    edge_blend: gnum('rblend') ?? 0, name: document.getElementById('rname').value.trim() || null};
+  if (![...body.m_range, ...body.n_range].every(Number.isFinite)){ out.textContent = 'give the cell ranges'; return; }
+  out.textContent = 'sampling the ground and building… (can take a few minutes)';
+  const r = await fetch('/api/new_region', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  const res = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: ` + (c.skipped ? esc(c.skipped) :
+      `meshes ${c.meshes.join(' → ')}, waypoints moved ${c.waypoints_moved}, check ${esc(c.archive.verdict)}`) + '</div>').join('') +
+    `<div>${res.archives.length} archives</div>` +
+    (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
+    res.cells.filter(c => c.archive).map(c => `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(c.cell)}&candidate=${esc(c.archive.repacked_archive_id)}">view ${esc(c.cell)} in 3D</a></div>`).join('') +
+    '<div>private only — nothing deployed, not seen in the game</div>';
+};
+
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
   scene = null; images.clear(); selected = null; queue.clear(); brushes.length = 0; showBrushes();
@@ -1027,6 +1055,50 @@ def new_ground(body):
     return result
 
 
+def new_region(body):
+    """Build a world-region candidate from the page's cell block and hills over the current ground."""
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    m_range, n_range, name = body.get("m_range"), body.get("n_range"), body.get("name")
+    if not all(isinstance(r, list) and len(r) == 2 and all(type(v) is int for v in r) for r in (m_range, n_range)):
+        raise ToolFailure("invalid_parameters", "Expected m_range and n_range as two whole numbers each.")
+    hills = body.get("hills") or []
+    if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills):
+        raise ToolFailure("invalid_parameters", "Hills are objects.")
+    blend = body.get("edge_blend") or 0.0
+    if not isinstance(blend, (int, float)) or isinstance(blend, bool):
+        raise ToolFailure("invalid_parameters", "edge_blend is a number.")
+    with LOCK:
+        CONFIG.require_development()
+        if name is not None:
+            candidate_record_path(RECORDS, name)
+        assets = Assets(CONFIG, Artifacts(CONFIG))
+        if not (0 <= m_range[0] <= m_range[1] <= 99 and 0 <= n_range[0] <= n_range[1] <= 99):
+            raise ToolFailure("invalid_parameters", "Cell ranges are [first, last] within 0..99.")
+        if m_range[1] - m_range[0] > 3 or n_range[1] - n_range[0] > 3:
+            raise ToolFailure("invalid_parameters", "A region is at most 4 by 4 cells.")
+        heights, _stats = region_heights(CONFIG, m_range, n_range, hills)
+        result = replace_world_region(
+            assets,
+            CONFIG,
+            {
+                "m_range": m_range,
+                "n_range": n_range,
+                "heights": heights,
+                "edge_blend": blend,
+                "drape_waypoints": True,
+                "reseat_placements": True,
+                "snap_start_points": True,
+            },
+        )
+        result["record"] = None
+        if name:
+            save_candidate_record(RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"World region m {m_range}, n {n_range} (viewer).")
+            result["record"] = name
+    print(f"region built: {len(result['archives'])} archives")
+    return result
+
+
 def sculpt(body):
     """Build private sculpt archives from the page's brushes; optionally record them under a name."""
     stage, brushes, name = body.get("stage"), body.get("brushes"), body.get("name")
@@ -1162,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -1175,6 +1247,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(sculpt(body)).encode())
             if self.path == "/api/new_ground":
                 return self.send(200, json.dumps(new_ground(body)).encode())
+            if self.path == "/api/new_region":
+                return self.send(200, json.dumps(new_region(body)).encode())
             moves, copies = body.get("moves"), body.get("copies", [])
             if not isinstance(moves, list) or not isinstance(copies, list):
                 return self.send(400, b'{"error":"invalid_parameters","message":"Expected moves and copies lists."}')

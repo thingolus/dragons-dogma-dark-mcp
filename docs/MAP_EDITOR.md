@@ -98,6 +98,12 @@ Placements and start positions of interior stages can be shown as
 coloured points (from the installed files, not from a candidate).
 Geometry only: no textures, materials or lighting.
 
+**World region** (stage 100) builds `replace_world_region` candidates:
+give a block of cells (at most 4 by 4); the heights start from the
+current ground, sampled on a 33 by 33 grid, and the hills placed with the
+New ground panel's *add a hill* are added on top. The result links each
+rebuilt cell to the 3D preview.
+
 **New ground** builds `replace_stage_ground` candidates from the page.
 Press **load stage parts** to list the stage's models, their meshes and
 the collision files (for the open world, type a cell such as `49m47n` in

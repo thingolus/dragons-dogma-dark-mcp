@@ -812,12 +812,12 @@ def replace_world_region(assets, config, spec):
                     "snap_start_points": bool(spec.get("snap_start_points")),
                     "cell": cell,
                 },
-                list(chain.items()),
+                [(target, archive["repacked_archive_id"]) for target, archive in chain.items()],
                 base_limit=256,
             )
             for archive in report["archives"]:
                 if "/split/" not in archive["target"]:
-                    chain[archive["target"]] = archive["repacked_archive_id"]
+                    chain[archive["target"]] = archive  # with its own check result
             cells.append(
                 {
                     "cell": cell,
@@ -832,9 +832,7 @@ def replace_world_region(assets, config, spec):
     built = [c for c in cells if "archive" in c]
     if not built:
         raise ToolFailure("invalid_parameters", "No cell of the region could be rebuilt.")
-    archives = [c["archive"] for c in built] + [
-        {"target": target, "repacked_archive_id": archive_id} for target, archive_id in sorted(chain.items())
-    ]
+    archives = [c["archive"] for c in built] + [archive for _target, archive in sorted(chain.items())]
     return {
         "region": {"m": [m0, m1], "n": [n0, n1], "origin": [x0, z0], "size": [size_x, size_z]},
         "edge_blend": blend_stats,
@@ -848,3 +846,55 @@ def replace_world_region(assets, config, spec):
         "is unverified.",
         "native_acceptance": "unverified",
     }
+
+
+def region_heights(config, m_range, n_range, hills=(), side=33):
+    """A heights grid over a block of cells: the current ground (top collision surface) plus round hills.
+
+    hills: [{x, z, height, radius}] in world coordinates; each adds height * (1 + cos(pi d / r)) / 2.
+    Points with no ground under them take the nearest row's value.
+    """
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+
+    (m0, m1), (n0, n1) = m_range, n_range
+    if not (2 <= side <= 129) or len(hills) > 64:
+        invalid("Use 2-129 grid points per side and at most 64 hills.")
+    for hill in hills:
+        values = [hill.get(k) for k in ("x", "z", "height", "radius")]
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+            invalid("A hill is {x, z, height, radius} with finite numbers.")
+        if hill["radius"] <= 0 or abs(hill["height"]) > 100000:
+            invalid("A hill needs a positive radius and a height within 100,000.")
+    x0, z0 = GRID_SCALE * (n0 - GRID_BASE), GRID_SCALE * (m0 - GRID_BASE)
+    size_x, size_z = GRID_SCALE * (n1 - n0 + 1), GRID_SCALE * (m1 - m0 + 1)
+    cache, rows, missing = {}, [], 0
+    for r in range(side):
+        z = z0 + size_z * r / (side - 1)
+        line = []
+        for c in range(side):
+            x = x0 + size_x * c / (side - 1)
+            try:
+                found = ground_heights(config, 100, x, z, cache)["heights"]
+            except ToolFailure:
+                found = []
+            if found:
+                base = max(found)
+            else:
+                missing += 1
+                base = line[-1] if line else (rows[-1][c] if rows else None)
+            line.append(base)
+        rows.append(line)
+    flat = [v for line in rows for v in line if v is not None]
+    if not flat:
+        raise ToolFailure("invalid_parameters", "No ground found anywhere in that block.")
+    fill = sum(flat) / len(flat)
+    grid = [[fill if v is None else v for v in line] for line in rows]
+    for r in range(side):
+        z = z0 + size_z * r / (side - 1)
+        for c in range(side):
+            x = x0 + size_x * c / (side - 1)
+            for hill in hills:
+                d = math.hypot(x - hill["x"], z - hill["z"])
+                if d < hill["radius"]:
+                    grid[r][c] += hill["height"] * (0.5 + 0.5 * math.cos(math.pi * d / hill["radius"]))
+    return grid, {"points": side * side, "no_ground": missing}

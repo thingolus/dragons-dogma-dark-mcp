@@ -386,6 +386,21 @@ def test_a_world_region_rebuilds_neighbouring_cells_without_a_seam(development):
             replace_world_region(assets, development, {"m_range": [51, 51], "n_range": [52, 52], "heights": heights, **bad})
 
 
+def test_region_heights_start_from_the_ground_and_add_hills(development):
+    from test_sculpt import open_world
+
+    from ddda_mcp.new_place import region_heights
+
+    open_world(development)  # cell 51m52n: a 6 by 6 floor grid at y 0 (5 on its middle row) near its corner
+    flat, stats = region_heights(development, [51, 51], [52, 52], side=5)
+    assert len(flat) == 5 and len(flat[0]) == 5 and stats["points"] == 25
+    hilly, _ = region_heights(development, [51, 51], [52, 52], [{"x": 25000.0, "z": 15000.0, "height": 100.0, "radius": 3000.0}], side=5)
+    assert hilly[2][2] == pytest.approx(flat[2][2] + 100.0) and hilly[0][0] == flat[0][0]
+    for bad in ([{"x": 0.0, "z": 0.0, "height": 1.0, "radius": 0.0}], [{"x": "a"}]):
+        with pytest.raises(ToolFailure):
+            region_heights(development, [51, 51], [52, 52], bad, side=5)
+
+
 def test_both_collision_files_and_continuing_from_a_candidate(stage):
     config, assets, _master = stage
     first = replace_stage_ground(assets, config, 900, spec(collision=["st900h_mrg00", "st900e_mrg00"]))
