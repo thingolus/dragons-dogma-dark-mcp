@@ -209,29 +209,48 @@ def _padded(lo, hi):
     return lo, hi
 
 
+def _face_boxes(vertices, triangles):
+    """Padded box of every triangle (three-argument min and max: the same values, faster)."""
+    out = []
+    for i0, i1, i2 in triangles:
+        a, b, c = vertices[i0], vertices[i1], vertices[i2]
+        out.append(
+            _padded(
+                [min(a[0], b[0], c[0]), min(a[1], b[1], c[1]), min(a[2], b[2], c[2])],
+                [max(a[0], b[0], c[0]), max(a[1], b[1], c[1]), max(a[2], b[2], c[2])],
+            )
+        )
+    return out
+
+
 def _edge_bytes(vertices, triangles):
     """0 boundary/non-manifold, 4 concave neighbor, 2 other neighbor (measured correlation)."""
     edges = {}
     for t_index, tri in enumerate(triangles):
-        for e in range(3):
-            a, b = tri[e], tri[(e + 1) % 3]
-            edges.setdefault((min(a, b), max(a, b)), []).append(t_index)
+        i0, i1, i2 = tri
+        for a, b in ((i0, i1), (i1, i2), (i2, i0)):
+            key = (a, b) if a < b else (b, a)
+            users = edges.get(key)
+            if users is None:
+                edges[key] = [t_index]
+            else:
+                users.append(t_index)
     out = []
     for t_index, tri in enumerate(triangles):
-        pts = [vertices[i] for i in tri]
-        normal = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
-        scale = math.sqrt(_dot(normal, normal)) or 1.0
-        row = []
-        for e in range(3):
-            a, b = tri[e], tri[(e + 1) % 3]
-            users = [u for u in edges[(min(a, b), max(a, b))] if u != t_index]
+        i0, i1, i2 = tri
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = vertices[i0], vertices[i1], vertices[i2]
+        ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        scale = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        row = bytearray(4)
+        for e, (a, b) in enumerate(((i0, i1), (i1, i2), (i2, i0))):
+            users = [u for u in edges[(a, b) if a < b else (b, a)] if u != t_index]
             if len(users) != 1:
-                row.append(0)
-                continue
-            opposite = next(vertices[i] for i in triangles[users[0]] if i not in (a, b))
-            height = _dot(normal, _sub(opposite, pts[0])) / scale
-            row.append(4 if height > 1.0 else 2)
-        out.append(bytes(row) + b"\0")
+                continue  # boundary or non-manifold: 0
+            ox, oy, oz = next(vertices[i] for i in triangles[users[0]] if i not in (a, b))
+            height = (nx * (ox - ax) + ny * (oy - ay) + nz * (oz - az)) / scale
+            row[e] = 4 if height > 1.0 else 2
+        out.append(bytes(row))
     return out
 
 
@@ -344,7 +363,7 @@ def build_sbc(vertices, triangles, group_flags=1, group_id=0, kind=0, triangle_g
         if len(v) != 3 or not all(math.isfinite(c) for c in v):
             invalid("Collision vertices need three finite coordinates.")
     lo, hi = _box(vertices)
-    face_boxes = [_padded(*_box([vertices[i] for i in tri])) for tri in triangles]
+    face_boxes = _face_boxes(vertices, triangles)
     nodes = _build_bvh(face_boxes)
     top = [[0x10, [0, 0, 0, 0], [(lo, hi)] * 4]]
     header = bytearray(0x54)
@@ -421,7 +440,7 @@ def append_collision_part(raw, vertices, triangles, group_index=0, part_group_id
     if model["part_count"] >= 4096:
         invalid("Collision resource already holds the maximum number of parts.")
     lo, hi = _box(vertices)
-    face_boxes = [_padded(*_box([vertices[i] for i in tri])) for tri in triangles]
+    face_boxes = _face_boxes(vertices, triangles)
     part_nodes = _build_bvh(face_boxes)
     part_bounds = [(list(p["box_min"]), list(p["box_max"])) for p in model["parts"]] + [(lo, hi)]
     top_nodes = _build_bvh(part_bounds)
