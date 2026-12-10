@@ -42,7 +42,7 @@ def test_transparent_parts_of_a_tile_become_visible_where_ground_is_drawn():
     assert out[:3] != bytes(3)  # parchment, not the black of the transparent texels
 
 
-def test_variant_tiles_are_drawn_and_drawings_accumulate(stage):  # noqa: F811
+def test_other_floor_tiles_are_left_alone_and_drawings_accumulate(stage):  # noqa: F811
     config, assets, _master = stage
     folder = config.game / "nativePC" / "rom" / "map" / "st900"
     folder.mkdir(parents=True)
@@ -52,7 +52,8 @@ def test_variant_tiles_are_drawn_and_drawings_accumulate(stage):  # noqa: F811
     built = replace_stage_ground(assets, config, 900, spec())
     candidate, mesh = built["archives"][0]["repacked_archive_id"], built["model"]["new_mesh"]
     first = redraw_map_tiles(config, assets, 900, candidate, "st900_md00", mesh, (1.0, 0.0, 0.0))
-    assert sorted(t["variant"] or "" for t in first["tiles"]) == ["", "d01"]
+    assert [t["target"].rsplit("/", 1)[-1] for t in first["tiles"]] == ["map900_0000_ID.arc"]
+    assert first["other_floor_tiles_skipped"] == 1  # the d01 floor
     from ddda_mcp.stage_check import candidate_bases
 
     pairs = [(t["target"], t["repacked_archive_id"]) for t in first["tiles"]]

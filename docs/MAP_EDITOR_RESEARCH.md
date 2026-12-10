@@ -811,6 +811,11 @@ on its own grid (Cassardis: tiles 0002 to 0304 against the map screen's
 0004 to 0505); the map screen's calibration at twice the scale does not
 fit it, so the minimap stays uncalibrated and is not redrawn.
 
+Tile suffixes are map floors: Gran Soren's `map220_0303d01` is blank parchment
+except for one building's lower level with its stairs (13% of its pixels
+drawn), and stage 240 has `u01` to `u03` and `d01a` tiles at many
+positions. Surface ground is drawn on the plain tiles only.
+
 The open world's map (`map\st100`, 66 tiles) did not fit the same way:
 the edge score against wall collision gathered from every cell
 (`map_fit_world.py`) found no placement that traces the coast (best

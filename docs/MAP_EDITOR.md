@@ -470,7 +470,9 @@ z_at_row_0)` draws one mesh of a candidate (for example the `new_mesh`
 that `replace_stage_ground` reports) onto every tile it overlaps: the
 parchment stays, the new ground is shaded by its slope and crossed by
 contour lines every `contour` units. Each touched tile comes back as its
-own private repacked archive, to be applied with the stage's archives.
+own private repacked archive, to be applied with the stage's archives. Tiles with a
+`d<NN>` or `u<NN>` suffix are other floors of the map (a lower level, an
+upper storey) and are left alone.
 
 The calibration is not in the game files and is measured per stage (see
 the research notes). Gran Soren (220, and 230 after the dragon) is `11.6, -17568, -23841`, Cassardis (200) `12.2, -15756, -18803`, the Encampment (210) `11.46, -17447, -11981`. Drawing

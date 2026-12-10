@@ -81,8 +81,10 @@ def redraw_map_tiles(
 ):
     """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives.
 
-    calibration defaults to the stage's entry in KNOWN_CALIBRATIONS. Every tile at a grid position
-    is drawn, including the d<NN> variants. `bases` ({target: (archive id, bytes)}, from
+    calibration defaults to the stage's entry in KNOWN_CALIBRATIONS. Only the plain tile of each
+    grid position is drawn: the d<NN> and u<NN> variants are other floors of the map (a d01 tile of
+    Gran Soren shows one building's lower level on blank parchment), and surface ground does not
+    belong on them; they are listed as skipped. `bases` ({target: (archive id, bytes)}, from
     candidate_bases) makes tiles continue from earlier candidates, so drawings accumulate.
     """
     bases = bases or {}
@@ -127,11 +129,14 @@ def redraw_map_tiles(
     folder = config.game / "nativePC" / "rom" / "map" / f"st{stage}"
     if not folder.is_dir():
         raise ToolFailure("map_missing", f"Stage {stage} has no map tiles.")
-    pattern = re.compile(rf"map{stage}_(\d\d)(\d\d)(?:d\d\d)?_ID\.arc")
-    results = []
+    pattern = re.compile(rf"map{stage}_(\d\d)(\d\d)_ID\.arc")
+    floors = re.compile(rf"map{stage}_\d{{4}}[du]\w+_ID\.arc")
+    results, other_floors = [], []
     for path in sorted(folder.iterdir()):
         match = pattern.fullmatch(path.name)
         if not match:
+            if floors.fullmatch(path.name):
+                other_floors.append(path.name)
             continue
         row, col = int(match.group(1)), int(match.group(2))
         target = path.relative_to(config.game).as_posix()
@@ -164,7 +169,6 @@ def redraw_map_tiles(
             {
                 "target": target,
                 "tile": [row, col],
-                "variant": path.name[len(f"map{stage}_") + 4 : -len("_ID.arc")] or None,
                 "pixels_drawn": touched,
                 "repacked_archive_id": repacked["artifact_id"],
                 "continued_from": bases[target][0] if target in bases else None,
@@ -180,6 +184,7 @@ def redraw_map_tiles(
         "game_path": data.get("game_path"),
         "tiles": results,
         "calibration": {"units_per_pixel": scale, "x_at_column_0": x0, "z_at_row_0": z0},
+        "other_floor_tiles_skipped": len(other_floors),
         "limitations": "Map-screen tiles only (not the minimap's mm tiles, whose scale is not measured). The "
         "calibration is measured, not read from the game, and a wrong one draws the ground in the wrong "
         "place. The drawing is relief shading and contour lines over the existing parchment; old "
