@@ -517,6 +517,16 @@ cells, so they may name encounter sets the game tracks. How a new set
 saves and respawns is not known. Copying NPC entries may duplicate story
 characters.
 
+New ground can also copy the shape of land that exists (`shape_from`, a
+cell name). The terrain model of the block of the same size starting at
+that cell is sampled point for point. It is shifted so its median height
+meets the new land's base height, then hills and the border fit apply as
+usual. The terrain model is used rather than collision, which also holds
+tree trunks, rocks and walls. Copy that cell's objects too
+(`add_world_cell_props` with the same donor) and they stand on the ground
+they were made for: a cloned cell. The viewer has a "shape copied from"
+field.
+
 New ground can use two of the donor's materials (`two_materials`, on by
 default in `add_world_cell`, `new_land` and the viewer). Ground steeper
 than `slope` (rise over run, default 0.6) gets the donor's rock material,
@@ -621,7 +631,8 @@ observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
 cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
 minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
 the old ground between. NC6 is NC4 with the objects of two shipped cells
-on two of the new ones, and NC7 is NC6 with a place name.
+on two of the new ones, and NC7 is NC6 with a place name. NC8 is a single
+cloned cell.
 
 ## The map screen
 

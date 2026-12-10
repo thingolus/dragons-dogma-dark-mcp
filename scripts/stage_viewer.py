@@ -153,6 +153,7 @@ PAGE = """<!doctype html>
  <div class="k">for registered cells that ship no terrain; <button id="lcells">list them</button></div>
  <div>first cell <input id="lcell" size="6" placeholder="48m48n"> block <input id="lcm" size="2" value="1"> by <input id="lcn" size="2" value="1"></div>
  <div>material from <input id="ldonor" size="6" placeholder="49m48n"> height <input id="lbase" size="7" placeholder="auto"></div>
+ <div>shape copied from <input id="lshape" size="6" placeholder="flat"> <span class="k">(a cell with land; good with its objects)</span></div>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
@@ -822,6 +823,7 @@ document.getElementById('lbuild').onclick = async () => {
   }
   if (text('lprop')) body.props = [{cell: text('lpropto') || body.cell, donor: text('lprop')}];
   if (text('lplace')) body.place_name = text('lplace');
+  if (text('lshape')) body.shape_from = text('lshape');
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_land', {method: 'POST',
@@ -1242,6 +1244,7 @@ def new_land_request(body):
         "ambience": body.get("ambience") is True,
         "materials": "auto" if body.get("materials") == "auto" else None,
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
+        "shape_from": body.get("shape_from") if isinstance(body.get("shape_from"), str) else None,
     }
     for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
         value = body.get(key, default)

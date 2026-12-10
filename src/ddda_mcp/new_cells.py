@@ -132,11 +132,39 @@ def check_hills(hills):
             invalid("A hill needs a positive radius and a height within 100,000.")
 
 
-def block_heights(config, m, n, cells_m=1, cells_n=1, base_height=None, hills=(), edge_blend=3000.0):
+def cell_terrain_surface(config, m, n):
+    """(x, z) -> heights of an installed cell's terrain model (cell-local), or None without one."""
+    from .assets import arc_table, unpack_entry
+    from .sbc import model_triangles
+    from .terrain import surface_query
+
+    path = config.game / cell_target(m, n)
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    row = next(
+        (r for r in arc_table(raw) if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{m}m{n}n")),
+        None,
+    )
+    if row is None:
+        return None
+    try:
+        vertices, triangles, _ = model_triangles(unpack_entry(raw, row))
+    except ToolFailure:
+        return None
+    return surface_query(vertices, triangles)
+
+
+def block_heights(
+    config, m, n, cells_m=1, cells_n=1, base_height=None, hills=(), edge_blend=3000.0, shape_from=None
+):
     """Heights over a block of cells from (m, n) north and east: 64 steps per cell, one shared grid.
 
-    Base + hills (world coordinates), fitted to the land outside the block's border. Returns
-    (grid, stats); rows follow z and columns follow x, as in terrain_model.
+    Base + hills (world coordinates), fitted to the land outside the block's border. With
+    shape_from (a cell name), the ground of the block of the same size starting at that cell is
+    copied instead of a flat base: its walked-on ground at the same place in the block, shifted so
+    its median height meets the base height. Returns (grid, stats); rows follow z and columns
+    follow x, as in terrain_model.
     """
     from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
 
@@ -175,20 +203,57 @@ def block_heights(config, m, n, cells_m=1, cells_n=1, base_height=None, hills=()
         invalid("base_height must be a finite number within 1,000,000.")
     check_hills(hills)
     rows, cols = STEPS * cells_m + 1, STEPS * cells_n + 1
+    shape, shape_stats = None, None
+    if shape_from is not None:
+        sm, sn = parse_cell(shape_from)
+        sx, sz = GRID_SCALE * (n - sn), GRID_SCALE * (m - sm)  # new place minus copied place
+        # The visible terrain models of the copied cells: collision also holds trunks, rocks and walls.
+        terrain = {}
+        for cm in range(sm, sm + cells_m):
+            for cn in range(sn, sn + cells_n):
+                terrain[(cm, cn)] = cell_terrain_surface(config, cm, cn)
+        shape = []
+        for r in range(rows):
+            z = z0 + size_z * r / (rows - 1) - sz
+            line = []
+            for c in range(cols):
+                x = x0 + size_x * c / (cols - 1) - sx
+                cm = min(sm + cells_m - 1, int((z - GRID_SCALE * (sm - GRID_BASE)) // GRID_SCALE) + sm)
+                cn = min(sn + cells_n - 1, int((x - GRID_SCALE * (sn - GRID_BASE)) // GRID_SCALE) + sn)
+                surface = terrain.get((cm, cn))
+                found = (
+                    surface(x - GRID_SCALE * (cn - GRID_BASE), z - GRID_SCALE * (cm - GRID_BASE))
+                    if surface
+                    else []
+                )
+                line.append(max(found) if found else None)
+            shape.append(line)
+        known = sorted(v for line in shape for v in line if v is not None)
+        if len(known) < rows * cols // 4:
+            invalid(
+                f"The block at {shape_from} has ground under fewer than a quarter of the points; pick a cell with land."
+            )
+        shift = float(base_height) - known[len(known) // 2]
+        shape = [[None if v is None else v + shift for v in line] for line in shape]
+        shape_stats = {
+            "from": shape_from,
+            "shift": round(shift, 1),
+            "points_without_ground": rows * cols - len(known),
+        }
     grid = []
     for r in range(rows):
         z = z0 + size_z * r / (rows - 1)
         row = []
         for c in range(cols):
             x = x0 + size_x * c / (cols - 1)
-            h = float(base_height)
+            h = float(base_height) if shape is None or shape[r][c] is None else shape[r][c]
             for hill in hills:
                 d = math.hypot(x - hill["x"], z - hill["z"])
                 if d < hill["radius"]:
                     h += hill["height"] * (0.5 + 0.5 * math.cos(math.pi * d / hill["radius"]))
             row.append(h)
         grid.append(row)
-    stats = {"base_height": base_height, "edge_blend": None}
+    stats = {"base_height": base_height, "edge_blend": None, "shape": shape_stats}
     if edge_blend:
         if not 0 < edge_blend <= min(size_x, size_z) / 2:
             invalid("edge_blend is a distance above 0 and at most half the block's shorter side.")
@@ -336,6 +401,7 @@ def new_world_cells(
     ambience=False,
     materials=None,
     slope=0.6,
+    shape_from=None,
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -433,7 +499,9 @@ def new_world_cells(
             invalid('materials is "auto" or {"gentle": mesh, "steep": mesh}.')
     # With ambience, the donor's regional sounds and effects come along (never ones named after the donor).
     extras = [r for r in rows if ambience and r["type_hash"] in AMBIENCE_TYPES and donor_id not in r["name"]]
-    grid, height_stats = block_heights(config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend)
+    grid, height_stats = block_heights(
+        config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend, shape_from
+    )
 
     reports = []
     for m, n in block:
@@ -1032,7 +1100,8 @@ def new_land(assets, config, spec):
     layout_donor (a cell whose layout is copied onto the block's first cell), layout_entries and
     keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells;
     props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props);
-    name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place); waypoints (bool) with spacing, max_slope, minimap, walkable, and
+    name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place);
+    shape_from: a cell whose block of the same size lends its ground shape (block_heights); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
     the rest listed as left out.
@@ -1062,6 +1131,7 @@ def new_land(assets, config, spec):
         ambience=spec.get("ambience", False) is True,
         materials=spec.get("materials", "auto"),
         slope=spec.get("slope", 0.6),
+        shape_from=spec.get("shape_from"),
     )
     archives = list(block["cells"])
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}

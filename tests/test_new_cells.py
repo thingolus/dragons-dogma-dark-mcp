@@ -872,3 +872,28 @@ def test_default_reach_stays_within_its_limit_for_wide_spacing(development):
     ]
     report = link_waypoint_tiles(assets, development, tiles, ground_archive_ids=ids, spacing=1900.0)
     assert report["archives"]
+
+
+def test_shape_from_copies_another_cells_terrain_shifted_to_the_base_height(development):
+    from test_mod_write import donor_mod
+    from test_stage_check import archive
+
+    from ddda_mcp.new_cells import block_heights, cell_target
+    from ddda_mcp.terrain import terrain_model
+
+    donor_world(development)
+    slope = [[100.0 + 20.0 * c for c in range(9)] for _r in range(9)]  # rises eastwards, 100 to 260
+    model, _ = terrain_model(donor_mod(), slope, 10000.0, 10000.0, (0.0, 0.0), 1.0)
+    path = development.game / cell_target(52, 52)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(archive([("scr/st100/model/m50/st100_52m52n", MOD, model)]))
+    grid, stats = block_heights(development, 52, 54, base_height=1000.0, edge_blend=0, shape_from="52m52n")
+    assert stats["shape"]["from"] == "52m52n" and stats["shape"]["points_without_ground"] == 0
+    assert grid[10][-1] - grid[10][0] == pytest.approx(160.0, abs=1e-3)  # the same rise across the cell
+    assert sorted(v for row in grid for v in row)[len(grid) * len(grid[0]) // 2] == pytest.approx(
+        1000.0, abs=3.0
+    )
+    with pytest.raises(ToolFailure):
+        block_heights(
+            development, 52, 54, base_height=1000.0, edge_blend=0, shape_from="60m60n"
+        )  # no land there
