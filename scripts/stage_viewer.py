@@ -37,7 +37,7 @@ from ddda_mcp.new_place import (  # noqa: E402
     replace_world_region,
     save_candidate_record,
 )
-from ddda_mcp.preview import stage_triangles  # noqa: E402
+from ddda_mcp.preview import candidate_points, stage_triangles  # noqa: E402
 from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
@@ -156,7 +156,7 @@ PAGE = """<!doctype html>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
- <div>texture repeats <input id="luv" size="4" value="1"></div>
+ <div>texture repeats <input id="luv" size="4" value="1"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
  <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
  <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
@@ -803,7 +803,7 @@ document.getElementById('lbuild').onclick = async () => {
     cells_n: parseInt(text('lcn')) || 1, base_height: gnum('lbase'), hills: ground.hills,
     edge_blend: gnum('lblend') ?? 0, layout_donor: text('llot') || null,
     waypoints: document.getElementById('lway').checked, name: text('lname') || null,
-    uv_repeat: gnum('luv') ?? 1, keep_set_numbers: document.getElementById('lkeep').checked,
+    uv_repeat: gnum('luv') ?? 1, ambience: document.getElementById('lamb').checked, keep_set_numbers: document.getElementById('lkeep').checked,
     spacing: gnum('lsp') ?? 540, max_slope: gnum('lslope') ?? 1, minimap: document.getElementById('lmini').checked,
     walkable: gnum('lwalk') ?? 0.45, link_waypoints: document.getElementById('llink').checked,
     bridge_old_ground: document.getElementById('lbridge').checked, bridge_distance: gnum('lbd') ?? 6000};
@@ -918,7 +918,7 @@ PAGE3D = """<!doctype html>
  <label><input type="checkbox" id="lmodel" checked> visible model</label>
  <label><input type="checkbox" id="lh"> collision h (walked on)</label>
  <label><input type="checkbox" id="le"> collision e</label>
- <label><input type="checkbox" id="lpts" checked> placements and start positions (installed; interiors)</label>
+ <label><input type="checkbox" id="lpts" checked> placements and start positions (interiors: installed; open world: what the candidates add, waypoints in cyan)</label>
  <label>skip meshes wider than <input id="extent" size="7" value="50000"></label>
  <label>cut away above y <input id="above" size="7" placeholder="nothing"></label>
  <button id="load">load</button>
@@ -976,11 +976,21 @@ let points = null;
 
 async function loadPoints(stage){
   points = null;
-  if (stage === 100 || !document.getElementById('lpts').checked) return 0;
+  if (!document.getElementById('lpts').checked) return 0;
+  const pos = [], col = [];
+  if (stage === 100){
+    // The open world has too many placements to draw; show only what the candidates add.
+    const ids = document.getElementById('cand').value.replace(/[^0-9a-f,]/g, '');
+    if (!ids) return 0;
+    const r = await fetch('/api/candidate_points?ids=' + ids);
+    if (!r.ok) return 0;
+    for (const p of await r.json()){
+      pos.push(...p.position); col.push(...(GROUP_COLORS[p.group] || [0.3, 0.9, 0.95]));
+    }
+  } else {
   const r = await fetch('/api/scene/' + stage);
   if (!r.ok) return 0;
   const scene = await r.json();
-  const pos = [], col = [];
   for (const p of scene.placements){
     if (p.position[0] === null) continue;
     pos.push(...p.position); col.push(...(GROUP_COLORS[p.group] || [1, 1, 1]));
@@ -988,6 +998,7 @@ async function loadPoints(stage){
   for (const s of scene.start_points || []){
     if (!s.used) continue;
     pos.push(...s.position); col.push(...ROLE_COLORS[s.role]);
+  }
   }
   if (!pos.length) return 0;
   const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
@@ -1093,7 +1104,7 @@ async function load(){
     if (name === 'model' || !box) box = {lo: stats.box_min, hi: stats.box_max};
   }
   const shown = await loadPoints(stage);
-  if (shown) notes.push(`${shown} placements and start positions (installed files)`);
+  if (shown) notes.push(stage === 100 ? `${shown} points the candidates add (placements, objects, waypoints)` : `${shown} placements and start positions (installed files)`);
   if (box){
     cam.tx = (box.lo[0] + box.hi[0]) / 2; cam.ty = (box.lo[1] + box.hi[1]) / 2; cam.tz = (box.lo[2] + box.hi[2]) / 2;
     cam.dist = Math.max(box.hi[0] - box.lo[0], box.hi[2] - box.lo[2], 1000) * 0.9;
@@ -1223,6 +1234,7 @@ def new_land_request(body):
         "minimap": body.get("minimap") is not False,
         "link_waypoints": body.get("link_waypoints") is not False,
         "bridge_old_ground": body.get("bridge_old_ground") is True,
+        "ambience": body.get("ambience") is True,
     }
     for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0)):
         value = body.get(key, default)
@@ -1372,6 +1384,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/":
                 page = PAGE.replace("__TOKEN__", TOKEN)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            match = re.fullmatch(r"/api/candidate_points\?ids=([0-9a-f]{32}(?:,[0-9a-f]{32}){0,31})", self.path)
+            if match:
+                with LOCK:
+                    assets = Assets(CONFIG, Artifacts(CONFIG))
+                    found = candidate_points(assets, match.group(1).split(","))
+                return self.send(200, json.dumps(found).encode())
             if self.path == "/api/world_cells":
                 return self.send(200, json.dumps(world_cells(CONFIG)).encode())
             match = re.fullmatch(r"/api/lot_entries/([0-9]{2}m[0-9]{2}n)", self.path)
@@ -1380,7 +1398,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/3d" or self.path.startswith("/3d?"):
                 return self.send(200, PAGE3D.encode(), "text/html; charset=utf-8")
             match = re.fullmatch(
-                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&cell=(\d{1,3}m\d{1,3}n))?(?:&candidate=([0-9a-f]{32}(?:(?:,|%2C)[0-9a-f]{32}){0,15}))?",
+                r"/api/mesh/(\d{1,3})\?layer=(model|h|e)&extent=(\d{1,8})(?:&above=(-?\d{1,8}))?(?:&cell=(\d{1,3}m\d{1,3}n))?(?:&candidate=([0-9a-f]{32}(?:(?:,|%2C)[0-9a-f]{32}){0,31}))?",
                 self.path,
             )
             if match:

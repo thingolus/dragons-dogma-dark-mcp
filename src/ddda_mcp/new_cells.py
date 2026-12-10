@@ -32,6 +32,9 @@ REGISTERED_N = range(30, 70)
 NEW_ARCHIVE = "ddda_new_archive_v1"
 MOD_TYPE, MRL_TYPE, SBC_TYPE, TEX_TYPE = 0x58A15856, 0x2749C8A8, 0x51FC779F, 0x241F5DEB
 SIDE = 65
+# Ambient sound and effect resources a terrain cell carries (XFS sequence, SPAC bank, DNRS, SREQ,
+# zon zone, EFL effect list, epv): shared by the cells of a region, named by region, not by cell.
+AMBIENCE_TYPES = {0x271D08FE, 0x7E33A16C, 0x2D12E086, 0x1BCC4966, 0x1B520B68, 0x6D5AE854, 0x12191BA1}
 STEPS = SIDE - 1
 CELL = 10000.0
 
@@ -286,6 +289,7 @@ def new_world_cells(
     edge_blend=3000.0,
     uv_repeat=1.0,
     template_mesh=None,
+    ambience=False,
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -352,6 +356,8 @@ def new_world_cells(
         material = material_summary(mrl, summary["materials"])
         wanted = {b["path"].lower() for m in material["materials"] for b in m["textures"] if b["path"]}
     textures = [r for r in rows if r["type_hash"] == TEX_TYPE and r["name"].lower() in wanted]
+    # With ambience, the donor's regional sounds and effects come along (never ones named after the donor).
+    extras = [r for r in rows if ambience and r["type_hash"] in AMBIENCE_TYPES and donor_id not in r["name"]]
     grid, height_stats = block_heights(config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend)
 
     reports = []
@@ -379,7 +385,9 @@ def new_world_cells(
                 else out
             )
 
-        entries = [(r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"]) for r in textures]
+        entries = [
+            (r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"]) for r in textures + extras
+        ]
         if mrl_row:
             entries.append((rename(mrl_row["name"]), MRL_TYPE, mrl, mrl_row["quality"]))
         entries.append((rename(model_row["name"]), MOD_TYPE, model, model_row["quality"]))
@@ -422,6 +430,7 @@ def new_world_cells(
         "donor": donor_id,
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
         "textures_copied": len(textures),
+        "ambience_entries": len(extras),
         "donor_parts_missing": [
             name for name, row in (("material", mrl_row), ("second collision", e_row)) if row is None
         ],
@@ -442,10 +451,22 @@ def new_world_cell(
     edge_blend=3000.0,
     uv_repeat=1.0,
     template_mesh=None,
+    ambience=False,
 ):
     """One new cell: new_world_cells for a block of one, with that cell's report at the top level."""
     block = new_world_cells(
-        assets, config, cell, donor_cell, 1, 1, base_height, hills, edge_blend, uv_repeat, template_mesh
+        assets,
+        config,
+        cell,
+        donor_cell,
+        1,
+        1,
+        base_height,
+        hills,
+        edge_blend,
+        uv_repeat,
+        template_mesh,
+        ambience=ambience,
     )
     return {
         **block["cells"][0],
@@ -943,6 +964,7 @@ def new_land(assets, config, spec):
         spec.get("hills") or (),
         spec.get("edge_blend", 3000.0),
         spec.get("uv_repeat", 1.0),
+        ambience=spec.get("ambience", False) is True,
     )
     archives = list(block["cells"])
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}

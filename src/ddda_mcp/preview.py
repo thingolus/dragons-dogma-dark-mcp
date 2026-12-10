@@ -57,8 +57,8 @@ def _archives(config, assets, stage, candidate, cell=None):
                 chosen[path.relative_to(config.game).as_posix()] = (path, (0.0, 0.0))
     # One candidate archive id, or several (a block of new cells, edits to neighbouring cells).
     candidates = [candidate] if isinstance(candidate, str) else list(candidate or ())
-    if len(candidates) > 16:
-        invalid("Give at most 16 candidate archives.")
+    if len(candidates) > 32:
+        invalid("Give at most 32 candidate archives.")
     replacements = {}
     for asset_id in candidates:
         data, raw = assets.read(asset_id, "asset_archive")
@@ -188,3 +188,35 @@ def stage_triangles(
         "box_min": lo,
         "box_max": hi,
     }
+
+
+def candidate_points(assets, candidates, limit=50000):
+    """World positions in candidate archives: layout records by group, and waypoint nodes.
+
+    For the 3D preview of new land: [{"position", "group"}] from every layout (LOT) entry and every
+    waypoint (WAY) entry of the given private archives. Reads only.
+    """
+    from .assets import arc_table, unpack_entry
+    from .game_parameters import parse
+    from .stage_layout import group_name, record_table
+    from .way import parse_way
+
+    if not 1 <= len(candidates) <= 32:
+        invalid("Give 1-32 candidate archives.")
+    points = []
+    for asset_id in candidates:
+        _data, raw = assets.read(asset_id, "asset_archive")
+        for row in arc_table(raw):
+            if row["type_hash"] == 0x15302EF4:
+                payload = unpack_entry(raw, row)
+                values = {f.path: f.value for f in parse(payload)[1]}
+                for index, record in enumerate(record_table(payload)[2]):
+                    position = [values.get(f"$/{index}/mPosition/{axis}") for axis in range(3)]
+                    if None not in position:
+                        points.append({"position": position, "group": group_name(record["type"])})
+            elif row["type_hash"] == 0x5F36B659:
+                for node in parse_way(unpack_entry(raw, row))["nodes"]:
+                    points.append({"position": list(node["position"]), "group": "waypoint"})
+            if len(points) > limit:
+                invalid(f"More than {limit} points; give fewer archives.")
+    return points

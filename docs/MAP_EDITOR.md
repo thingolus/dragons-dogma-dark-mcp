@@ -498,7 +498,9 @@ requires the path to be empty and to be the cell's own terrain path. The
 journaled profile adds the file and deletes it again on restore. The 3D
 preview draws new-cell candidates with their neighbours: give one of them
 as the cell. The candidate box takes several archive ids, separated by
-commas, so a whole block can be seen at once.
+commas, so a whole block can be seen at once. For the open world the points layer
+draws what the candidates add: enemies, objects and lights by group, and
+waypoint nodes in cyan.
 
 Placements come from `add_world_cell_layout(cell, donor_cell,
 ground_archive_id)`. It builds the new cell's layout archive, which is also
@@ -514,6 +516,11 @@ you pass `keep_set_numbers`. Shipped numbers repeat across neighbouring
 cells, so they may name encounter sets the game tracks. How a new set
 saves and respawns is not known. Copying NPC entries may duplicate story
 characters.
+
+With `ambience`, a new cell also carries the donor's ambient sounds and
+effects: the region's sound banks, sound zones and effect lists, which
+shipped cells of a region share by name. Entries named after the donor
+cell are not copied.
 
 Trees, rocks, buildings and lights come from `add_world_cell_props(cell,
 donor_cell, ground_archive_id)`. A cell's objects live in its detail

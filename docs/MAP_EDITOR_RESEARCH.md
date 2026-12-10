@@ -960,6 +960,29 @@ use, `ARCS` references to object archives, and a grass file `PGRS`
 (type 0x11c35522, not decoded) named after the cell. All 20,511 object
 positions lie inside their own cell, in world coordinates.
 
+Grass (`PGRS`, type 0x11c35522, one file per cell in its detail archive,
+330 files), partly read:
+
+- Header: `PGRS`, u32 0x03050009, 0, 1, -1. Then seven floats (4.0,
+  1000.0, 0.2, 1.0, 0.3, 1.0, 1.0; perhaps density, draw distance and
+  scales), a u32 0, and the cell's box: min x, y, z and max x, y, z,
+  cell-local in x and z with world heights.
+- At offset 76 a chunk count (0-9; 96 files have none and are 191 bytes).
+  The file ends with three length-prefixed grass model paths
+  (`scr\st100\model\grass\...`); every file names exactly three.
+- After the count come 16 bytes that look like a hash, a root box, and
+  for each chunk two identical runs of 25 nodes of 48 bytes. Between the
+  runs is a 28-byte header: a total, two type totals, the third type's
+  count, then 0, 1, 3.
+- A node is a box (min x, y, z, max x, y, z; empty nodes store an
+  inverted FLT_MAX box) and three (start, count) pairs, one per grass
+  model, into the chunk's instance block. Starts accumulate within a
+  type, and each type's starts begin after the previous type's total.
+- The instance block that follows (about 7 bytes per instance) is not
+  decoded. Its 8-byte groups look like texture-compressed blocks rather
+  than positions, so grass cannot be moved or generated yet. New cells
+  get none.
+
 How the game decides which cells to load is not known: it might open each
 registered path and skip missing files, or keep a separate record of the
 cells that exist. Candidate NC1 tells these apart. If the new land appears,

@@ -652,3 +652,46 @@ def test_new_land_reports_shipped_archives_that_hold_only_a_minimap(development)
     reasons = {x["tile"]: x["reason"] for x in report["left_out"]}
     assert "only a minimap" in reasons["51m54n"]
     assert "51m54n" not in report["shipped_tiles"]
+
+
+def test_ambience_brings_the_donors_regional_sounds_but_nothing_named_after_it(development):
+    from test_stage_check import archive
+
+    donor_world(development)
+    path = development.game / "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc"
+    raw = path.read_bytes()
+    extra = [
+        ("sound/se/stage/st100/f05_01/bg_st100_f05_01", 0x2D12E086, b"DNRS" + bytes(12)),
+        ("sound/se/stage/st100/x/bg_st100_51m52n", 0x2D12E086, b"DNRS" + bytes(12)),
+    ]
+    path.write_bytes(
+        archive([(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)] + extra)
+    )
+    assets = Assets(development, Artifacts(development))
+    plain = new_world_cell(assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0)
+    loud = new_world_cell(
+        assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0, ambience=True
+    )
+    assert plain["ambience_entries"] == 0 and loud["ambience_entries"] == 1
+    _, packed = assets.read(loud["repacked_archive_id"], "asset_archive")
+    names = [r["name"] for r in arc_table(packed)]
+    assert "sound/se/stage/st100/f05_01/bg_st100_f05_01" in names and not any(
+        "bg_st100_51m52n" in n for n in names
+    )
+    assert loud["verdict"] == "clean"
+
+
+def test_candidate_points_lists_layout_records_and_waypoint_nodes(development):
+    from ddda_mcp.new_cells import new_cell_waypoints
+    from ddda_mcp.preview import candidate_points
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    ground = new_world_cell(assets, development, "51m53n", "51m52n", base_height=10.0, edge_blend=0)
+    tile = new_cell_waypoints(
+        assets, development, "51m53n", [ground["repacked_archive_id"]], spacing=1000.0, minimap=False
+    )
+    points = candidate_points(assets, [ground["repacked_archive_id"], tile["repacked_archive_id"]])
+    assert len(points) == tile["nodes"] and {p["group"] for p in points} == {"waypoint"}
+    with pytest.raises(ToolFailure):
+        candidate_points(assets, [])
