@@ -21,7 +21,7 @@ from .common import ToolFailure
 INK = (78, 56, 38)
 # Measured map-screen calibrations: stage -> (world units per pixel, x at tile column 0, z at row 0).
 # docs/MAP_EDITOR_RESEARCH.md, "Interior maps", says how each was measured.
-KNOWN_CALIBRATIONS = {220: (11.6, -17568.0, -23841.0)}
+KNOWN_CALIBRATIONS = {200: (12.2, -15756.0, -18803.0), 220: (11.6, -17568.0, -23841.0)}
 LIGHT = (0.45, 0.8, 0.4)
 
 
