@@ -168,6 +168,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The 45m51n area at the automatic border height with a name, an enemy set and a donor's objects written into the cell's own shipped detail archive (textures only) | Banner and goblins work; no objects | NC83 |
 | The same, objects hosted in neighbour 46m51n's detail archive, which holds layouts | Trees, bushes and rocks on the area | NC84 |
 | Sea scenery cell 60m53n rebuilt at 30,350 with two hills, a door onto it | A sand island in the sea, a clean beach at the cell's edge; wading out, the Brine takes the party to the mainland | NC85 |
+| The same island with `ground_from: "50m46n"` | Drawn in the forest cell's grass; three loose textures in the candidate | NC86 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

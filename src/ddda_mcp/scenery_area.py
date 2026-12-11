@@ -275,6 +275,8 @@ def scenery_area(assets, config, spec):
     beside the area, so the two can be walked between; left out, the area keeps its current shape), hills
     [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
     uv_repeat (default 8), materials ("auto" for the cell's grass and rock by `slope`);
+    ground_from (a shipped cell such as "50m46n": the ground is drawn in that cell's grass and
+    rock instead of the area's own material, with the textures they need);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
     to_entry, size}} and guards [{set, at, radius, any_hour, cell}] as in new_land, except that here
     enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have
@@ -306,7 +308,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props", "name",
+        "max_slope", "walkable", "props", "name", "ground_from",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -393,6 +395,7 @@ def scenery_area(assets, config, spec):
             "edge_blend": spec.get("edge_blend", 2500.0),
             "uv_repeat": spec.get("uv_repeat", 8.0),
             "materials": spec.get("materials"),
+            "ground_from": spec.get("ground_from"),
             "slope": spec.get("slope", 0.6),
             "cut_walls": not spec.get("keep_walls", False),
             "drape_waypoints": True,
@@ -580,11 +583,19 @@ def scenery_area(assets, config, spec):
                 drawn[tile["target"]] = tile
         report["map_tiles"] = list(drawn.values())
         archives += report["map_tiles"]
+    if spec.get("ground_from"):
+        # The borrowed materials' base colours stream from area packs; away from the donor's region
+        # the game asks for them as loose files (see area_texture_files).
+        from .new_cells import area_texture_files, ground_donor
+
+        bound = set(ground_donor(config, spec["ground_from"])["bound"])
+        report["ground_from"] = spec["ground_from"]
+        report["loose_textures"] = area_texture_files(assets, config, bound)
     if len(archives) > MAX_TRIAL_ARCHIVES:
         invalid(
             f"This area needs {len(archives)} archives; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
         )
-    report["archives"] = archives
+    report["archives"] = archives + report.get("loose_textures", [])
     report["verified"] = VERIFIED
     report["limitations"] = (
         "The region models are only lowered under the new ground, never raised, so ground built higher than the "

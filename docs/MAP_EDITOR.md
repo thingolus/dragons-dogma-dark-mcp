@@ -861,6 +861,15 @@ party and washed it ashore on the mainland, as on the game's own coast.
 The ground takes the seabed's sand; an island is reached by a door
 (`entrance`).
 
+`ground_from` names a shipped cell whose grass and rock the new ground
+is drawn in, for areas whose own cell has sand or a single rock material.
+The two materials and the textures they bind are copied into the cell's
+archive, and their base colours, which the game streams from area packs,
+are added to the candidate as loose texture files. In game (NC86) the
+island on 60m53n with `ground_from: "50m46n"` was green with that cell's
+grass. Cells with both a grass and a rock mesh qualify; others are
+refused with a message.
+
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 

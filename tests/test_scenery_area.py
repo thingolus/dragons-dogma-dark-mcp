@@ -232,3 +232,68 @@ def test_a_sea_cell_whose_collision_has_no_floor_group_becomes_an_island(develop
     assert ground_heights(development, 100, 25000.0, 15000.0, {}, {CELL: raw})["heights"] == [
         pytest.approx(400.0, abs=0.5)
     ]
+
+
+def test_ground_from_draws_the_area_in_another_cells_grass_and_rock(development):
+    from test_mrl import BASE_SLOT, build_mrl
+    from test_stage_check import archive as plain_archive
+
+    from ddda_mcp.mrl import material_summary
+
+    open_world(development)
+    path = development.game / CELL
+    shipped = path.read_bytes()
+    rows = arc_table(shipped)
+    model = unpack_entry(shipped, next(r for r in rows if r["type_hash"] == MOD_TYPE))
+    names = model_summary(model)["materials"]
+    back = chr(92)
+    folder = back.join(["scr", "st100", "model", "textures", "High", ""])
+    own, far = folder + "t00_sand_BM", folder + "t00_grass_rock_NM"
+
+    def cell(m, n, texture):
+        # the same model under another cell's name, with a material file binding one texture
+        tail = f"st100_{m}m{n}n"
+        entries = [(texture, 0x241F5DEB, b"TEX" + bytes(1) + texture.encode())]
+        for r in rows:
+            name = r["name"].replace("51m52n", f"{m}m{n}n")
+            if r["type_hash"] != 0x2749C8A8:
+                entries.append((name, r["type_hash"], unpack_entry(shipped, r)))
+        entries.append(
+            (
+                back.join(["scr", "st100", "model", "m50", tail]),
+                0x2749C8A8,
+                build_mrl([texture], [(nm, [(3, 1, BASE_SLOT)]) for nm in names]),
+            )
+        )
+        return plain_archive(entries)
+
+    path.write_bytes(cell(51, 52, own))
+    donor = development.game / CELL.replace("51m52n", "51m53n")
+    donor.write_bytes(cell(51, 53, far))
+    assets = Assets(development, Artifacts(development))
+    report = scenery_area(
+        assets,
+        development,
+        {
+            "cell": "51m52n",
+            "base_height": 250.0,
+            "edge_blend": 0,
+            "ground_from": "51m53n",
+            "allow_walked": True,
+        },
+    )
+    made = {a["target"]: a for a in report["archives"]}
+    raw = assets.read(made[CELL]["repacked_archive_id"], "asset_archive")[1]
+    after = arc_table(raw)
+    assert after[0]["name"] == far and sum(1 for r in after if r["name"] == far) == 1
+    new_model = model_summary(unpack_entry(raw, next(r for r in after if r["type_hash"] == MOD_TYPE)))
+    new_mrl = unpack_entry(raw, next(r for r in after if r["type_hash"] == 0x2749C8A8))
+    (mesh,) = new_model["meshes"]  # the old meshes are gone; the ground is one mesh in the brought material
+    bound = {
+        m["name"]: [t["path"] for t in m["textures"]]
+        for m in material_summary(new_mrl, new_model["materials"])["materials"]
+    }
+    assert mesh["material"].endswith("_n") and bound[mesh["material"]] == [far]
+    assert report["ground_from"] == "51m53n" and report["loose_textures"] == []  # no area packs in this world
+    with pytest.raises(ToolFailure, match="no terrain archive"):
+        scenery_area(assets, development, {"cell": "51m52n", "base_height": 250.0, "ground_from": "40m40n"})

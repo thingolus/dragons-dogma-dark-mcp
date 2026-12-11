@@ -1671,6 +1671,11 @@ engine's origin shifts (world z 20,000 is the border):
   so the ground ends at the water line. In game the party arrived on sand at 30,532, walked over
   the 900-high hill, down to the edge at 30,040 where sand meets water in a straight beach, and
   on into the sea of the next cell, where the Brine took it and it woke on the mainland.
+- NC86, borrowed ground: a cell's material file binds normal maps held in the cell archive and
+  base colours held in area packs (50m46n: `f03_grass00_BM` and `f05_rock15_BM` in packs 03-05,
+  `f05_rock15_NM` in the archive). `ground_from` copies the donor's grass and rock materials into
+  the rebuilt cell's model and material file, its archive textures into the cell archive, and the
+  pack textures in as loose files. In game the island on 60m53n was green; no load stop.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

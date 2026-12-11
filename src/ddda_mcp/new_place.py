@@ -271,7 +271,32 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
     elif spec.get("materials") is not None:
         invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
-    if layers:
+    borrowed = None
+    if spec.get("ground_from"):
+        # Grass and rock of another cell: its materials, and the textures they bind, come into this
+        # cell's model, material file and archive (a sea cell has sand and nothing else).
+        from .new_cells import borrow_ground, ground_donor
+
+        mrl_row = next(
+            (r for r in arc_table(base) if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]), None
+        )
+        if stage != 100 or mrl_row is None or (spec["size_x"], spec["size_z"]) != (10000, 10000):
+            invalid("ground_from applies to a whole open-world cell whose model has a material file.")
+        old_mrl = unpack_entry(base, mrl_row)
+        model, new_mrl, new_textures, parts = borrow_ground(
+            donor,
+            old_mrl,
+            [r["name"] for r in arc_table(base) if r["type_hash"] == 0x241F5DEB],
+            ground_donor(config, spec["ground_from"]),
+            heights,
+            spec.get("template_mesh"),
+            spec.get("uv_repeat", 1.0),
+            spec.get("slope", 0.6),
+        )
+        appended = len(parts)
+        terrain_stats = {"appended": appended, "parts": parts, "ground_from": spec["ground_from"]}
+        borrowed = (mrl_row["index"], new_mrl, new_textures)
+    elif layers:
         from .terrain import terrain_model_layers
 
         model, terrain_stats = terrain_model_layers(
@@ -313,6 +338,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
     # Collision: add the new ground to the floor group, then cut the old floor out of the other parts
     # (in that order, so a file that is nothing but floor never has to become empty in between).
     replaced = {row_of_model["index"]: (model, "ddda_mod_0212_terrain_v1")}
+    if borrowed:
+        replaced[borrowed[0]] = (borrowed[1], "ddda_hosted_materials_v1")
     collision_report, physics = [], None
     for name in collision_names:
         raw = unpack_entry(base, collisions[name])
@@ -450,7 +477,27 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                 {"index": index, "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}
             )
         repacked = assets.repack(opened_archive["artifact_id"], replacements)
-        _, packed = assets.read(repacked["artifact_id"], "asset_archive")
+        meta, packed = assets.read(repacked["artifact_id"], "asset_archive")
+        if archive_target == target and borrowed and borrowed[2]:
+            # the brought materials' textures go in front, as shipped archives order them
+            from .new_cells import build_archive, packed_of
+
+            kept = [
+                (r["name"], r["type_hash"], unpack_entry(packed, r), r["quality"], packed_of(packed, r))
+                for r in arc_table(packed)
+            ]
+            packed = build_archive(list(borrowed[2]) + kept)
+            repacked = assets.blob(
+                packed,
+                {
+                    "game_path": archive_target,
+                    "entries": arc_table(packed),
+                    "base_id": repacked["artifact_id"],
+                    "base_sha256": meta["sha256"],
+                    "changes": [],
+                },
+                "asset_archive",
+            )
         # Cell archives hold cell-local geometry; the check must compare placements in that space.
         check = validate(packed, (config.game / archive_target).read_bytes(), cell_local="/split/" in archive_target)
         built[archive_target] = packed
@@ -888,6 +935,7 @@ def replace_world_region(assets, config, spec):
                     "origin": [cx, cz],
                     "uv_repeat": spec.get("uv_repeat", 1.0),
                     "materials": spec.get("materials"),
+                    "ground_from": spec.get("ground_from"),
                     "slope": spec.get("slope", 0.6),
                     "template_mesh": next(mesh["mesh"] for mesh in model["meshes"] if mesh["writable"]),
                     "remove_meshes": [mesh["mesh"] for mesh in model["meshes"]],

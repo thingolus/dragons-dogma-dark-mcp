@@ -134,6 +134,98 @@ def grass_and_rock(model_raw, mrl_raw):
     return (gentle, steep) if gentle is not None and steep is not None else None
 
 
+def ground_donor(config, cell):
+    """A shipped cell's grass and rock materials, for ground built elsewhere (borrow_ground).
+
+    {donor, model, mrl, gentle, steep, textures: archive entries the two materials bind}. Refused
+    when the cell has no terrain archive, no material file, or no writable grass and rock meshes.
+    """
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mrl import material_summary
+
+    m, n = parse_cell(cell)
+    path = config.game / cell_target(m, n)
+    if not path.is_file():
+        invalid(f"Cell {cell} has no terrain archive to take ground materials from.")
+    raw = path.read_bytes()
+    rows = arc_table(raw)
+    tail = f"st100_{m}m{n}n"
+    model_row = next((r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(tail)), None)
+    mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(tail)), None)
+    if model_row is None or mrl_row is None:
+        invalid(f"Cell {cell} has no terrain model with a material file.")
+    model, mrl = unpack_entry(raw, model_row), unpack_entry(raw, mrl_row)
+    layers = grass_and_rock(model, mrl)
+    if layers is None:
+        invalid(f"Cell {cell} has no writable grass and rock meshes; name a cell of green hills.")
+    summary = model_summary(model)
+    used = {summary["meshes"][i]["material"] for i in layers}
+    wanted = {
+        b["path"].lower()
+        for entry in material_summary(mrl, summary["materials"])["materials"]
+        if entry["name"] in used
+        for b in entry["textures"]
+        if b["path"]
+    }
+    return {
+        "donor": f"{m}m{n}n",
+        "bound": sorted(wanted),
+        "model": model,
+        "mrl": mrl,
+        "gentle": layers[0],
+        "steep": layers[1] if layers[1] != layers[0] else None,
+        "textures": [
+            (r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r))
+            for r in rows
+            if r["type_hash"] == TEX_TYPE and r["name"].lower() in wanted
+        ],
+    }
+
+
+def borrow_ground(model_raw, mrl_raw, held_textures, ground, heights, template, uv_repeat=8.0, slope=0.6):
+    """Add a cell-sized heightfield to a cell's model in another cell's grass and rock materials.
+
+    ground is ground_donor's result. Returns (model, material file, texture entries the archive
+    lacks, parts [{part, mesh, triangles, material}]). The materials come into the material file
+    under their own names, or with _n added when the name is taken.
+    """
+    from .mod_mesh import model_summary
+    from .mod_write import add_material_name
+    from .mrl import append_materials, name_hash, parse_mrl
+    from .terrain import append_ground
+
+    summary = model_summary(model_raw)
+    donor_meshes = {mesh["mesh"]: mesh for mesh in model_summary(ground["model"])["meshes"]}
+    taken = {m["name_hash"] for m in parse_mrl(mrl_raw)["materials"]} | {
+        name_hash(name) for name in summary["materials"]
+    }
+    out, names, wanted, specs = model_raw, {}, [], {}
+    for part in ("gentle", "steep"):
+        mesh = ground.get(part)
+        if mesh is None:
+            continue
+        source = donor_meshes[mesh]["material"]
+        if source not in names:
+            name = source
+            while name_hash(name) in taken:
+                name += "_n"
+            taken.add(name_hash(name))
+            out, index = add_material_name(out, name)
+            names[source] = (name, index)
+            wanted.append((source, name))
+        specs[part] = {"template": template, "foreign": (ground["model"], mesh, names[source][1])}
+    new_mrl, mrl_report = append_materials(mrl_raw, ground["mrl"], wanted)
+    out, parts = append_ground(out, heights, (0.0, 0.0), uv_repeat, specs["gentle"], specs.get("steep"), slope)
+    material_of = {v[1]: v[0] for v in names.values()}
+    for part in parts:
+        part["material"] = material_of[specs[part["part"]]["foreign"][2]]
+    bound = {path.lower() for m in mrl_report["materials"] for path in m["textures"]}
+    held = {name.lower() for name in held_textures}
+    textures = [e for e in ground["textures"] if e[0].lower() in bound and e[0].lower() not in held]
+    return out, new_mrl, textures, parts
+
+
 def parse_cell(cell):
     match = re.fullmatch(r"(\d{2})m(\d{2})n", cell or "")
     if match is None:
@@ -835,7 +927,7 @@ LOOSE_TEXTURE = "ddda_loose_texture_v1"
 LOOSE_TEXTURE_ROOT = "nativePC/scr/st100/model/textures/"
 
 
-def area_texture_files(assets, config):
+def area_texture_files(assets, config, only=None):
     """The open world's area-pack textures as loose files: [{target, repacked_archive_id, loose}].
 
     Terrain base colours stream from area_index*_high.arc, chosen by the region the player is
@@ -843,7 +935,8 @@ def area_texture_files(assets, config):
     texture, falls back to nativePC/<resource path>.tex and stops with a fatal "Failed open
     file" when that is missing. In-game (11 December 2026) the 73 textures of the six packs
     supplied this way let the game arrive and run on new land. The files are copies of the
-    installed packs' entries (about 52 MB), private like every other candidate.
+    installed packs' entries (about 52 MB), private like every other candidate. only (lower-case
+    entry names) narrows the list to those textures.
     """
     from .assets import arc_table, unpack_entry
 
@@ -860,6 +953,7 @@ def area_texture_files(assets, config):
                 row["type_hash"] != TEX_TYPE
                 or not target.startswith(LOOSE_TEXTURE_ROOT)
                 or target.lower() in seen
+                or (only is not None and row["name"].lower() not in only)
             ):
                 continue
             seen.add(target.lower())
