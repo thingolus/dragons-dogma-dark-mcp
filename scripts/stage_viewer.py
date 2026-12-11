@@ -126,7 +126,11 @@ PAGE = """<!doctype html>
  <div class="k">add to collision</div><div id="gcoll"></div>
  <div>map clicks <select id="gmode" style="width:auto"><option value="off">do nothing here</option>
   <option value="area">drag the ground area</option><option value="hill">add a hill</option>
-  <option value="newcell">pick the new-land cell</option></select></div>
+  <option value="newcell">pick the new-land cell</option>
+  <option value="door">new land: put the way-in door here</option>
+  <option value="arrive">new land: arrive here</option>
+  <option value="back">new land: put the way back here</option>
+  <option value="guard">new land: put the enemies here</option></select></div>
  <div>grid <select id="gside" style="width:auto"><option>17</option><option selected>33</option>
   <option>65</option></select> base height <input id="gbase" size="6" value="0"></div>
  <div>hill height <input id="ghh" size="6" value="200"> radius <input id="ghr" size="6" value="500"></div>
@@ -155,7 +159,7 @@ PAGE = """<!doctype html>
  <div>material from <input id="ldonor" size="6" placeholder="49m48n"> height <input id="lbase" size="7" placeholder="auto"></div>
  <div>shape copied from <input id="lshape" size="6" placeholder="flat"> <span class="k">(a cell with land; good with its objects)</span></div>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
- <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
+ <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell; the "new land:" choices there fill the door, arrival, way back and enemy fields below;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
  <div>texture repeats <input id="luv" size="4" value="8"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
  <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
@@ -370,6 +374,7 @@ function drawGround(){
     ctx.beginPath(); ctx.arc(sx, sz, hill.radius * view.scale, 0, 7); ctx.stroke();
     ctx.fillText((hill.height > 0 ? '+' : '') + hill.height, sx + 4, sz - 4);
   }
+  drawLandSpots();
 }
 
 function showHills(){
@@ -562,6 +567,7 @@ canvas.addEventListener('click', e => {
   if (moved) return;
   if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (groundMode() === 'newcell' && scene){ pickLandCell(...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (['door', 'arrive', 'back', 'guard'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (copySource && scene){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
     if (copies.length >= 100){ document.getElementById('result').textContent = 'at most 100 copies'; return; }
@@ -764,6 +770,39 @@ function drawLand(){
     ctx.save(); ctx.fillStyle = 'rgba(126,231,135,0.18)'; ctx.fillRect(ax, az, bx - ax, bz - az);
     ctx.strokeStyle = '#7ee787'; ctx.lineWidth = 2; ctx.strokeRect(ax, az, bx - ax, bz - az); ctx.restore();
     ctx.fillStyle = '#7ee787'; ctx.fillText('new land ' + b.cm + ' x ' + b.cn, ax + 4, az + 14);
+  }
+}
+const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies']};
+async function pickLandSpot(kind, x, z){
+  const out = document.getElementById('lresult'), [fx, fz] = LAND_SPOTS[kind];
+  document.getElementById(fx).value = Math.round(x); document.getElementById(fz).value = Math.round(z);
+  draw();
+  if (kind !== 'door' && scene.stage !== 100){ out.textContent = 'this spot is in the open world: load stage 100 to pick it'; return; }
+  if (kind === 'guard' && !document.getElementById('lgset').value) document.getElementById('lgset').value = 25;
+  if (kind !== 'door' && kind !== 'guard') return;
+  out.textContent = 'reading ground height…';
+  try {
+    const r = await fetch(`/api/height/${scene.stage}?x=${Math.round(x)}&z=${Math.round(z)}`);
+    const body = await r.json();
+    const top = r.ok && body.heights.length ? Math.max(...body.heights) : null;
+    if (kind === 'door'){
+      document.getElementById('ldstage').value = scene.stage;
+      if (top !== null) document.getElementById('ldy').value = Math.round(top - 100);
+      out.textContent = top !== null ? 'door floor set 100 under the ground there' : 'no ground found there: type the door floor height (y)';
+    } else {
+      out.textContent = top !== null ? 'enemies will stand on shipped ground there' : 'no shipped ground there: enemies appear only on shipped land, so pick a spot across the border';
+    }
+  } catch (err) { out.textContent = 'ground height unavailable'; }
+}
+function drawLandSpots(){
+  if (!scene) return;
+  for (const [kind, [fx, fz, label]] of Object.entries(LAND_SPOTS)){
+    const x = parseFloat(document.getElementById(fx).value), z = parseFloat(document.getElementById(fz).value);
+    if (!isFinite(x) || !isFinite(z)) continue;
+    if (kind === 'door' ? parseInt(document.getElementById('ldstage').value) !== scene.stage : scene.stage !== 100) continue;
+    const [px, py] = worldToScreen(x, z);
+    ctx.strokeStyle = ctx.fillStyle = kind === 'guard' ? '#ff5d5d' : '#7ee0ff'; ctx.lineWidth = 2;
+    ctx.strokeRect(px - 6, py - 6, 12, 12); ctx.font = '11px sans-serif'; ctx.fillText(label, px + 9, py + 4);
   }
 }
 function pickLandCell(x, z){

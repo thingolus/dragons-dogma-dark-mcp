@@ -738,8 +738,11 @@ group is cloned into a free number with its areas moved along. The game
 shipped three free numbers, so at most three copies fit. A group's story
 conditions come along with the copy and are reported.
 
-In a `new_land` spec the same is `guards` (the viewer's New land panel
-has the fields "enemies at the border"):
+In a `new_land` spec the same is `guards`. The viewer's New land panel
+has the fields "enemies at the border"; with "map clicks" set to one of
+the "new land:" choices, a click on the map fills the door, the arrival,
+the way back or the enemies' place, reads the ground height for the door
+and says when the enemies' place is not on shipped ground:
 
 ```json
 "guards": [{"set": 25, "at": [104000, 9300], "any_hour": true}]
