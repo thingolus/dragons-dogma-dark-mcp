@@ -293,3 +293,28 @@ def test_unwritable_formats_are_refused_or_fall_back_to_the_reviewed_one():
         append_static_mesh(odd, records, TRIANGLES)
     # a format hash with the wrong record size is not treated as writable
     assert writable_format(donor_in(0xA7D7D036, 24)) == FORMAT
+
+
+def test_a_material_name_is_added_and_a_mesh_can_take_another_models_material():
+    from ddda_mcp.mod_write import add_material_name, append_static_mesh, encode_vertex
+
+    host = donor_mod()
+    other = donor_in(0xD8297028, 24)
+    before = parse_mod(host)
+    out, index = add_material_name(host, "brought_grass")
+    model = parse_mod(out)
+    assert index == before["material_count"] and model["materials"] == before["materials"] + ["brought_grass"]
+    for old, new in zip(before["meshes"], model["meshes"], strict=True):
+        assert mesh_positions(host, before, old) == mesh_positions(out, model, new)
+    records = [
+        encode_vertex(p, (0.0, 1.0, 0.0), vertex_format=0xD8297028)
+        for p in ((0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 0.0, 10.0))
+    ]
+    out = append_static_mesh(out, records, [(0, 2, 1)], foreign=(other, 0, index))
+    added = parse_mod(out)["meshes"][-1]
+    assert added["material"] == index and added["format"] == 0xD8297028 and added["stride"] == 24
+    assert added["group"] == before["meshes"][0]["group"]
+    with pytest.raises(ToolFailure):
+        add_material_name(out, "brought_grass")  # already there
+    with pytest.raises(ToolFailure):
+        append_static_mesh(out, records, [(0, 2, 1)], foreign=(other, 0, 99))

@@ -1321,3 +1321,30 @@ def test_enemy_sets_copied_to_new_land_get_a_cloned_group_and_the_hosts_layout_a
     # the life area moved one cell east with the set
     assert values["$/groups/1/mLifeAreaArray/0/0/mVertex/0"] == 10100.0
     assert values["$/groups/0/mLifeAreaArray/0/0/mVertex/0"] == 100.0
+
+
+def test_hosted_ground_can_take_the_donors_material_into_the_hosts_model_and_material_file(development):
+    from ddda_mcp.mrl import material_summary
+    from ddda_mcp.new_cells import new_world_cells
+
+    config = development
+    texture = donor_world(development)
+    assets = Assets(config, Artifacts(config))
+    report = new_world_cells(
+        assets, config, "50m52n", "51m52n", base_height=10.0, edge_blend=0, ground="donor"
+    )
+    (host,) = report["collision_hosts"]
+    _, raw = assets.read(host["repacked_archive_id"], "asset_archive")
+    rows = arc_table(raw)
+    model = model_summary(
+        unpack_entry(raw, next(r for r in rows if r["type_hash"] == MOD and r["name"].endswith("st100_51m52n")))
+    )
+    mrl = unpack_entry(raw, next(r for r in rows if r["type_hash"] == MRL))
+    (ground,) = host["ground_meshes"]
+    # here the donor is also the host, so the brought material gets a new name beside the original
+    assert ground["material"].endswith("_n") and ground["from"] == "51m52n"
+    assert model["materials"][-1] == ground["material"]
+    assert model["meshes"][ground["mesh"]]["material"] == ground["material"]
+    bound = {m["name"]: [t["path"] for t in m["textures"]] for m in material_summary(mrl, model["materials"])["materials"]}
+    assert bound[ground["material"]] == [texture]
+    assert sum(1 for r in rows if r["type_hash"] == TEX and r["name"] == texture) == 1  # not duplicated

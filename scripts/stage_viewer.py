@@ -159,6 +159,7 @@ PAGE = """<!doctype html>
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
  <div>texture repeats <input id="luv" size="4" value="1"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
  <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
+ <div><label title="Without grass and rock: use the donor cell's ground material instead of the neighbouring cell's"><input type="checkbox" id="lgdonor"> one material: the donor's</label></div>
  <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
  <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
@@ -807,7 +808,7 @@ document.getElementById('lbuild').onclick = async () => {
     edge_blend: gnum('lblend') ?? 0, layout_donor: text('llot') || null,
     waypoints: document.getElementById('lway').checked, name: text('lname') || null,
     uv_repeat: gnum('luv') ?? 1, ambience: document.getElementById('lamb').checked,
-    materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, keep_set_numbers: document.getElementById('lkeep').checked,
+    materials: document.getElementById('lmat').checked ? 'auto' : null, ground: document.getElementById('lgdonor').checked ? 'donor' : 'host', slope: gnum('lrock') ?? 0.6, keep_set_numbers: document.getElementById('lkeep').checked,
     spacing: gnum('lsp') ?? 540, max_slope: gnum('lslope') ?? 1, minimap: document.getElementById('lmini').checked,
     walkable: gnum('lwalk') ?? 0.45, link_waypoints: document.getElementById('llink').checked,
     bridge_old_ground: document.getElementById('lbridge').checked, bridge_distance: gnum('lbd') ?? 6000};
@@ -1246,6 +1247,7 @@ def new_land_request(body):
         "ambience": body.get("ambience") is True,
         "map": body.get("map") is True,
         "materials": "auto" if body.get("materials") == "auto" else None,
+        "ground": "donor" if body.get("ground") == "donor" else "host",
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
         "shape_from": body.get("shape_from") if isinstance(body.get("shape_from"), str) else None,
     }

@@ -503,8 +503,38 @@ def deform_heights(raw, delta, gradient_step=4.0):
     return result, stats
 
 
-def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None):
+def add_material_name(raw, name):
+    """Add a material name to a model's material list; returns (raw, material index).
+
+    No mesh uses it yet. The mesh table and buffers move down by one 128-byte name.
+    """
+    model = parse_mod(raw)
+    groups_off, materials_off, mesh_off, vbuf_off, ibuf_off, end_off = struct.unpack_from("<6I", raw, 0x28)
+    count = model["material_count"]
+    if groups_off != 0x84 or mesh_off != materials_off + 128 * count or len(raw) != end_off + 4:
+        invalid("Model does not use the reviewed static layout.")
+    try:
+        encoded = name.encode("ascii")
+    except UnicodeError:
+        encoded = b""
+    if not 1 <= len(encoded) <= 127 or name in model["materials"] or count >= 0xFFF:
+        invalid("A material name is 1-127 ASCII characters and new to the model.")
+    header = bytearray(raw[:0x84])
+    struct.pack_into("<H", header, 10, count + 1)
+    struct.pack_into("<4I", header, 0x30, mesh_off + 128, vbuf_off + 128, ibuf_off + 128, end_off + 128)
+    out = bytes(header) + raw[0x84:mesh_off] + encoded.ljust(128, b"\0") + raw[mesh_off:]
+    check = parse_mod(out)
+    if check["materials"] != model["materials"] + [name] or check["mesh_count"] != model["mesh_count"]:
+        invalid("Model did not read back with one more material name.")
+    return out, count
+
+
+def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None, foreign=None):
     """Add one mesh to a multi-mesh model, leaving every existing mesh's bytes unchanged.
+
+    With foreign = (other model bytes, its mesh number, material index in this model), the entry
+    words and vertex format come from that other model's mesh and the mesh gets the named
+    material; group and LOD still come from the template mesh of this model.
 
     The new mesh copies material, group, LOD and unexplained entry words from
     a template mesh (default: the first mesh already in a writable format)
@@ -521,7 +551,19 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
         invalid("Donor model does not use the reviewed static layout.")
     if struct.unpack_from("<I", donor_raw, 0x80)[0] != count:
         invalid("Donor header mesh count word differs from its mesh table.")
-    template, vertex_format = _template(donor, template_mesh)
+    template, vertex_format = _template(donor, template_mesh, fallback=foreign is not None)
+    template_entry = donor_raw[mesh_off + 48 * template["mesh"] : mesh_off + 48 * template["mesh"] + 48]
+    if foreign is not None:
+        other_raw, other_mesh, material = foreign
+        other = parse_mod(other_raw)
+        source, vertex_format = _template(other, other_mesh)
+        if not 0 <= material < donor["material_count"]:
+            invalid("The material index is not in the model's material list.")
+        other_mesh_off = struct.unpack_from("<I", other_raw, 0x30)[0]
+        foreign_entry = bytearray(other_raw[other_mesh_off + 48 * source["mesh"] :][:48])
+        own = struct.unpack_from("<I", template_entry, 4)[0]
+        struct.pack_into("<I", foreign_entry, 4, (own & 0xFF000FFF) | (material << 12))
+        template_entry = bytes(foreign_entry)
     stride = WRITABLE[vertex_format]
     if not 3 <= len(vertex_records) <= 65535 or not 1 <= len(triangles) <= 300000:
         invalid("Static meshes support 3-65535 vertices and 1-300000 triangles.")
@@ -554,7 +596,7 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
     new_ibuf = old_ibuf[: 2 * used] + struct.pack(f"<{len(joint)}H", *joint) + tail
     new_vbuf = old_vbuf + b"".join(vertex_records)
 
-    entry = bytearray(donor_raw[mesh_off + 48 * template["mesh"] : mesh_off + 48 * template["mesh"] + 48])
+    entry = bytearray(template_entry)
     struct.pack_into("<H", entry, 2, len(vertex_records))
     entry[10] = stride
     struct.pack_into("<3I", entry, 12, 0, len(old_vbuf), vertex_format)

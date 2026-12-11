@@ -529,13 +529,21 @@ tree trunks, rocks and walls. Copy that cell's objects too
 they were made for: a cloned cell. The viewer has a "shape copied from"
 field.
 
-New ground can use two of the donor's materials (`two_materials`, on by
-default in `add_world_cell`, `new_land` and the viewer). Ground steeper
-than `slope` (rise over run, default 0.6) gets the donor's rock material,
-the rest its grass material. They are picked by the textures the
-materials bind (`grass`, `rock`); if the donor has no such pair, one
-material is used and the report says so. The two meshes share their edge
-vertices and normals, so they meet without a crack.
+The ground the game draws for new land is a mesh in the neighbouring
+shipped cell's model (the host), because the game reads nothing from a new
+cell's own archive. By default that mesh takes the host's main ground
+material. With `ground: "donor"` it takes the donor cell's material, and
+with `two_materials` (`materials: "auto"` in `new_land`, "grass and rock"
+in the viewer) two of the donor's: ground steeper than `slope` (rise over
+run, default 0.6) gets the donor's rock material, the rest its grass
+material, picked by the textures the materials bind (`grass`, `rock`); if
+the donor has no such pair, one material is used and the report says so.
+Brought materials are copied into the host's model and material file,
+with the textures the donor's archive holds for them; a material with a
+data area outside its block (water and other animated ones) is refused.
+The two meshes share their edge vertices and normals, so they meet without
+a crack. Verified in game: grass with a rock hill from 50m46n on new land
+51m60n hosted by 50m60n (NC40).
 
 With `ambience`, a new cell also carries the donor's ambient sounds and
 effects: the region's sound banks, sound zones and effect lists, which

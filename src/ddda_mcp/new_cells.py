@@ -491,8 +491,14 @@ def new_world_cells(
     shape_from=None,
     host=True,
     far_terrain=True,
+    ground="host",
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
+
+    ground says which material the drawn ground (the mesh hosted in a shipped neighbour's model)
+    takes: "host" is the neighbour's own main ground material; "donor" brings the donor cell's
+    material into the neighbour's model and material file, with the textures the donor archive
+    holds for it. With materials (two by slope) the donor's two materials are always brought.
 
     Every cell of the block must be registered and empty. The block shares one heights grid, so
     neighbouring new cells meet exactly; the block's outer border is fitted to the land outside it.
@@ -666,7 +672,23 @@ def new_world_cells(
                 "collision_triangles": h_stats.get("triangles"),
             }
         )
-    hosts = host_collision(assets, config, hosted, uv_repeat) if host else []
+    if ground not in ("host", "donor"):
+        invalid('ground is "host" or "donor".')
+    brought = None
+    if (layers or ground == "donor") and mrl is not None:
+        brought = {
+            "donor": donor_id,
+            "model": donor_model,
+            "mrl": mrl,
+            "gentle": layers[0] if layers else template_mesh,
+            "steep": layers[1] if layers and layers[1] != layers[0] else None,
+            "slope": slope,
+            "textures": [
+                (r["name"], r["type_hash"], unpack_entry(donor, r), r["quality"], packed_of(donor, r))
+                for r in textures
+            ],
+        }
+    hosts = host_collision(assets, config, hosted, uv_repeat, brought) if host else []
     far_model = lower_far_terrain(assets, config, m0, n0, cells_m, cells_n, grid) if far_terrain else None
     far = sorted(cell for h in hosts if h["cells_away"] > 1 for cell in h["far_cells"])
     return {
@@ -847,8 +869,11 @@ def area_texture_files(assets, config):
     return rows  # empty when the installation has no area packs
 
 
-def host_collision(assets, config, cells, uv_repeat=8.0):
+def host_collision(assets, config, cells, uv_repeat=8.0, ground=None):
     """Append new cells' collision and ground mesh to the nearest shipped cells' files.
+
+    ground brings materials from a donor for the drawn ground instead of the host's own:
+    {donor, model, mrl, gentle: mesh, steep: mesh or None, slope, textures: archive entries}.
 
     cells is [(m, n, walked-on sbc bytes, detailed sbc bytes or None, heights grid or None)].
     With a heights grid the ground is also added to the host's terrain model as one more mesh in
@@ -947,9 +972,25 @@ def host_collision(assets, config, cells, uv_repeat=8.0):
             )
         if not replacements:
             invalid(f"The shipped cell {hm}m{hn}n has no collision file to host new ground.")
-        drawn = _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements)
+        drawn, textures = _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements, ground)
         packed = assets.repack(opened["artifact_id"], replacements)
-        _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+        meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+        if textures:
+            # the brought materials' textures the host archive lacks go in front, as shipped archives order them
+            rows = arc_table(raw)
+            kept = [(r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r)) for r in rows]
+            raw = build_archive(list(textures) + kept)
+            packed = assets.blob(
+                raw,
+                {
+                    "game_path": target,
+                    "entries": arc_table(raw),
+                    "base_id": packed["artifact_id"],
+                    "base_sha256": meta["sha256"],
+                    "changes": [],
+                },
+                "asset_archive",
+            )
         check = validate(raw, installed, cell_local=True)
         reports.append(
             {
@@ -969,49 +1010,77 @@ def host_collision(assets, config, cells, uv_repeat=8.0):
     return reports
 
 
-def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements):
-    """Add each hosted cell's ground to the host's terrain model; returns what was added."""
+def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements, ground=None):
+    """Add each hosted cell's ground to the host's terrain model; returns (what was added, textures to add)."""
     import hashlib
 
     from .assets import arc_table, unpack_entry
     from .mod_mesh import model_summary
-    from .mod_write import WRITABLE, refit_static_bounds
-    from .terrain import terrain_model
+    from .mod_write import WRITABLE, add_material_name, refit_static_bounds
+    from .mrl import append_materials, name_hash, parse_mrl
+    from .terrain import append_ground
 
     grids = [(m, n, heights) for m, n, _h, _e, heights in items if heights is not None]
-    row = next(
-        (
-            r
-            for r in arc_table(installed)
-            if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")
-        ),
-        None,
-    )
+    rows = arc_table(installed)
+    row = next((r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None)
     if not grids or row is None:
-        return []
+        return [], []
     original = unpack_entry(installed, row)
-    writable = [
-        mesh
-        for mesh in model_summary(original)["meshes"]
-        if WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]
-    ]
+    summary = model_summary(original)
+    writable = [mesh for mesh in summary["meshes"] if WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]]
     if not writable:
-        return []
+        return [], []
     # The host's largest writable mesh is its main ground; its material is already loaded with the host.
     template = max(writable, key=lambda mesh: mesh.get("vertices", 0))["mesh"]
-    out, added = original, []
-    for m, n, heights in grids:
-        out, stats = terrain_model(
-            out,
-            heights,
-            CELL,
-            CELL,
-            (CELL * (n - hn), CELL * (m - hm)),
-            uv_repeat,
-            template,
-            keep_meshes=True,
+    out, added, textures = original, [], []
+    gentle, steep, slope, names = {"template": template}, None, 0.6, {}
+    mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None)
+    if ground is not None and mrl_row is not None:
+        donor_meshes = {mesh["mesh"]: mesh for mesh in model_summary(ground["model"])["meshes"]}
+        host_mrl = unpack_entry(installed, mrl_row)
+        taken = {m["name_hash"] for m in parse_mrl(host_mrl)["materials"]} | {
+            name_hash(name) for name in summary["materials"]
+        }
+        wanted, specs = [], {}
+        for part in ("gentle", "steep"):
+            mesh = ground.get(part)
+            if mesh is None:
+                continue
+            source = donor_meshes[mesh]["material"]
+            if source not in names:
+                name = source
+                while name_hash(name) in taken:
+                    name += "_n"
+                taken.add(name_hash(name))
+                out, index = add_material_name(out, name)
+                names[source] = (name, index)
+                wanted.append((source, name))
+            specs[part] = {"template": template, "foreign": (ground["model"], mesh, names[source][1])}
+        new_mrl, mrl_report = append_materials(host_mrl, ground["mrl"], wanted)
+        gentle, steep, slope = specs["gentle"], specs.get("steep"), ground["slope"]
+        blob = assets.blob(new_mrl, {"format": "ddda_hosted_materials_v1", "host": f"{hm}m{hn}n"})
+        replacements.append(
+            {
+                "index": mrl_row["index"],
+                "artifact_id": blob["artifact_id"],
+                "expected_sha256": hashlib.sha256(host_mrl).hexdigest(),
+            }
         )
-        added.append({"cell": f"{m}m{n}n", "mesh": stats["mesh"], "triangles": stats["triangles"]})
+        bound = {path.lower() for m in mrl_report["materials"] for path in m["textures"]}
+        held = {r["name"].lower() for r in rows if r["type_hash"] == TEX_TYPE}
+        textures = [e for e in ground["textures"] if e[0].lower() in bound and e[0].lower() not in held]
+    material_of = {v[1]: v[0] for v in names.values()}
+    for m, n, heights in grids:
+        out, parts = append_ground(
+            out, heights, (CELL * (n - hn), CELL * (m - hm)), uv_repeat, gentle, steep, slope
+        )
+        for part in parts:
+            spec = gentle if part["part"] == "gentle" else steep
+            entry = {"cell": f"{m}m{n}n", "mesh": part["mesh"], "triangles": part["triangles"]}
+            if "foreign" in spec:
+                entry["material"] = material_of[spec["foreign"][2]]
+                entry["from"] = ground["donor"]
+            added.append(entry)
     out = refit_static_bounds(out)
     blob = assets.blob(out, {"format": "ddda_hosted_ground_v1", "host": f"{hm}m{hn}n"})
     replacements.append(
@@ -1021,7 +1090,7 @@ def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements)
             "expected_sha256": hashlib.sha256(original).hexdigest(),
         }
     )
-    return added
+    return added, textures
 
 
 GPL_TYPE = 0x2A37242D
@@ -1840,6 +1909,7 @@ def new_land(assets, config, spec):
         materials=spec.get("materials"),  # "auto" (grass and rock) rendered dark with gaps in game
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
+        ground=spec.get("ground", "host"),
     )
     archives = list(block["cells"]) + list(block["collision_hosts"])
     far_model = block.get("far_terrain")

@@ -83,3 +83,30 @@ def test_malformed_resources_are_refused():
     struct.pack_into("<I", shifted, 24, 28)
     with pytest.raises(ToolFailure):
         parse_mrl(bytes(shifted))
+
+
+def test_materials_are_copied_into_another_file_with_their_textures():
+    from ddda_mcp.mrl import append_materials
+
+    host = build_mrl(
+        ["scr\\st900\\tex\\rock_BM", "scr\\st900\\tex\\wall_BM"],
+        [("XfB_N__m00_9", [(3, 2, BASE_SLOT), (1, 0x20, 9)])],
+        trailing=b"TAIL",
+    )
+    out, report = append_materials(host, SAMPLE, [("XfB__m00_2", "XfB__m00_2"), ("XfB_N__m00_1", "ground_n")])
+    model = material_summary(out, ["XfB_N__m00_9", "XfB__m00_2", "ground_n"])
+    by_name = {m["name"]: [t["path"] for t in m["textures"]] for m in model["materials"]}
+    # the host's material is untouched; a texture it already has is shared, new ones are added after
+    assert by_name["XfB_N__m00_9"] == ["scr\\st900\\tex\\wall_BM"]
+    assert by_name["XfB__m00_2"] == ["scr\\st900\\tex\\grass_BM", None]
+    assert by_name["ground_n"] == ["scr\\st900\\tex\\rock_NM", "scr\\st900\\tex\\rock_BM"]
+    assert [t["path"].rsplit("\\", 1)[-1] for t in model["textures"]] == ["rock_BM", "wall_BM", "grass_BM", "rock_NM"]
+    assert report["textures_added"] == 2 and [m["material"] for m in report["materials"]] == ["XfB__m00_2", "ground_n"]
+    before, after = parse_mrl(host)["materials"][0], parse_mrl(out)["materials"][0]
+    assert after["block_offset"] == before["block_offset"] + 2 * 76 + 2 * 60
+    assert all(m["block_offset"] % 16 == 0 for m in parse_mrl(out)["materials"][1:])
+    assert b"TAIL" in out  # data after the host's blocks is carried along
+    with pytest.raises(ToolFailure):
+        append_materials(host, SAMPLE, [("XfB__m00_2", "XfB_N__m00_9")])  # name taken
+    with pytest.raises(ToolFailure):
+        append_materials(host, SAMPLE, [("missing", "x")])

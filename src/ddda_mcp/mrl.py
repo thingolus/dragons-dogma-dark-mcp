@@ -17,7 +17,12 @@ Layout, little-endian:
 A material's name hash is the bitwise complement of CRC-32 over the material
 name stored in the MOD model, which is how the two files are joined. Only
 the texture bindings are interpreted; states, constants and other commands
-are not, and nothing here writes MRL files.
+are not. The one writer, append_materials, copies whole material records and
+blocks from one file to another: kind-1 command values are offsets inside
+the material's own block (3,999 of 3,999 surveyed), so a block can move.
+The record's word at +56 is the offset of a further data area after the
+blocks (616 of 1,867 surveyed materials; water and other animated ones);
+materials that have one are not copied.
 """
 
 import struct
@@ -120,5 +125,78 @@ def material_summary(raw, model_materials=None):
         "materials": materials,
         "model_materials_without_record": unmatched,
         "limitations": "Only texture bindings are decoded. Slot hashes are not named, render states "
-        "and constants are not interpreted, and MRL files cannot be written.",
+        "and constants are not interpreted; the only write is copying whole materials between files.",
     }
+
+
+def append_materials(host_raw, donor_raw, materials):
+    """Copy materials from one MRL into another; returns (raw, report).
+
+    materials is [(donor material name, name in the host)]. Each record and block is copied whole,
+    with its texture bindings pointed at the host's texture table, which gains the textures it
+    lacks. The host's own records, blocks and trailing data keep their bytes and move down by the
+    size of the added table entries. A name the host already holds is refused, as is a donor
+    material with a data area outside its block.
+    """
+    host, donor = parse_mrl(host_raw), parse_mrl(donor_raw)
+    if not materials:
+        invalid("Name at least one material to copy.")
+    held = {m["name_hash"] for m in host["materials"]}
+    by_hash = {m["name_hash"]: m for m in donor["materials"]}
+    donor_mat_off = 28 + TEXTURE_SIZE * len(donor["textures"])
+    host_mat_off = 28 + TEXTURE_SIZE * len(host["textures"])
+    host_blocks_off = host_mat_off + MATERIAL_SIZE * len(host["materials"])
+    index_of = {(t["type_hash"], t["path"].lower()): t["index"] for t in host["textures"]}
+    new_textures, picked = [], []
+    for source_name, name in materials:
+        source = by_hash.get(name_hash(source_name))
+        if source is None:
+            invalid(f"The donor file has no material {source_name}.")
+        if name_hash(name) in held:
+            invalid(f"The host file already has a material {name}.")
+        held.add(name_hash(name))
+        record = bytearray(donor_raw[donor_mat_off + MATERIAL_SIZE * source["material"] :][:MATERIAL_SIZE])
+        if struct.unpack_from("<I", record, 56)[0]:
+            invalid(f"Material {source_name} has a data area outside its block; it cannot be copied.")
+        block = bytearray(donor_raw[source["block_offset"] : source["block_offset"] + source["block_size"]])
+        bound = []
+        for command in range(source["commands"]):
+            info, value, _slot = struct.unpack_from("<3I", block, 12 * command)
+            if info & 0xF != TEXTURE_COMMAND or not value:
+                continue
+            texture = donor["textures"][value - 1]
+            key = (texture["type_hash"], texture["path"].lower())
+            if key not in index_of:
+                index_of[key] = len(host["textures"]) + len(new_textures) + 1
+                new_textures.append(donor_raw[28 + TEXTURE_SIZE * (value - 1) :][:TEXTURE_SIZE])
+            struct.pack_into("<I", block, 12 * command + 4, index_of[key])
+            bound.append(texture["path"])
+        struct.pack_into("<I", record, 4, name_hash(name))
+        picked.append((name, source_name, record, bytes(block), bound))
+    shift = TEXTURE_SIZE * len(new_textures) + MATERIAL_SIZE * len(picked)
+    records = bytearray(host_raw[host_mat_off:host_blocks_off])
+    for index in range(len(host["materials"])):
+        for field in (52, 56):
+            at = MATERIAL_SIZE * index + field
+            value = struct.unpack_from("<I", records, at)[0]
+            if value:
+                struct.pack_into("<I", records, at, value + shift)
+    body = bytearray(host_raw[host_blocks_off:])
+    start = host_blocks_off + shift
+    added = []
+    for name, source_name, record, block, bound in picked:
+        body += bytes(-(start + len(body)) % 16)
+        struct.pack_into("<I", record, 52, start + len(body))
+        added.append({"material": name, "from": source_name, "textures": bound})
+        records += record
+        body += block
+    header = bytearray(host_raw[:28])
+    struct.pack_into("<2I", header, 8, len(host["materials"]) + len(picked), len(host["textures"]) + len(new_textures))
+    struct.pack_into("<2I", header, 20, 28, 28 + TEXTURE_SIZE * (len(host["textures"]) + len(new_textures)))
+    raw = bytes(header) + host_raw[28:host_mat_off] + b"".join(new_textures) + bytes(records) + bytes(body)
+    check = parse_mrl(raw)
+    for before, after in zip(host["materials"], check["materials"], strict=False):
+        old = host_raw[before["block_offset"] : before["block_offset"] + before["block_size"]]
+        if raw[after["block_offset"] : after["block_offset"] + after["block_size"]] != old:
+            invalid("A host material changed while appending.")
+    return raw, {"materials": added, "textures_added": len(new_textures)}

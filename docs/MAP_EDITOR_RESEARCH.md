@@ -1406,3 +1406,19 @@ In game, with the co-op mod off, same save (daytime):
 So an enemy placed over a cell the game did not ship with is not set, whichever shipped cell's
 archives hold its layout. Objects (`s`, `p`, `t`) hosted the same way do appear. Not tried: a
 layout archive created for a shipped neighbour that has none (50m60n); NPC sets.
+
+## Materials brought into a host model (candidate NC40, 11 December 2026)
+
+MRL facts from 301 cell material files (1,867 materials): blocks are 16-aligned and in table order;
+kind-1 command values are offsets inside the material's own block (3,999 of 3,999), kinds 0 and 2
+carry other values, kind 3 binds a texture index; the record word at +56 is 0 or the offset of a
+data area after the blocks (616 materials); the header word at +16 is 0xB46006D5 in every file.
+So a record and its block can be copied to another file when the +56 word is 0.
+
+NC40: new land 51m60n hosted by 50m60n, whose model has one rock material. The donor 50m46n's
+grass material (`XfB__m00_1919`, format 0xD8297028, binds `f03_grass00_BM`) and rock material
+(`XfB_N_0__m00_173`, format 0x5E7F202C) were added to the host's material list and material file,
+and the hosted ground written as two meshes with the donor meshes' entry words and vertex formats.
+In game: sharp lit grass, a rock hill, shadows of the party. The grass base colour is not in the
+donor's archive; it arrived through the area textures new_land deploys as loose files.
+

@@ -821,3 +821,43 @@ def terrain_model_layers(
         "vertices": len(positions),
         "triangles": len(triangles),
     }
+
+
+def append_ground(raw, heights, origin=(0.0, 0.0), uv_repeat=1.0, gentle=None, steep=None, slope=0.6):
+    """Add a heightfield to a model as one mesh, or two split by slope; returns (raw, [mesh reports]).
+
+    gentle and steep say whose material each part takes: {"template": mesh of this model}, or
+    {"template": mesh, "foreign": (other model bytes, its mesh, material index in this model)}
+    for a material brought from another model (see append_static_mesh). Without steep the whole
+    ground goes to gentle. Vertices shared by the two parts are written once per mesh with the
+    smooth normals of the whole grid, so the materials meet without a crack.
+    """
+    if not (isinstance(slope, (int, float)) and math.isfinite(slope) and 0.0 < slope <= 20.0):
+        invalid("slope (rise over run) is above 0 and at most 20.")
+    positions, triangles, uvs = heightfield_geometry(heights, CELL_SIZE, CELL_SIZE, origin, uv_repeat)
+    normals = smooth_normals(positions, triangles)
+    parts = [(gentle, []), (steep, [])]
+    for tri in triangles:
+        a, b, c = (positions[i] for i in tri)
+        ux, uy, uz = (b[k] - a[k] for k in range(3))
+        vx, vy, vz = (c[k] - a[k] for k in range(3))
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        parts[1 if steep is not None and math.hypot(nx, nz) > slope * abs(ny) else 0][1].append(tri)
+    reports = []
+    for kind, (spec, tris) in zip(("gentle", "steep"), parts, strict=True):
+        if not tris:
+            continue
+        foreign = spec.get("foreign")
+        source_raw, source_mesh = (foreign[0], foreign[1]) if foreign else (raw, spec["template"])
+        vertex_format = writable_format(source_raw, source_mesh, fallback=False)
+        extra = template_extra(source_raw, source_mesh, fallback=False)
+        used = sorted({i for tri in tris for i in tri})
+        local = {old: new for new, old in enumerate(used)}
+        records = [
+            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format) for i in used
+        ]
+        raw = append_static_mesh(
+            raw, records, [tuple(local[i] for i in tri) for tri in tris], spec["template"], foreign=foreign
+        )
+        reports.append({"part": kind, "mesh": parse_mod(raw)["mesh_count"] - 1, "triangles": len(tris)})
+    return raw, reports
