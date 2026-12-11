@@ -529,3 +529,18 @@ def test_results_are_saved_as_named_candidates(stage, tmp_path):
     dirty = {**report, "archives": [{**report["archives"][0], "verdict": "findings"}]}
     with pytest.raises(ToolFailure):
         save_candidate_record(tmp_path, "arena2", dirty, "dirty")
+
+
+def test_a_candidate_with_loose_files_is_saved(stage, tmp_path):
+    from ddda_mcp.new_place import save_candidate_record
+    from ddda_mcp.stage_check import named_candidate
+
+    config, assets, _master = stage
+    report = replace_stage_ground(assets, config, 900, spec())
+    loose = {"target": "nativePC/scr/st100/model/textures/Highest/f00_rock00_BM.tex", "repacked_archive_id": "0" * 32, "loose": True}
+    path = save_candidate_record(tmp_path, "land1", {**report, "archives": report["archives"] + [loose]}, "with a loose file")
+    assert path.exists() and len(named_candidate(tmp_path, "land1")) == 2
+    with pytest.raises(ToolFailure):
+        save_candidate_record(
+            tmp_path, "land2", {**report, "archives": [{**loose, "verdict": "findings"}]}, "a loose file that failed a check"
+        )

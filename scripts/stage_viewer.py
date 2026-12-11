@@ -157,9 +157,10 @@ PAGE = """<!doctype html>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell;
   <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
- <div>texture repeats <input id="luv" size="4" value="1"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
+ <div>texture repeats <input id="luv" size="4" value="8"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
  <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
  <div><label title="Without grass and rock: use the donor cell's ground material instead of the neighbouring cell's"><input type="checkbox" id="lgdonor"> one material: the donor's</label></div>
+ <div class="k">in the game so far: ground, materials, objects, doors and the world map work; enemies do not appear and the minimap stays blank</div>
  <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
  <div id="lgroups" class="k"></div>
  <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
@@ -171,6 +172,9 @@ PAGE = """<!doctype html>
  <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
   <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
  <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label></div>
+ <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
+ <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
+ <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div id="lresult" class="k"></div>
@@ -826,6 +830,14 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
+  if (text('ldx')){
+    const size = gnum('ldsize') ?? 600;
+    const door = {stage: parseInt(text('ldstage')) || 100, center: [gnum('ldx'), gnum('ldy'), gnum('ldz')], size: [size, size], height: 600};
+    if (door.center.some(v => v === null || v === undefined)){ out.textContent = 'the way in needs x, y and z of the door (y is the floor there)'; return; }
+    body.entrance = {door};
+    if (text('lax') && text('laz')) body.entrance.arrive = [gnum('lax'), gnum('laz')];
+    if (text('lbx') && text('lbz')) body.entrance.back = {at: [gnum('lbx'), gnum('lbz')], to_stage: parseInt(text('lbstage')) || 100, to_entry: parseInt(text('lbentry')) || 0};
+  }
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
   out.textContent = 'building… (can take a minute)';
   const r = await fetch('/api/new_land', {method: 'POST',
@@ -842,11 +854,14 @@ document.getElementById('lbuild').onclick = async () => {
     (res.waypoints.length ? `<div>waypoint tiles: ${res.waypoints.map(t => esc(t.cell) + (t.shipped ? ' (shipped, joined)' : '')).join(', ')}</div>` : '') +
     (res.linked ? `<div>links: ${res.linked.links.map(l => l.tiles.map(esc).join('-') + ' ' + l.links).join(', ') || 'none'}` +
       (Object.keys(res.linked.shipped_tiles_extended).length ? '; shipped tiles extended: ' + Object.entries(res.linked.shipped_tiles_extended).map(([c, s]) => esc(c) + ' +' + s.nodes + ' nodes (' + s.joined_to_existing + ' joined)').join(', ') : '') + '</div>' : '') +
+    (res.entrance ? `<div>way in: door ${res.entrance.door.record} of stage ${res.entrance.door.stage} to new entry point ${res.entrance.arrival.record} at ${res.entrance.arrival.position.map(Math.round).join(', ')}` +
+      (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
+    (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     res.left_out.map(t => `<div style="color:#ff9f1c">left out ${esc(t.tile)}: ${esc(t.reason)}</div>`).join('') +
     `<div>${res.archives.length} archives, ${res.archives.filter(a => a.shipped).length} of them changed shipped tiles</div>` +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
     `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0].cell)}&candidate=${esc(ids)}">view in 3D</a></div>` +
-    '<div>private only — nothing deployed, not seen in the game</div>';
+    '<div>private only — nothing deployed; this build has not been seen in the game</div>';
 };
 
 async function load(stage){
@@ -1251,7 +1266,12 @@ def new_land_request(body):
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
         "shape_from": body.get("shape_from") if isinstance(body.get("shape_from"), str) else None,
     }
-    for key, default in (("uv_repeat", 1.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
+    entrance = body.get("entrance")
+    if entrance is not None:
+        if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
+            raise ToolFailure("invalid_parameters", "entrance needs a door.")
+        spec["entrance"] = {k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None}
+    for key, default in (("uv_repeat", 8.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
             raise ToolFailure("invalid_parameters", f"{key} is a finite number.")

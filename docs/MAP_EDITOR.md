@@ -342,8 +342,26 @@ shipped start positions sit; without it the result warns when the point is
 far from any collision surface. Entry points are stored in `game_main.arc`,
 which every stage shares, so moving one returns a changed copy of that
 archive; autosave and restart points are in the stage's own master archive.
-Which record the game uses for a given door, load or rest is not known
-yet, and the party offsets of a record are left as they are.
+The party offsets of a record are left as they are.
+
+Doors decide which entry point is used. A stage's doors are records of
+its `stNNN_door` file: an area, and the stage and entry point number it
+leads to. `inspect_doors(stage)` lists them. `add_entrance` adds a walk-in
+door area and, if the arrival is a new position, a new entry point with
+the next record number:
+
+```json
+{"door_stage": 100,
+ "area": {"center": [26268, 32100, 59347], "size": [800, 800], "height": 600},
+ "to_stage": 100,
+ "arrival": {"position": [-20635, 36396, -1618], "snap_to_ground": true}}
+```
+
+Give `"arrival": {"record": 7}` to lead to an existing entry point
+instead. One record is appended to each file and nothing else changes.
+This is verified in the game on the open world: the added door took the
+party to the added entry point. Doors with a prompt, and door models, are
+not built.
 
 ## A new place inside an existing stage
 
@@ -468,12 +486,35 @@ entries with these tools, so there it is the name entry alone.
 
 Everything above edits ground that already exists. The open world can also
 gain land where it has none. The game registers a grid of 1,320 cells
-(m 40 to 72 by n 30 to 69), but only 418 of them have a terrain archive.
+(m 40 to 72 by n 30 to 69), but only 421 of them have a terrain archive.
 `list_world_cells` shows the grid as text (`#` land, `.` registered and
-empty) and lists the 130 empty cells that border land, with the sides they
+empty) and lists the 131 empty cells that border land, with the sides they
 touch.
 
-`add_world_cell(cell, donor_cell)` builds the missing archive for one of
+### What works in the game
+
+Tried on build 2364871 without the co-op runtime on 10 and 11 December
+2026. `docs/MAP_EDITOR_RESEARCH.md` has each trial.
+
+| Part | In the game |
+| --- | --- |
+| Ground to stand and walk on | Works. The game reads nothing from a new cell's own archive, so the builder adds the collision and the drawn mesh to the nearest shipped cell's files (the host) |
+| Ground materials | Work: the host's material, or the donor's grass and rock |
+| Trees, rocks, lights and other objects | Work, added to the host's detail archive |
+| A way in and a way back | Works: a door area and a new entry point (`entrance`) |
+| Land more than one cell from shipped land | Works on foot (four cells out was tried). The game cannot start there: an entry point there never loads, and neither does a save made there |
+| Saving on new land next to shipped land | Works: the save loads and the party stands on the new ground |
+| World map drawing | Works; it shows once the player has been there, as everywhere |
+| Enemies and NPCs | Do not appear on new land, whichever shipped cell's files hold them |
+| Minimap | Stays blank |
+| Place name | Not seen yet. The label did not change in the tests, on shipped ground either |
+
+Arriving on new land also needs the area's base-colour textures as loose
+files; `new_land` adds them to the candidate.
+
+### Building it
+
+`add_world_cell(cell, donor_cell)` builds the land for one of
 them. With `cells_m` and `cells_n` it builds a block of up to 4 by 4 empty
 cells, from `cell` northwards and eastwards, as one area: the cells share
 one heights grid, so they meet exactly. Each cell gets:
@@ -505,9 +546,10 @@ commas, so a whole block can be seen at once. For the open world the points laye
 draws what the candidates add: enemies, objects and lights by group, and
 waypoint nodes in cyan.
 
-Placements come from `add_world_cell_layout(cell, donor_cell,
-ground_archive_id)`. It builds the new cell's layout archive, which is also
-a registered path that is still empty. The archive holds copies of a donor
+Enemy and NPC placements can be written, but none has appeared on new
+land in the game so far (see the table above). `add_world_cell_layout(cell,
+donor_cell, ground_archive_id)` builds the new cell's layout archive, which
+is also a registered path that is still empty. The archive holds copies of a donor
 cell's layout entries (enemy groups `e###` and NPCs `n##`; you can choose
 which). Every record moves by the offset between the two cells, so a
 group keeps its arrangement. Each record is set on the new ground at the
@@ -552,7 +594,9 @@ shipped cells of a region share by name. Entries named after the donor
 cell are not copied.
 
 Trees, rocks, buildings and lights come from `add_world_cell_props(cell,
-donor_cell, ground_archive_id)`. A cell's objects live in its detail
+donor_cell, ground_archive_id)`, or `props` in a `new_land` spec, which
+also puts them where the game reads them: in the host cell's detail
+archive, merged into its layouts. A cell's objects live in its detail
 archive (`split_sub`), another registered path that is empty for a new
 cell. That archive holds object layouts (`p` placeables, `t`
 target-only records, `s` lights, plus copies of the enemy and NPC
@@ -640,18 +684,50 @@ uv run python scripts/new_land.py --example > myland.json
 uv run python scripts/new_land.py myland.json --name MYLAND
 ```
 
-What a new cell does not have yet:
+### A way in
 
-- grass, and paths on its minimap;
-- a far-distance model, so it may only appear once you are close.
+No empty cell touches ground the player can walk on: every one lies behind
+backdrop mountains or sea. New land is therefore reached through a door.
+In a `new_land` spec:
 
-Whether the game loads a cell archive where it shipped none has not been
-observed. It is the first thing candidates NC1 (one cell) and NC2 (eight
-cells) test. NC3 adds enemies to NC1's cell. NC4 is NC2 with enemies,
-minimaps and waypoint tiles joined to the shipped ones; NC5 also bridges
-the old ground between. NC6 is NC4 with the objects of two shipped cells
-on two of the new ones, and NC7 is NC6 with a place name. NC8 is a single
-cloned cell, and NC9 is NC8 drawn on the world map.
+```json
+"entrance": {
+  "door": {"stage": 100, "center": [26268, 32100, 59347], "size": [800, 800], "height": 600},
+  "arrive": [104000, 14000],
+  "back": {"at": [104000, 12500], "to_stage": 100, "to_entry": 9}
+}
+```
+
+`door` is a box in any stage (here beside Gran Soren's west gate); the
+party is taken as soon as the player stands in it. `arrive` is the spot on
+the new land, set on its ground, and becomes a new entry point of the open
+world. `back` adds a second box on the new land that leads to an existing
+entry point (`export_stage_scene` lists them; `inspect_doors` shows which
+doors use which). Keep each box away from the spot the other one arrives
+at, or the party goes straight back. No door model or prompt is added, so
+mark the spot with objects if you want it seen. The same thing outside
+`new_land` is the `add_entrance` tool (see "Start positions").
+
+The arrival has to be on a cell next to shipped land; the tool refuses
+one further out.
+
+### How far out
+
+Cells more than one away from shipped land are built and hosted like the
+rest, and the result lists them as `deep_cells`. In the game the party
+walks onto them and they are drawn and solid (a strip four cells long was
+walked to its end). The game cannot start on one, though: an entry point
+there, or a save made there, stays on the loading screen. Until that is
+solved, treat deep land as somewhere to walk through, and tell players not
+to save there.
+
+### What new land does not have yet
+
+- enemies and NPCs that appear;
+- a minimap, and paths on it;
+- grass (the donor's grass file is not decoded);
+- its own far-distance model: the world's far model is lowered under it
+  instead, so from a distance the land is not seen.
 
 ## The map screen
 

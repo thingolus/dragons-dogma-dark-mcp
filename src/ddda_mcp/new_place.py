@@ -745,7 +745,11 @@ def save_candidate_record(folder, name, report, edit):
     import json
 
     target = candidate_record_path(folder, name)
-    if any(a.get("verdict") != "clean" or a.get("new_findings") for a in report["archives"]):
+    # loose files (area textures for new land) carry no archive verdict; the offline check covers them
+    if any(
+        (a.get("verdict") != "clean" or a.get("new_findings")) and not (a.get("loose") and "verdict" not in a)
+        for a in report["archives"]
+    ):
         invalid("Only results whose archives all validate clean are saved as candidates.")
     folder.mkdir(parents=True, exist_ok=True)
     record = {

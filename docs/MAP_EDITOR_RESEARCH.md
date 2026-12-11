@@ -1491,4 +1491,7 @@ donor's archive; it arrived through the area textures new_land deploys as loose 
   before and listed as `deep_cells` with a warning; an entrance refuses an arrival on one.
 - Open: whether anything loaded stage-wide (the master archive's `st100_00m00n_p01` object layout,
   whose record type has `mIsOnSplitAreaIgnore`) can give a deep arrival ground to load on.
-
+- NC50 (the product path end to end): built by the viewer's New land request alone, saved as a
+  named candidate: 51m60n with grass and rock, the 161 objects of 50m46n, a door on the west-gate
+  arrival, entry 57 on the land, a door back to entry 9. In game the party arrived among the trees
+  (`private/native-trial/NC50_viewer_built_land.jpg`) and the way back worked.

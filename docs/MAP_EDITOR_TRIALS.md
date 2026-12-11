@@ -1,9 +1,10 @@
 # Map editor: first game trials (runbook)
 
-Created by **Thingolus**, MIT licensed. This is the list of prepared
-candidates that have **never been seen in the running game**, in the order
-to try them, with what each one answers. Everything else in the map editor
-is file-side until these run. Candidate archive ids live in
+Created by **Thingolus**, MIT licensed. This is the list of candidates
+prepared before the first game trials, in the order to try them, with what
+each one answers. Since 10 December 2026 many of the questions have been
+answered in the running game by other, quicker candidates: see "Results so
+far" at the end before running any of these. Candidate archive ids live in
 `private/native-trial/` on the machine that built them (not in Git).
 
 ## Before you start
@@ -125,3 +126,29 @@ result too: note what was on screen and keep the crash report for
 - If G works: a place built inside an existing stage can be given its own
   name by editing that stage's entry.
 - New stage numbers remain a separate, unstarted question (M5b in the plan).
+
+## Results so far (10-11 December 2026, build 2364871, no co-op runtime)
+
+These come from scripted trials that arrive next to the change instead of
+walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
+
+| Question | Answer in the game | Trials |
+| --- | --- | --- |
+| In-place sculpt of an open-world cell (S) | Loads, the player stands on it | 49m47n runs |
+| Collision with a part appended or rebuilt after a cut (E, R3's method) | Accepted | 49m47n runs |
+| A replaced terrain model (T2's) | Accepted | 49m47n runs |
+| Does the game load an archive for a new cell (NC1)? | No. It reads nothing from a new cell's own files | NC29-NC35 |
+| New land's ground | Works when its collision and mesh are added to the nearest shipped cell's files | NC14, NC15, NC32, NC35 |
+| Two ground materials on new land (NC6) | Work when the donor's materials are copied into the host's model | NC40 |
+| Objects on new land (NC6, NC8) | Appear when added to the host cell's layouts | NC25-NC27 |
+| Enemies on new land (NC3, NC4) | Do not appear | NC28, NC36-NC39 |
+| Minimap on new land (NC4) | Stays blank | NC41, NC42 |
+| World map drawing over new land (NC9) | Shows where the player has been | NC43 |
+| Place name over new land (NC7) | Not seen; the label does not change after an arrival, on shipped ground either | NC43, NC44, C0 |
+| A door and a new entry point | Work, onto new land and back | D1, NC45, NC46 |
+| New land more than one cell out | Walkable; the game cannot start or load a save there | NC47-NC49 |
+
+Not yet tried in the game: the stage 220 candidates A, D2, D, DM, P, B, C,
+the Rift candidates R1-R3 and N, the name edit G, L1, W1, and AI on
+waypoint tiles over new land (NC4, NC5).
+
