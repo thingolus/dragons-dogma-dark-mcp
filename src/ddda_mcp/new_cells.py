@@ -695,11 +695,13 @@ def new_world_cells(
         "cells": reports,
         "collision_hosts": hosts,
         "far_terrain": far_model,
-        "cells_without_ground": far,
+        "deep_cells": far,
         "warnings": [
-            f"{len(far)} new cell(s) are more than one cell from shipped land ({', '.join(far)}): in game their "
-            "collision host is not loaded when the player is there, so there is no ground to stand on. Only cells "
-            "next to shipped land (diagonals included) are walkable."
+            f"{len(far)} new cell(s) are more than one cell from shipped land ({', '.join(far)}). In game "
+            "(NC47-NC49, 11 December 2026) the party walks onto them from the first row and they are drawn and "
+            "solid up to four cells out, but the game never finishes loading when it starts there: put entry "
+            "points only on cells next to shipped land (diagonals included), and note that a save made on a "
+            "deeper cell does not load."
         ]
         if far
         else [],
@@ -1887,10 +1889,17 @@ def _land_entrance(assets, config, spec, block, archives):
             invalid(f"{what} is not on the new land.")
         return max(found)
 
+    deep = set(block.get("deep_cells") or ())
     arrive = entrance.get("arrive") or [GRID_SCALE * (n0 - GRID_BASE) + 5000.0, GRID_SCALE * (m0 - GRID_BASE) + 5000.0]
     if not (isinstance(arrive, list) and len(arrive) == 2 and all(isinstance(v, (int, float)) for v in arrive)):
         invalid("entrance.arrive is [x, z] on the new land.")
     ax, az = float(arrive[0]), float(arrive[1])
+    at = f"{int(az // GRID_SCALE) + GRID_BASE}m{int(ax // GRID_SCALE) + GRID_BASE}n"
+    if at in deep:
+        invalid(
+            f"The arrival is on {at}, more than one cell from shipped land: the game does not finish loading "
+            "there. Arrive on a cell next to shipped land and walk in."
+        )
     targets = ("nativePC/rom/game_main.arc", "nativePC/rom/stage/stage100/stage100.arc")
 
     def bases():

@@ -1396,3 +1396,33 @@ def test_new_land_gets_a_door_in_and_a_door_back(development):
     ):
         with pytest.raises(ToolFailure):
             new_land(assets, development, {**spec, "entrance": bad})
+
+
+def test_an_entrance_does_not_arrive_on_a_deep_cell(development):
+    from test_stage_check import archive
+    from xfs_fixture import door_file, door_record, entry_file
+
+    from ddda_mcp.assets import arc_table, unpack_entry
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    rom = development.game / "nativePC/rom"
+    master = rom / "stage/stage100/stage100.arc"
+    raw = master.read_bytes()
+    kept = [(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)]
+    square = [(0.0, 400.0), (400.0, 400.0), (400.0, 0.0), (0.0, 0.0)]
+    master.write_bytes(
+        archive(kept + [("scr/st100/etc/st100_door", 0x65B275E5, door_file([door_record(200, 0, square, 0.0, 300.0)]))])
+    )
+    (rom / "game_main.arc").write_bytes(
+        archive([("scr/st100/etc/st100", 0x671F21DA, entry_file([(20001.0, 0.5, 10001.0, 0.0, 50.0)]))])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "50m51n", "donor_cell": "51m52n", "cells_m": 4, "base_height": 10.0, "edge_blend": 0}
+    door = {"center": [20001.0, 0.0, 10600.0]}
+    report = new_land(assets, development, {**spec, "entrance": {"door": door, "arrive": [15000.0, 5000.0]}})
+    assert report["deep_cells"] == ["53m51n"] and "does not load" in report["warnings"][0]
+    assert report["entrance"]["arrival"]["record"] == 1
+    with pytest.raises(ToolFailure) as deep:
+        new_land(assets, development, {**spec, "entrance": {"door": door, "arrive": [15000.0, 35000.0]}})
+    assert "53m51n" in str(deep.value)

@@ -1279,11 +1279,11 @@ Other facts from these runs:
 
 More from 11 December 2026 (candidates NC16-NC21):
 
-- Hosted collision needs the host loaded. A new cell two cells (NC16) or
-  three (NC17) from its host leaves the player held at the arrival point
-  with no ground. New land is therefore one cell deep along shipped land,
-  diagonals included; the builder lists deeper cells as
-  `cells_without_ground`.
+- Arriving more than one cell from shipped land does not work: with the
+  arrival two cells (NC16) or three (NC17) from the host the load never
+  finishes (first read as "held with no ground"; NC49 shows the loading
+  screen staying up). Walking there does work: see the section on
+  candidates NC47-NC49. The builder lists such cells as `deep_cells`.
 - `stage100.arc` holds `st100_all00`, a coarse model of the whole world
   that stays drawn under the detailed cells and runs through the empty
   ones. New ground lower than it was hidden under a dark surface. The
@@ -1471,4 +1471,24 @@ donor's archive; it arrived through the area textures new_land deploys as loose 
   up meanwhile and the player drops through the ground afterwards. `jump` (one write) does not.
 - Not tried: a door with a prompt (touch 29) and facing check, door models, doors from other
   stages onto new land (the file side is the same), entry numbers above 57 in other stages.
+
+## New land more than one cell deep (candidates NC47-NC49; 11 December 2026)
+
+- **Walking in works.** NC47: a strip 51m59n + 52m59n (52m59n has no shipped cell among its eight
+  neighbours; both cells' collision and ground mesh hosted in 50m59n). The party arrived on 51m59n
+  through a door, crossed into 52m59n and stood and walked to its far edge, y within 0.1 of the
+  generated ground at 23 samples 500 units apart, grass drawn, pawns following
+  (`private/native-trial/NC47_two_cells_deep.jpg`). NC48: four cells, 51m59n to 54m59n (the last two
+  hosted in 52m61n, two cells away diagonally): standing at 31 samples 1,000 units apart to the far
+  end of 54m59n, and walking there (`NC48_four_cells_deep.jpg`). So a host stays loaded, or its
+  collision and model stay in use, well beyond the neighbouring cell once the player is in the area.
+- **Starting there does not.** NC49: the same strip with the entry point on 52m59n: the loading
+  screen stays up (over a minute), the player's position stays the raw world position of the entry
+  point. A save made on 53m59n (pause menu, save and return to title, load game) does the same: the
+  load never finishes. A save made on 51m59n, next to shipped land, loads normally and the party
+  stands on the new ground.
+- **What the tool does with it:** cells more than one from shipped land are built and hosted as
+  before and listed as `deep_cells` with a warning; an entrance refuses an arrival on one.
+- Open: whether anything loaded stage-wide (the master archive's `st100_00m00n_p01` object layout,
+  whose record type has `mIsOnSplitAreaIgnore`) can give a deep arrival ground to load on.
 
