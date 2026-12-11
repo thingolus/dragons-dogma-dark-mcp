@@ -221,11 +221,58 @@ def walked_borders(m_range, n_range, walked, height, points=19):
     return out
 
 
+def border_height(m_range, n_range, walked, height, points=19):
+    """The height to build a block at so that it meets walked ground: (height, side, places) or None.
+
+    Along every side with a walked cell beyond it the ground 150 and 650 outside is read at
+    `points` places per cell; places where it is level enough to walk (WALK_GRADIENT, outwards
+    and along the border) count. The side with the most such places gives the median of their
+    heights. height(x, z) is the installed top collision surface or None.
+    """
+    from statistics import median
+
+    from .stage_scene import GRID_BASE, GRID_SCALE
+
+    (m0, m1), (n0, n1) = m_range, n_range
+    sides = {
+        "south": ([(m0 - 1, n) for n in range(n0, n1 + 1)], True, -1, m0),
+        "north": ([(m1 + 1, n) for n in range(n0, n1 + 1)], True, 1, m1 + 1),
+        "west": ([(m, n0 - 1) for m in range(m0, m1 + 1)], False, -1, n0),
+        "east": ([(m, n1 + 1) for m in range(m0, m1 + 1)], False, 1, n1 + 1),
+    }
+    best = None
+    for side, (beyond, across_z, sign, line) in sides.items():
+        fixed = GRID_SCALE * (line - GRID_BASE)
+        level = []
+        for m, n in beyond:
+            if (m, n) not in walked:
+                continue
+            start = GRID_SCALE * ((n if across_z else m) - GRID_BASE)
+            for i in range(1, points + 1):
+                along = start + GRID_SCALE * i / (points + 1)
+
+                def at(off, shift=0.0, along=along, fixed=fixed, sign=sign, across_z=across_z):
+                    a, b = along + shift, fixed + sign * off
+                    return height(a, b) if across_z else height(b, a)
+
+                found = [at(150), at(650), at(150, -300), at(150, 300)]
+                if (
+                    None not in found
+                    and abs(found[0] - found[1]) / 500 < WALK_GRADIENT
+                    and abs(found[2] - found[3]) / 600 < WALK_GRADIENT
+                ):
+                    level.append(found[0])
+        if level and (best is None or len(level) > best[2]):
+            best = (float(median(level)), side, len(level))
+    return best
+
+
 def scenery_area(assets, config, spec):
     """Rebuild scenery cells as a new area, with a way in and enemies, in one go.
 
     spec: cell (the block's lowest cell, such as "52m61n"), cells_m, cells_n (at most four cells);
-    base_height (flat ground at that height; left out, the area keeps its current shape), hills
+    base_height (flat ground at that height; "border" takes the height of the level walked ground
+    beside the area, so the two can be walked between; left out, the area keeps its current shape), hills
     [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
     uv_repeat (default 8), materials ("auto" for the cell's grass and rock by `slope`);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
@@ -289,6 +336,22 @@ def scenery_area(assets, config, spec):
     side = 32 * max(cells_m, cells_n) + 1
     shaped, _stats = region_heights(config, m_range, n_range, hills, side)  # also checks the hills
     base = spec.get("base_height")
+    joined = None
+    if base == "border":
+        height_cache = {}
+
+        def installed(x, z):
+            found = ground_heights(config, 100, x, z, height_cache)["heights"]
+            return max(found) if found else None
+
+        around = {parse_cell(c) for c in listing["built_cells"] if c not in listing["scenery_cells"] and c not in block}
+        joined = border_height(m_range, n_range, around, installed)
+        if joined is None:
+            invalid(
+                "base_height 'border' needs a walked cell beside the area with level ground at the border "
+                "(list_world_cells: scenery_next_to_walked); give a height instead."
+            )
+        base = joined[0]
     if base is not None:
         if (
             isinstance(base, bool)
@@ -360,6 +423,8 @@ def scenery_area(assets, config, spec):
     walked_cells = {
         parse_cell(c) for c in listing["built_cells"] if c not in listing["scenery_cells"] and c not in block
     }
+    if joined:
+        report["base_height"] = {"height": round(joined[0], 1), "from_side": joined[1], "level_places": joined[2]}
     report["borders"] = walked_borders(
         [m0, m0 + cells_m - 1], [n0, n0 + cells_n - 1], walked_cells, ground_or_none
     )

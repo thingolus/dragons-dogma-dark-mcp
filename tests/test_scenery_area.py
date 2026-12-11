@@ -161,3 +161,18 @@ def test_walked_borders_report_where_the_ground_can_be_walked_across():
         north["passable_share"] == 0.0 and "longest_passable" not in north and north["height_outside"] is None
     )
     assert walked_borders([52, 52], [61, 61], set(), height) == []
+
+
+def test_border_height_takes_the_level_walked_side():
+    from ddda_mcp.scenery_area import border_height
+
+    def height(x, z):  # south: level at 1,200 west of x 114,000, a cliff east of it; west: level at 900
+        if x < 110000:
+            return 900.0
+        if z < 20000:
+            return 1200.0 if x < 114000 else 1200.0 + (20000 - z) * 2
+        return None
+
+    assert border_height([52, 52], [61, 61], {(51, 61)}, height) == (1200.0, "south", 7)
+    assert border_height([52, 52], [61, 61], {(51, 61), (52, 60)}, height) == (900.0, "west", 19)
+    assert border_height([52, 52], [61, 61], {(53, 61)}, height) is None

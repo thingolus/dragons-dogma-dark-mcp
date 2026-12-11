@@ -830,10 +830,11 @@ touch a walked cell as `scenery_next_to_walked`, with the sides, and the
 result of `build_scenery_area` has `borders`: for each side with a
 walked cell beyond it, the share of the border that can be walked
 across (ground on both sides rising less than 0.55 per unit), the
-longest such stretch and the ground heights just outside. Build once,
-read the heights outside, and build again with a `base_height` near
-them to join the area to the world on foot; `entrance` can then be left
-out.
+longest such stretch and the ground heights just outside. `join_border`
+(in a spec, `base_height: "border"`; in the viewer, "border" in the
+height field of "build scenery area") builds the area at the height of
+the level walked ground beside it, so it joins the world on foot;
+`entrance` can then be left out.
 
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.

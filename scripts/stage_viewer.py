@@ -857,7 +857,7 @@ document.getElementById('sbuild').onclick = async () => {
   const out = document.getElementById('lresult');
   const text = id => document.getElementById(id).value.trim();
   const body = {cell: text('lcell'), cells_m: parseInt(text('lcm')) || 1, cells_n: parseInt(text('lcn')) || 1,
-    base_height: gnum('lbase'), hills: ground.hills, edge_blend: gnum('lblend') ?? 2500, uv_repeat: gnum('luv') ?? 8,
+    base_height: text('lbase').toLowerCase() === 'border' ? 'border' : gnum('lbase'), hills: ground.hills, edge_blend: gnum('lblend') ?? 2500, uv_repeat: gnum('luv') ?? 8,
     materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, name: text('lname') || null,
     map: document.getElementById('lmap').checked};
   if (text('lprop')) body.props = [{cell: text('lpropto') || body.cell, donor: text('lprop')}];
@@ -886,6 +886,7 @@ document.getElementById('sbuild').onclick = async () => {
     (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
     ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
     (res.name ? `<div>named ${esc(res.name.text.eng || Object.values(res.name.text)[0])} (place-name slot ${res.name.slot})</div>` : '') +
+    (res.base_height ? `<div>built at height ${res.base_height.height}, the level ground on the ${esc(res.base_height.from_side)} border</div>` : '') +
     (res.borders || []).map(b => `<div>${esc(b.side)} border meets ${esc(b.walked_cells.join(', '))}: ${Math.round(b.passable_share * 100)}% can be walked across` +
       (b.height_outside ? `, ground outside ${Math.round(b.height_outside[0])} to ${Math.round(b.height_outside[1])}` : '') + `</div>`).join('') +
     (res.props || []).map((p, i) => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, hosted by ${esc(res.object_hosts[i].cell)}</div>`).join('') +
