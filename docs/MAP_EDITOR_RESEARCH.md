@@ -1648,6 +1648,13 @@ engine's origin shifts (world z 20,000 is the border):
   the 33-point grid the blend ran on. The blend now runs at the 65 points a cell is built with
   and, when the old collision is cut, against the surrounding cells' collision: the largest step
   between x 115,000 and 117,500 fell to 25. It did not change the result above.
+- NC80: of the 55 scenery cells beside a walked cell, 48m61n's north border is the most level but
+  the cell has no terrain model of its own (collision only), so it cannot be rebuilt. 45m51n was
+  built at 45,600: its east border with 45m52n lies between 45,550 and 45,900 for half its length.
+  The party walked from the arrival at (17,500, -47,000) east to (21,763, -47,048) in 45m52n and
+  back to (17,608, -46,987). `walked_borders` (the `borders` of a scenery area's result) scores
+  each such side offline; it gives this stretch as passable and the place on 52m61n where the
+  party slid back as not.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

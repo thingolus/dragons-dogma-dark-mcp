@@ -137,3 +137,27 @@ def test_objects_for_a_scenery_area_go_into_a_shipped_neighbours_detail_archive(
             assert len(records) == 2  # the host's own record and the area's
     with pytest.raises(ToolFailure):
         scenery_area(assets, development, {**spec, "props": [{"cell": "58m58n", "donor": "50m52n"}]})
+
+
+def test_walked_borders_report_where_the_ground_can_be_walked_across():
+    from ddda_mcp.scenery_area import walked_borders
+
+    # cell 52m61n: x 110,000-120,000, z 20,000-30,000. South of it the ground is level west of
+    # x 115,000 and a 45 degree slope east of it; nothing is known north; east is not walked.
+    def height(x, z):
+        if z > 30000:
+            return None
+        if z < 20000 and x > 115000:
+            return 1000.0 + (20000 - z)
+        return 1000.0
+
+    rows = walked_borders([52, 52], [61, 61], {(51, 61), (53, 61)}, height)
+    assert [r["side"] for r in rows] == ["south", "north"]
+    south, north = rows
+    assert south["walked_cells"] == ["51m61n"] and south["border"] == {"z": 20000.0}
+    assert south["passable_share"] == 0.53 and south["longest_passable"]["x"] == [110500.0, 115000.0]
+    assert south["height_outside"] == [1000.0, 1150.0]
+    assert (
+        north["passable_share"] == 0.0 and "longest_passable" not in north and north["height_outside"] is None
+    )
+    assert walked_borders([52, 52], [61, 61], set(), height) == []

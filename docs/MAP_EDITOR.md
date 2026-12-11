@@ -823,9 +823,17 @@ The border with the shipped world is open: the party walked off 52m61n
 into the walked cell south of it (NC75 to NC79). Walking in works only
 where the old ground at the border is not too steep to climb, since the
 blend zone keeps its shape near the edge; around 52m61n it is a
-mountainside, so that area still needs its door. `list_world_cells`
-gives the 55 scenery cells that touch a walked cell as
-`scenery_next_to_walked`, with the sides.
+mountainside, so that area still needs its door. On 45m51n, built at
+45,600, the party walked east into 45m52n and back onto the area with
+no door at all (NC80). `list_world_cells` gives the 55 scenery cells that
+touch a walked cell as `scenery_next_to_walked`, with the sides, and the
+result of `build_scenery_area` has `borders`: for each side with a
+walked cell beyond it, the share of the border that can be walked
+across (ground on both sides rising less than 0.55 per unit), the
+longest such stretch and the ground heights just outside. Build once,
+read the heights outside, and build again with a `base_height` near
+them to join the area to the world on foot; `entrance` can then be left
+out.
 
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.

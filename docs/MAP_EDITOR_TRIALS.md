@@ -164,6 +164,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | Shipped name 27 renamed with `rename_place` (archives and message pack), a place area on the scenery area pointing at it | Banner "Soren Test" | NC77 |
 | Walking off the scenery area 52m61n south into walked cell 51m61n | Works every time; no unseen wall on the border | NC75, NC78, NC79 |
 | Walking back in over the same border | Crossed once at x 118,000; at x 115,200-116,500 the party slides back on the old mountainside (40-59 degrees) kept by the blend zone. Waypoint tiles and a finer border blend change nothing | NC75, NC78, NC79 |
+| Scenery area on 45m51n at height 45,600, whose east border with walked cell 45m52n is level | The party walked east off the area into 45m52n and back west onto it; an area can join the world without a door | NC80 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

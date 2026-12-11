@@ -145,6 +145,82 @@ def lower_area_models(assets, config, rect, ground, margin=150.0, reach=2600.0, 
     return made
 
 
+WALK_GRADIENT = 0.55  # rise over run the party still climbs; in game 0.35 was walked and 0.84 was not
+
+
+def walked_borders(m_range, n_range, walked, height, points=19):
+    """Where a block of cells can be walked into from the walked cells around it.
+
+    For every side of the block that has a walked cell beyond it, `points` places along each cell's
+    edge are tried: the ground 650 and 150 inside and outside the border must exist and rise or
+    fall by less than WALK_GRADIENT between neighbours, across the border and along it. height(x,
+    z) gives the top collision surface (the candidate's inside the block) or None. Returns one row
+    per side with the share of places that pass, the longest passable stretch in world
+    coordinates along the border, and the ground heights just outside.
+    """
+    from .stage_scene import GRID_BASE, GRID_SCALE
+
+    (m0, m1), (n0, n1) = m_range, n_range
+    sides = {
+        "south": [(m0 - 1, n) for n in range(n0, n1 + 1)],
+        "north": [(m1 + 1, n) for n in range(n0, n1 + 1)],
+        "west": [(m, n0 - 1) for m in range(m0, m1 + 1)],
+        "east": [(m, n1 + 1) for m in range(m0, m1 + 1)],
+    }
+    out = []
+    for side, beyond in sides.items():
+        cells = [c for c in beyond if c in walked]
+        if not cells:
+            continue
+        across_z = side in ("south", "north")  # the border runs along x
+        sign = 1 if side in ("north", "east") else -1
+        fixed = GRID_SCALE * ((m1 + 1 if side == "north" else m0) - GRID_BASE) if across_z else None
+        if not across_z:
+            fixed = GRID_SCALE * ((n1 + 1 if side == "east" else n0) - GRID_BASE)
+        places = []
+        for m, n in cells:
+            start = GRID_SCALE * ((n if across_z else m) - GRID_BASE)
+            for i in range(1, points + 1):
+                along = start + GRID_SCALE * i / (points + 1)
+
+                def at(off, shift=0.0, along=along, fixed=fixed, sign=sign, across_z=across_z):
+                    a, b = along + shift, fixed + sign * off
+                    return height(a, b) if across_z else height(b, a)
+
+                line = [at(-650), at(-150), at(150), at(650)]
+                side_step = [at(150, -300), at(150, 300), at(-150, -300), at(-150, 300)]
+                ok = None not in line and None not in side_step
+                if ok:
+                    ok = (
+                        abs(line[0] - line[1]) / 500 < WALK_GRADIENT
+                        and abs(line[1] - line[2]) / 300 < WALK_GRADIENT
+                        and abs(line[2] - line[3]) / 500 < WALK_GRADIENT
+                        and abs(side_step[0] - side_step[1]) / 600 < WALK_GRADIENT
+                        and abs(side_step[2] - side_step[3]) / 600 < WALK_GRADIENT
+                    )
+                places.append((along, ok, line[2]))
+        best, run = [], []
+        for place in places:
+            run = [*run, place] if place[1] else []
+            if len(run) > len(best):
+                best = run
+        outside = [h for _a, _ok, h in places if h is not None]
+        row = {
+            "side": side,
+            "walked_cells": [f"{m}m{n}n" for m, n in cells],
+            "passable_share": round(sum(1 for p in places if p[1]) / len(places), 2),
+            "height_outside": [round(min(outside), 1), round(max(outside), 1)] if outside else None,
+            "border": {"z" if across_z else "x": fixed},
+        }
+        if best:
+            row["longest_passable"] = {
+                "x" if across_z else "z": [round(best[0][0], 1), round(best[-1][0], 1)],
+                "height_outside": [round(min(p[2] for p in best), 1), round(max(p[2] for p in best), 1)],
+            }
+        out.append(row)
+    return out
+
+
 def scenery_area(assets, config, spec):
     """Rebuild scenery cells as a new area, with a way in and enemies, in one go.
 
@@ -281,6 +357,12 @@ def scenery_area(assets, config, spec):
         "edge_blend": region["edge_blend"],
         "warnings": list(region["warnings"]),
     }
+    walked_cells = {
+        parse_cell(c) for c in listing["built_cells"] if c not in listing["scenery_cells"] and c not in block
+    }
+    report["borders"] = walked_borders(
+        [m0, m0 + cells_m - 1], [n0, n0 + cells_n - 1], walked_cells, ground_or_none
+    )
     if walked:
         report["warnings"].append(
             f"{', '.join(walked)} is used by the game (waypoints or layouts); its paths and placements were moved onto the new ground."

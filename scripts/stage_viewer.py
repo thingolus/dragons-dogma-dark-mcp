@@ -886,6 +886,8 @@ document.getElementById('sbuild').onclick = async () => {
     (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
     ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
     (res.name ? `<div>named ${esc(res.name.text.eng || Object.values(res.name.text)[0])} (place-name slot ${res.name.slot})</div>` : '') +
+    (res.borders || []).map(b => `<div>${esc(b.side)} border meets ${esc(b.walked_cells.join(', '))}: ${Math.round(b.passable_share * 100)}% can be walked across` +
+      (b.height_outside ? `, ground outside ${Math.round(b.height_outside[0])} to ${Math.round(b.height_outside[1])}` : '') + `</div>`).join('') +
     (res.props || []).map((p, i) => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, hosted by ${esc(res.object_hosts[i].cell)}</div>`).join('') +
     (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
