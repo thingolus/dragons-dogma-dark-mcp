@@ -811,13 +811,29 @@ def replace_world_region(assets, config, spec):
         if not isinstance(blend, (int, float)) or isinstance(blend, bool) or not 0 < blend <= GRID_SCALE:
             invalid("edge_blend is a distance in (0, 10,000].")
         cache = {}
+        # With cut_walls the block's own collision goes, so what the border must meet is the
+        # collision of the cells around it, which reaches a little way in.
+        block = (
+            {(m, n) for m in range(m0, m1 + 1) for n in range(n0, n1 + 1)} if spec.get("cut_walls") else None
+        )
 
         def old_ground(x, z):
             try:
+                if block:
+                    around = ground_heights(config, 100, x, z, cache, None, block)["heights"]
+                    if around:
+                        return around
                 return ground_heights(config, 100, x, z, cache)["heights"]
             except ToolFailure:
                 return []
 
+        # Blend at the resolution the cells are built at (65 points a cell side), so the border
+        # follows the old ground between the points of a coarser grid too.
+        fine_c, fine_r = (CELL_SIDE - 1) * (n1 - n0 + 1) + 1, (CELL_SIDE - 1) * (m1 - m0 + 1) + 1
+        if (len(heights[0]) < fine_c or len(heights) < fine_r) and max(fine_c, fine_r) <= 255:
+            heights = [
+                [_bilinear(heights, c / (fine_c - 1), r / (fine_r - 1)) for c in range(fine_c)] for r in range(fine_r)
+            ]
         heights, blend_stats = blend_edges(heights, size_x, size_z, (x0, z0), float(blend), old_ground)
     chain, cells = {}, []
     for m in range(m0, m1 + 1):

@@ -819,6 +819,14 @@ meets a much higher or lower neighbour the border is a steep ramp; choose
 a base height near the cell's old ground. The region model is only ever
 lowered, so from far away ground built higher than the old is not seen.
 
+The border with the shipped world is open: the party walked off 52m61n
+into the walked cell south of it (NC75 to NC79). Walking in works only
+where the old ground at the border is not too steep to climb, since the
+blend zone keeps its shape near the edge; around 52m61n it is a
+mountainside, so that area still needs its door. `list_world_cells`
+gives the 55 scenery cells that touch a walked cell as
+`scenery_next_to_walked`, with the sides.
+
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 

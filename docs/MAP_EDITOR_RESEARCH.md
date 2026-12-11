@@ -1631,5 +1631,25 @@ rebuilt scenery cell 52m61n and the party walked into it from the arrival 3,000 
   area on the scenery cell pointing at 27: the band reads "Soren Test". This is NC74 with the pack
   written, so the pack alone decides the banner text.
 
+## Walking between a scenery area and the shipped world (NC75, NC78, NC79, 11 December 2026)
+
+52m61n shares its south border with walked cell 51m61n. With positions followed through the
+engine's origin shifts (world z 20,000 is the border):
+
+- Out: the party walked from the area's flat down the blend zone and across the border onto
+  51m61n's mountainside, in every run. There is no unseen wall on the border.
+- In: at x 115,200 to 116,500 the party climbing north stopped about 30 short of the border and
+  slid back, in NC75, NC78 (waypoint tiles added) and NC79. At x 118,000 it crossed north to z
+  20,606 once (NC78). No collision file under `stage100` holds a wall there; the triangles on both
+  sides of the border at the stopping place slope 40 to 59 degrees, the old mountainside, which the
+  blend zone keeps near the edge. So the border is open and the old ground's steepness decides
+  whether it can be climbed; this cell's south side is a mountainside along its whole length.
+- Along that border the new collision stood up to 61 above the neighbour's between the points of
+  the 33-point grid the blend ran on. The blend now runs at the 65 points a cell is built with
+  and, when the old collision is cut, against the surrounding cells' collision: the largest step
+  between x 115,000 and 117,500 fell to 25. It did not change the result above.
+- A walk cut short by killing the helper left a movement key held down, and the next start's
+  menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
+
 One run of NC74 closed by itself 84 seconds after the game started, before any input; the same
 candidate ran normally on the next start. Not explained.

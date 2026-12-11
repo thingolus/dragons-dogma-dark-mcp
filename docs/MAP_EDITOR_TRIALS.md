@@ -162,6 +162,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The new name also written to `rom/message/message.pck` | Banner "Ashen Flat" | NC75 |
 | New land on empty cell 51m60n with a named circle (radius 2,000) at its centre, name in the message pack | No banner in two runs, walking in from the arrival and across the circle for about 40 seconds | NC76 |
 | Shipped name 27 renamed with `rename_place` (archives and message pack), a place area on the scenery area pointing at it | Banner "Soren Test" | NC77 |
+| Walking off the scenery area 52m61n south into walked cell 51m61n | Works every time; no unseen wall on the border | NC75, NC78, NC79 |
+| Walking back in over the same border | Crossed once at x 118,000; at x 115,200-116,500 the party slides back on the old mountainside (40-59 degrees) kept by the blend zone. Waypoint tiles and a finer border blend change nothing | NC75, NC78, NC79 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

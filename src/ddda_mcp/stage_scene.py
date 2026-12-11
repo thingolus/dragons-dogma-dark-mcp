@@ -417,7 +417,7 @@ def stage_collision(config, stage, max_triangles=200000):
     }
 
 
-def ground_heights(config, stage, x, z, cache=None, overrides=None):
+def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=None):
     """Collision surface heights over one world point, lowest first.
 
     Reads the stage's own collision files: the master archive of a stage
@@ -426,7 +426,8 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None):
     `cache` may be a dict kept between calls to avoid re-reading archives
     (use one cache per set of overrides). `overrides` maps archive paths
     relative to the game directory to candidate bytes to read instead of the
-    installed file.
+    installed file. `skip_cells` is a set of (m, n) open-world cells whose
+    collision files are left out, for asking what the cells around them hold.
     """
     from .sbc import collision_triangles, collision_vertices, parse_sbc
     from .terrain import CELL_NAME, STAGE_GEOMETRY, surface_query
@@ -453,7 +454,7 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None):
         if row["layer"] != ("split" if open_world else "master"):
             continue
         if open_world:
-            if row["cell_m"] is None:
+            if row["cell_m"] is None or (skip_cells and (row["cell_m"], row["cell_n"]) in skip_cells):
                 continue
             x0 = GRID_SCALE * (row["cell_n"] - GRID_BASE)
             z0 = GRID_SCALE * (row["cell_m"] - GRID_BASE)

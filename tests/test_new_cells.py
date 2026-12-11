@@ -55,7 +55,15 @@ def test_world_cells_lists_scenery_cells_without_waypoints_or_layouts(developmen
     from ddda_mcp.new_cells import cell_lot_target
 
     donor_world(development)
-    assert world_cells(development)["scenery_cells"] == ["51m52n", "58m58n"]
+    listing = world_cells(development)
+    assert listing["scenery_cells"] == ["51m52n", "58m58n"]
+    walked = set(listing["built_cells"]) - set(listing["scenery_cells"])
+    for row in listing["scenery_next_to_walked"]:
+        m, n = int(row["cell"][:2]), int(row["cell"][3:5])
+        steps = {"south": (-1, 0), "north": (1, 0), "west": (0, -1), "east": (0, 1)}
+        assert row["walked_on"] and all(
+            f"{m + steps[s][0]}m{n + steps[s][1]}n" in walked for s in row["walked_on"]
+        )
     lot = development.game / cell_lot_target(51, 52)
     lot.parent.mkdir(parents=True, exist_ok=True)
     lot.write_bytes(b"ARC")

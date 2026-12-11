@@ -1441,6 +1441,17 @@ def world_cells(config):
         if not (config.game / cell_lot_target(m, n)).is_file()
         and not (config.game / cell_way_target(m, n)).is_file()
     )
+    walked = {c for c in built & registered if name(c) not in set(scenery)}
+    beside = []
+    for cell in scenery:
+        m, n = parse_cell(cell)
+        sides = [
+            side
+            for side, (dm, dn) in (("south", (-1, 0)), ("north", (1, 0)), ("west", (0, -1)), ("east", (0, 1)))
+            if (m + dm, n + dn) in walked
+        ]
+        if sides:
+            beside.append({"cell": cell, "walked_on": sides})
     rows = []
     for m in reversed(REGISTERED_M):
         rows.append(f"{m} " + "".join("#" if (m, n) in built else "." for n in REGISTERED_N))
@@ -1455,10 +1466,13 @@ def world_cells(config):
         "unregistered_files": sorted(name(c) for c in built - registered),
         "empty_next_to_land": touching,
         "scenery_cells": scenery,
+        "scenery_next_to_walked": beside,
         "scenery_note": (
             "Cells with terrain but no waypoint tile and no layout archive of their own: backdrop the game's "
             "characters never walk. Rebuilding one (replace_world_region) gives a new area on a cell the game "
-            "shipped with, where enemies are set and an entry point works; seen in game on 52m61n (NC64)."
+            "shipped with, where enemies are set and an entry point works; seen in game on 52m61n (NC64). "
+            "scenery_next_to_walked lists those that share a border with a cell the game does walk: the party "
+            "walked off 52m61n over such a border, and can walk in where the old ground there is not too steep."
         ),
         "grid": rows,
         "grid_key": "# terrain archive, . registered and empty; rows are m from 72 down to 40, columns n from 30 to 69",
