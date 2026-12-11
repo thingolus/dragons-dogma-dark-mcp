@@ -1027,7 +1027,7 @@ def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements)
 GPL_TYPE = 0x2A37242D
 
 
-def host_objects(assets, config, detail_archive_id, base_archives=()):
+def host_objects(assets, config, detail_archive_id, base_archives=(), any_hour=False):
     """Move a new cell's object layouts into a shipped neighbour's detail archive.
 
     The game loads object layouts only for cells it shipped with (in game, 11 December 2026: a
@@ -1037,14 +1037,20 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
     goes to st100_<host>_<letter><number>: appended record by record when the host has that
     layout (record identities that clash get fresh ones), added as a new entry otherwise, in
     which case the host cell is also listed in that set's group in stage100.arc (gpl layout ids;
-    the s layouts have no group). Resources the host archive lacks are added. The host is the
-    nearest shipped cell with a detail archive, at most one cell away. Returns {host archive,
-    stage archive or None, ...}, or None when no neighbour has a detail archive.
+    the s layouts have no group). An enemy or NPC set copied under a fresh number has no group
+    yet: the donor set's group is cloned under that number with its areas moved to the new place
+    (gpl.clone_group; any_hour clears its time-of-day condition). Shipped cells keep every enemy
+    and NPC layout in a layout archive (lot/), with a second copy in the detail archive and, for
+    enemies, a third in the terrain archive; so e and n layouts go to the nearest neighbour that
+    has a layout archive (the enemy host, named in the entry) and are written to all three of its
+    archives (more). Resources the host archive lacks are added. The object host is the nearest
+    shipped cell with a detail archive, at most one cell away. Returns {host archive, stage
+    archive or None, more: [other archives], ...}, or None when no neighbour has a detail archive.
     """
     import struct
 
     from .assets import arc_table, unpack_entry
-    from .gpl import add_layout_ids
+    from .gpl import add_layout_ids, clone_group, group_numbers
     from .stage_check import candidate_bases, validate
     from .stage_layout import record_table
 
@@ -1062,6 +1068,7 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
         return None
     hm, hn = host
     host_id = f"{hm}m{hn}n"
+    enemy_host = next((c for c in near if (config.game / cell_lot_target(*c)).is_file()), None)
     target = cell_sub_target(hm, hn)
     bases = candidate_bases(config, assets, list(base_archives), 64)
     shipped = (config.game / target).read_bytes()
@@ -1073,6 +1080,8 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
     host_rows = arc_table(installed)
     by_name = {(r["name"].lower(), r["type_hash"]): r for r in host_rows}
     merged, added, registered, layouts = {}, [], {}, []
+    sources = {g["set"]: g for g in data.get("groups") or []}
+    enemy_entries, skipped = [], []
     for row in arc_table(raw):
         payload = unpack_entry(raw, row)
         match = (
@@ -1083,13 +1092,30 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
                 added.append((row["name"], row["type_hash"], payload, row["quality"], packed_of(raw, row)))
             continue
         letter, number = match.group(1), int(match.group(2))
+        if letter in ("e", "n"):
+            if enemy_host is None:
+                skipped.append(tail_of(row["name"]))
+                continue
+            em, en = enemy_host
+            name = row["name"][: match.start()] + f"st100_{em}m{en}n_{letter}{match.group(2)}"
+            enemy_entries.append((letter, (name, LOT_TYPE, payload, row["quality"])))
+            registered.setdefault(letter, set()).add((number, en, em))
+            layouts.append(
+                {
+                    "entry": tail_of(name),
+                    "records": record_table(payload)[0]["records"],
+                    "merged": False,
+                    "host": f"{em}m{en}n",
+                }
+            )
+            continue
         # the digits are kept as written: s00 is not s0
         name = row["name"][: match.start()] + f"st100_{host_id}_{letter}{match.group(2)}"
         existing = by_name.get((name.lower(), LOT_TYPE))
         if existing is None:
             added.append((name, LOT_TYPE, payload, row["quality"]))
             if letter != "s":
-                registered.setdefault(letter, set()).add(number)
+                registered.setdefault(letter, set()).add((number, hn, hm))
             layouts.append(
                 {"entry": tail_of(name), "records": record_table(payload)[0]["records"], "merged": False}
             )
@@ -1113,6 +1139,8 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
             raise ToolFailure("asset_invalid", "The merged layout did not read back as written.")
         merged[existing["index"]] = bytes(out)
         layouts.append({"entry": tail_of(name), "records": len(new_rows), "merged": True})
+    if enemy_host == host:
+        added += [e for _letter, e in enemy_entries if (e[0].lower(), LOT_TYPE) not in by_name]
     entries = [
         (r["name"], r["type_hash"], merged[r["index"]], r["quality"])
         if r["index"] in merged
@@ -1153,8 +1181,24 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
             ):
                 continue
             old = unpack_entry(stage_raw, row)
-            new, done = add_layout_ids(old, [(number, 100, hn, hm) for number in sorted(registered[letter])])
-            listed += [{"list": f"st100_{letter}", **d} for d in done]
+            new, known, wanted = old, group_numbers(old), []
+            for number, split_x, split_z in sorted(registered[letter]):
+                source = sources.get(number)
+                if number in known or source is None:
+                    wanted.append((number, 100, split_x, split_z))
+                    continue
+                new, cloned = clone_group(
+                    new,
+                    source["group_from"],
+                    number,
+                    [(100, split_x, split_z)],
+                    offset=tuple(float(v) for v in source["offset"]),
+                    any_hour=any_hour,
+                )
+                listed.append({"list": f"st100_{letter}", **cloned, "cloned": True})
+            if wanted:
+                new, done = add_layout_ids(new, wanted)
+                listed += [{"list": f"st100_{letter}", **d} for d in done]
             if new != old:
                 blob = assets.blob(new, {"format": "ddda_layout_groups_v1"})
                 replacements.append(
@@ -1172,12 +1216,70 @@ def host_objects(assets, config, detail_archive_id, base_archives=()):
                 "shipped": True,
                 "layout_ids": listed,
             }
+    more = []
+
+    def extend(extra_target, extra, after=None):
+        """Add entries to another shipped archive of the enemy host (continuing from this build's copy)."""
+        if not extra or not (config.game / extra_target).is_file():
+            return
+        if extra_target in bases:
+            base_id = bases[extra_target][0]
+        else:
+            base_id = assets.open(extra_target)["artifact_id"]
+        base_meta, base_raw = assets.read(base_id, "asset_archive")
+        base_rows = arc_table(base_raw)
+        held = {(r["name"].lower(), r["type_hash"]) for r in base_rows}
+        fresh = [e for e in extra if (e[0].lower(), e[1]) not in held]
+        if not fresh:
+            return
+        kept = [
+            (r["name"], r["type_hash"], unpack_entry(base_raw, r), r["quality"], packed_of(base_raw, r))
+            for r in base_rows
+        ]
+        at = len(kept)
+        if after is not None:
+            at = max((i for i, r in enumerate(base_rows) if r["type_hash"] == after), default=at - 1) + 1
+        rebuilt = build_archive(kept[:at] + fresh + kept[at:])
+        extra_check = validate(rebuilt, (config.game / extra_target).read_bytes(), cell_local=True)
+        blob = assets.blob(
+            rebuilt,
+            {
+                "game_path": extra_target,
+                "entries": arc_table(rebuilt),
+                "base_id": base_id,
+                "base_sha256": base_meta["sha256"],
+                "changes": [],
+            },
+            "asset_archive",
+        )
+        more.append(
+            {
+                "cell": f"{enemy_host[0]}m{enemy_host[1]}n",
+                "target": extra_target,
+                "repacked_archive_id": blob["artifact_id"],
+                "shipped": True,
+                "layouts_added": [tail_of(e[0]) for e in fresh],
+                "verdict": extra_check["verdict"],
+                "new_findings": [f for f in extra_check["findings"] if not f.get("pre_existing")][:10],
+            }
+        )
+
+    if enemy_entries:
+        everything = [e for _letter, e in enemy_entries]
+        extend(cell_lot_target(*enemy_host), everything)
+        if enemy_host != host:
+            extend(cell_sub_target(*enemy_host), everything)
+        # shipped terrain archives list their enemy layouts right after the collision files
+        extend(cell_target(*enemy_host), [e for letter, e in enemy_entries if letter == "e"], after=SBC_TYPE)
     return {
         "cell": host_id,
         "target": target,
         "repacked_archive_id": stored["artifact_id"],
         "shipped": True,
         "hosts": new_id,
+        "more": more,
+        "enemy_host": f"{enemy_host[0]}m{enemy_host[1]}n" if enemy_host else None,
+        "layouts_without_host": skipped,
         "layouts": layouts,
         "resources_added": sum(1 for e in added if e[1] != LOT_TYPE),
         "verdict": check["verdict"],
@@ -1293,6 +1395,22 @@ def shipped_set_numbers(config):
             match = re.search(r"_([en])(\d+)$", row["name"])
             if match and row["type_hash"] == LOT_TYPE:
                 used[match.group(1)].add(int(match.group(2)))
+    return used
+
+
+def taken_set_numbers(config):
+    """Set numbers a copied enemy or NPC set cannot take: used by a shipped layout or by a group."""
+    from .assets import arc_table, unpack_entry
+    from .gpl import group_numbers
+
+    used = shipped_set_numbers(config)
+    path = config.game / FAR_TERRAIN_ARCHIVE
+    if path.is_file():
+        raw = path.read_bytes()
+        for row in arc_table(raw):
+            letter = row["name"].rsplit("_", 1)[-1]
+            if row["type_hash"] == GPL_TYPE and letter in used and tail_of(row["name"]) == f"st100_{letter}":
+                used[letter] |= group_numbers(unpack_entry(raw, row))
     return used
 
 
@@ -1685,7 +1803,10 @@ def new_land(assets, config, spec):
     spec: cell, donor_cell, cells_m, cells_n, base_height, hills, edge_blend, uv_repeat;
     layout_donor (a cell whose layout is copied onto the block's first cell), layout_entries and
     keep_set_numbers, or layouts: [{cell, donor, entries, keep_set_numbers}] for any new cells;
-    props: [{cell, donor, letters}] copies a donor cell's objects onto a new cell (new_cell_props);
+    props: [{cell, donor, letters, entries, any_hour}] copies a donor cell's objects onto a new cell
+    (new_cell_props; entries picks layouts such as ["e104"]; any_hour lets a copied enemy set's cloned
+    group be out at all hours). Enemy and NPC sets are written the way shipped cells hold them, but in
+    game none appeared on new land (11 December 2026, NC36-NC39): the report carries a warning;
     name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place);
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
@@ -1739,7 +1860,7 @@ def new_land(assets, config, spec):
     if len(layouts) > 16 or not all(isinstance(item, dict) for item in layouts):
         invalid("layouts is a list of up to 16 {cell, donor, entries, keep_set_numbers}.")
     by_cell = {c["cell"]: c for c in block["cells"]}
-    used_sets = shipped_set_numbers(config)  # one counter: no two copied entries share a set number
+    used_sets = taken_set_numbers(config)  # one counter: no two copied entries share a set number
     report["layouts"] = []
     for item in layouts:
         cell = item.get("cell")
@@ -1779,14 +1900,20 @@ def new_land(assets, config, spec):
             by_cell[cell]["repacked_archive_id"],
             tuple(item.get("letters") or PROP_LETTERS),
             used_sets=used_sets,
+            only=item.get("entries"),
         )
         report["props"].append(built)
         # the game reads object layouts only for shipped cells: host them in a neighbour's archive
-        earlier = {a["target"]: a["repacked_archive_id"] for a in report["object_hosts"]}
+        # continue from what this build already changed: collision hosts, the stage archive, earlier hosts
+        earlier = {a["target"]: a["repacked_archive_id"] for a in archives if a.get("shipped")}
         if far_model:
             earlier[far_model["target"]] = far_model["repacked_archive_id"]
         hosted = host_objects(
-            assets, config, built["repacked_archive_id"], base_archives=list(earlier.items())
+            assets,
+            config,
+            built["repacked_archive_id"],
+            base_archives=list(earlier.items()),
+            any_hour=item.get("any_hour", False) is True,
         )
         if hosted is None:
             archives.append(built)
@@ -1795,6 +1922,28 @@ def new_land(assets, config, spec):
             ]
             continue
         stage_row = hosted.pop("stage")
+        for row in hosted.pop("more"):
+            # the same file as a collision host continues from it and replaces it in the list
+            for a in archives:
+                if a["target"] == row["target"]:
+                    for key in ("hosts", "cells_away", "far_cells", "triangles_added", "ground_meshes"):
+                        if key in a:
+                            row.setdefault(key, a[key])
+            archives = [a for a in archives if a["target"] != row["target"]] + [row]
+            report["collision_hosts"] = [
+                row if h["target"] == row["target"] else h for h in report["collision_hosts"]
+            ]
+        if any(row.get("host") for row in hosted["layouts"]):
+            report["warnings"] = list(report.get("warnings") or []) + [
+                "Enemy and NPC sets were copied and their groups cloned, but in game (11 December 2026) "
+                "no enemy placed on new land appeared, not even a shipped set moved there; sets moved on "
+                "shipped ground do appear."
+            ]
+        if hosted["layouts_without_host"]:
+            report["warnings"] = list(report.get("warnings") or []) + [
+                f"No shipped cell next to {cell} has a layout archive to host its enemies and NPCs "
+                f"({', '.join(hosted['layouts_without_host'])}); they are left out."
+            ]
         report["object_hosts"] = [a for a in report["object_hosts"] if a["target"] != hosted["target"]] + [
             hosted
         ]
@@ -2302,6 +2451,7 @@ def new_cell_props(
     letters=PROP_LETTERS,
     max_records=4096,
     used_sets=None,
+    only=None,
 ):
     """A detail archive for a new cell: a donor cell's object layouts and the resources they use.
 
@@ -2311,7 +2461,10 @@ def new_cell_props(
     copies every resource entry of the donor's archive, keeps the layouts whose letter is in
     `letters` (t layouts are AI target points whose position sits in a nested object; patch_positions moves it) (renamed to the new cell), moves each record by the offset between the cells and sets
     it on the new ground at the height it had above the donor's ground. The grass file, whose
-    format is not decoded, is left out.
+    format is not decoded, is left out. `only` keeps just the named layouts (["e104", "p10"]).
+    An enemy or NPC set gets the lowest number no shipped set or group uses; its group is cloned
+    under that number when the objects are hosted (host_objects). st100_e has three free group
+    slots (292-294), so at most three enemy sets fit in one installation.
     """
     from .assets import arc_table, unpack_entry
     from .game_parameters import parse
@@ -2362,7 +2515,11 @@ def new_cell_props(
     cache = {}
     entries, layouts, dropped, total, moved = [], [], [], 0, 0
     if used_sets is None:
-        used_sets = shipped_set_numbers(config) if set(letters) & {"e", "n"} else {"e": set(), "n": set()}
+        used_sets = taken_set_numbers(config) if set(letters) & {"e", "n"} else {"e": set(), "n": set()}
+    if only is not None and not (
+        isinstance(only, (list, tuple)) and only and all(isinstance(v, str) for v in only)
+    ):
+        invalid('only is a list of layout names such as ["e104", "p10"].')
     for row in rows:
         payload = unpack_entry(donor, row)
         if row["type_hash"] == GRASS_TYPE:
@@ -2370,7 +2527,11 @@ def new_cell_props(
             continue
         if row["type_hash"] == LOT_TYPE:
             match = re.search(rf"st100_{donor_id}_([a-z])(\d+)$", row["name"])
-            if match is None or match.group(1) not in letters:
+            if (
+                match is None
+                or match.group(1) not in letters
+                or (only is not None and match.group(1) + match.group(2) not in only)
+            ):
                 dropped.append({"entry": row["name"], "reason": "layout not chosen"})
                 continue
             _meta, fields = parse(payload)
@@ -2379,7 +2540,7 @@ def new_cell_props(
             total += len(table)
             if total > max_records:
                 invalid(f"More than {max_records} records to move; choose fewer letters.")
-            edits = []
+            edits, lifts = [], []
             for record in range(len(table)):
                 for stem, old in record_positions(values, record):
                     x, z = old[0] + dx, old[2] + dz
@@ -2398,6 +2559,7 @@ def new_cell_props(
                             f"Record {record} of {tail_of(row['name'])} would stand outside the new ground."
                         )
                     new = [x, max(surface) + above, z]
+                    lifts.append(new[1] - old[1])
                     moved += 1
                     edits += [
                         {
@@ -2411,12 +2573,17 @@ def new_cell_props(
             payload = patch_positions(payload, edits)
             letter, number = match.group(1), match.group(2)
             if letter in ("e", "n"):  # set numbers: a fresh one, as add_world_cell_layout gives
-                number = str(max(used_sets[letter] | {-1}) + 1)
+                number = str(next(i for i in range(100000) if i not in used_sets[letter]))
                 used_sets[letter].add(int(number))
             name = row["name"][: match.start()] + f"st100_{new_id}_{letter}{number}"
-            layouts.append(
-                {"from": row["name"][match.start() :], "entry": name[match.start() :], "records": len(table)}
-            )
+            entry = {"from": row["name"][match.start() :], "entry": name[match.start() :], "records": len(table)}
+            if letter in ("e", "n"):
+                # the set's group (same number as the donor's set) is cloned for the new place by host_objects
+                lifts.sort()
+                entry["group_from"] = int(match.group(2))
+                entry["set"] = int(number)
+                entry["offset"] = [dx, lifts[len(lifts) // 2] if lifts else 0.0, dz]
+            layouts.append(entry)
             entries.append((name, row["type_hash"], payload, row["quality"]))
             continue
         if donor_id in row["name"]:
@@ -2440,6 +2607,9 @@ def new_cell_props(
             "donor": cell_sub_target(dm, dn),
             "cell": new_id,
             "kind": "sub",
+            "groups": [
+                {k: e[k] for k in ("entry", "group_from", "set", "offset")} for e in layouts if "group_from" in e
+            ],
         },
         "asset_archive",
     )

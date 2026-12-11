@@ -1383,3 +1383,26 @@ A new cell's model is not drawn either (candidates NC29-NC35, 11 December
   to follow the read-back jumps. Landing after a long hold kills the
   character.
 
+## Enemies on new land do not appear (candidates NC36-NC39, C0, C1; 11 December 2026)
+
+Asset facts: all 523 shipped enemy layouts (`e`) and 134 NPC layouts (`n`) sit in the cell's layout
+archive (`lot/m<M>/st100_<cell>_lot.arc`, 201 archives), byte-identical to a second copy in the detail
+archive; enemy layouts have a third copy in the terrain archive, listed right after the collision
+files. `st100_e` has 295 group slots and 292 groups: slots 292-294 are free, so at most three new
+enemy sets fit. 77 groups are out at all hours with mTime 0 and hours 0-23.
+
+In game, with the co-op mod off, same save (daytime):
+
+- C0 (control): arriving at (115000, 1000) in 50m61n, the party is in combat within seconds.
+- C1 (control): set `e147` of 50m61n shifted by (-1500, +1500) on shipped ground in all three
+  archives, group untouched: combat at the new spot. Moved placements work on shipped ground.
+- NC36, NC37: flat new land 51m60n; set `e104` of 50m49n copied as set 292 into 50m61n's layout,
+  detail and terrain archives, group 104 cloned to 292 with its areas moved and listing 50m61n
+  (NC37 also with hours 0-23): no enemy at the placement.
+- NC38: the working set `e147` of 50m61n moved onto the new land (104600, 15000), group 147's kill
+  area widened to 25,000: no enemy.
+- NC39: the same set at the corner of the new land nearest its own cell (109000, 10400): no enemy.
+
+So an enemy placed over a cell the game did not ship with is not set, whichever shipped cell's
+archives hold its layout. Objects (`s`, `p`, `t`) hosted the same way do appear. Not tried: a
+layout archive created for a shipped neighbour that has none (50m60n); NPC sets.

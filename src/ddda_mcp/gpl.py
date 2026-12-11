@@ -307,6 +307,13 @@ def edit_units(raw, operations):
     return raw, changed
 
 
+def group_numbers(raw):
+    """The group numbers a GPL file holds."""
+    meta, fields = group_fields(raw)
+    by_path = {f.path: f for f in fields}
+    return {by_path[f"$/groups/{g}/bits"].value & 0x1FF for g in range(meta["groups"])}
+
+
 def add_layout_ids(raw, additions):
     """List more layouts in existing groups: additions is [(set number, stage, split x, split z)].
 
@@ -371,7 +378,9 @@ def clone_group(raw, source, number, layout_ids, offset=(0.0, 0.0, 0.0), any_hou
     Its area shapes (area-hit, life and kill areas) are world-space, so a copy meant for another
     place gets every shape vector moved by offset (x, y, z) and type 1 bottoms by y. layout_ids
     replaces the layout id array: [(stage, split x, split z)], each stored with the new number.
-    `number` must be a free slot of mGroupList. any_hour clears the time-of-day set condition.
+    `number` must be a free slot of mGroupList. any_hour clears the time-of-day set condition and
+    sets the hours to 0-23, as the 77 shipped groups that are out at all hours have them (the hours
+    still apply through mTimeKA when only the condition is cleared).
     The file is re-spliced and must reparse exactly; whether the engine accepts a group in a slot
     the game shipped empty is unverified until a native trial. Returns (bytes, summary).
     """
@@ -379,7 +388,10 @@ def clone_group(raw, source, number, layout_ids, offset=(0.0, 0.0, 0.0), any_hou
     by_path = {f.path: f for f in fields}
     slots = sum(1 for f in fields if f.name == "mGroupList")
     if type(number) is not int or not 0 <= number < min(slots, 512):
-        invalid(f"The new group number must be a slot of mGroupList (0-{slots - 1}).")
+        invalid(
+            f"The new group number must be a slot of mGroupList (0-{slots - 1}); {number} is past the last one, "
+            "so the list has no free slot left."
+        )
     numbers = {by_path[f"$/groups/{g}/bits"].value & 0x1FF: g for g in range(meta["groups"])}
     if number in numbers or by_path[f"$/mGroupList/{number}"].value:
         invalid(f"Group {number} already exists.")
@@ -417,8 +429,10 @@ def clone_group(raw, source, number, layout_ids, offset=(0.0, 0.0, 0.0), any_hou
             moved += 1
         elif tail == "bits":
             struct.pack_into("<I", body, at, (f.value & ~0x1FF) | number)
-        elif any_hour and tail == "mSetCondition.mTime":
+        elif any_hour and tail in ("mSetCondition.mTime", "mDataSetHour.mSetHourBgn"):
             body[at : at + f.size] = bytes(f.size)
+        elif any_hour and tail == "mDataSetHour.mSetHourEnd":
+            body[at : at + f.size] = (23).to_bytes(f.size, "little")
     # replace the layout id array (count + 16 bytes each), found through the first scalar after it
     after = by_path[f"{base}{SCALARS_A[0][0]}"].offset - start
     listed = 0

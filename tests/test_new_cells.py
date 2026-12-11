@@ -1227,3 +1227,97 @@ def test_gpl_group_can_be_cloned_to_a_free_number_with_its_areas_moved():
     assert out[: len(raw) - len(group)].replace(struct.pack("<ii", 0, 2), b"") is not None
     with pytest.raises(ToolFailure):
         clone_group(raw, 104, 104, [(100, 60, 50)])
+
+
+def _one_group_gpl(number=104, hours=(20, 4)):
+    """A layout-group file with one group: one layout id, a time-of-day condition, one life area."""
+    import struct
+
+    from ddda_mcp.gpl import SCALARS_A, SCALARS_B
+
+    fmt = {"i": "<i", "I": "<I", "f": "<f", "B": "<B", "b": "<b", "h": "<h", "H": "<H"}
+    preset = {
+        "mSetCondition.mTime": 1,
+        "mDataSetHour.mSetHourBgn": hours[0],
+        "mDataSetHour.mSetHourEnd": hours[1],
+    }
+    shape = (
+        b"\0" + struct.pack("<3f", 0, 0, 0) + b"\0\0" + struct.pack("<i", 2) + struct.pack("<f", 1.0) + b"\0"
+    )
+    shape += struct.pack("<4f", 100.0, 200.0, 300.0, 50.0)
+    group = struct.pack("<iI", 0, number | (5 << 9)) + struct.pack("<i", 0)
+    group += struct.pack("<i4i", 1, 100, number, 49, 50)
+    group += b"".join(struct.pack(fmt[storage], preset.get(name, 0)) for name, storage in SCALARS_A)
+    group += struct.pack("<i", 0) + bytes(4 * len(SCALARS_B))
+    group += struct.pack("<ii", 1, 1) + shape
+    group += struct.pack("<ii", 0, 0) + struct.pack("<BiBi", 0, 0, 0, 0)
+    slots = [0] * 295
+    slots[number] = 0x80000000
+    raw = b"gpl\0" + struct.pack("<ii", 158, 295) + struct.pack("<295I", *slots)
+    return raw + struct.pack("<i", 0) + struct.pack("<ii", 0, 1) + group
+
+
+def test_enemy_sets_copied_to_new_land_get_a_cloned_group_and_the_hosts_layout_archives(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import patch
+    from ddda_mcp.gpl import group_fields
+    from ddda_mcp.new_cells import (
+        FAR_TERRAIN_ARCHIVE,
+        GPL_TYPE,
+        cell_lot_target,
+        cell_sub_target,
+        cell_target,
+        new_land,
+        tail_of,
+    )
+
+    donor_world(development)
+    layout, _ = patch(
+        lot([light_record(0)]),
+        [
+            {"path": f"$/0/mPosition/{a}", "expected": 0.0, "value": v}
+            for a, v in ((0, 2500.0), (1, 40.0), (2, 4000.0))
+        ],
+    )
+    enemy = ("scr/st100/etc/st100_50m50n_e104", 0x15302EF4, layout)
+    sub = development.game / cell_sub_target(50, 50)
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_bytes(archive([("scr/st100/etc/st100_50m50n_s00", 0x15302EF4, layout), enemy]))
+    lots = development.game / cell_lot_target(50, 50)
+    lots.parent.mkdir(parents=True, exist_ok=True)
+    lots.write_bytes(archive([enemy]))
+    stage = development.game / FAR_TERRAIN_ARCHIVE
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    stage.write_bytes(archive([("scr/st100/etc/st100_e", GPL_TYPE, _one_group_gpl())]))
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "50m51n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "props": [{"cell": "50m51n", "donor": "50m50n", "letters": ["e"], "entries": ["e104"], "any_hour": True}],
+    }
+    land = new_land(assets, development, spec)
+    by_target = {a["target"]: a for a in land["archives"]}
+    # the set takes the lowest number neither a shipped layout nor a group uses: 104 is taken
+    # (this host has no terrain archive, which would get a third copy)
+    for target in (cell_lot_target(50, 50), cell_sub_target(50, 50)):
+        _, raw = assets.read(by_target[target]["repacked_archive_id"], "asset_archive")
+        assert "st100_50m50n_e0" in [tail_of(r["name"]) for r in arc_table(raw)], target
+    assert cell_target(50, 50) not in by_target
+    _, raw = assets.read(by_target[FAR_TERRAIN_ARCHIVE]["repacked_archive_id"], "asset_archive")
+    gpl = next(unpack_entry(raw, r) for r in arc_table(raw) if r["type_hash"] == GPL_TYPE)
+    meta, fields = group_fields(gpl)
+    values = {f.path: f.value for f in fields}
+    assert meta["groups"] == 2 and values["$/groups/1/bits"] & 0x1FF == 0
+    assert [values[f"$/groups/1/mLayoutIDArray/0/{k}"] for k in ("mGroup", "mSplitX", "mSplitZ")] == [0, 50, 50]
+    # any hour: the condition is cleared and the hours cover the day
+    assert [
+        values[f"$/groups/1/{k}"]
+        for k in ("mSetCondition.mTime", "mDataSetHour.mSetHourBgn", "mDataSetHour.mSetHourEnd")
+    ] == [0, 0, 23]
+    # the life area moved one cell east with the set
+    assert values["$/groups/1/mLifeAreaArray/0/0/mVertex/0"] == 10100.0
+    assert values["$/groups/0/mLifeAreaArray/0/0/mVertex/0"] == 100.0
