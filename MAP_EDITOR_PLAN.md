@@ -1,12 +1,34 @@
 # DDDA Map/World Editor — research and development plan
 
 **Date:** 9 December 2026
-**Status:** planning document (milestone M0 deliverable). No implementation has started.
+**Status:** implemented on branch `map-editor` and tried in the game; see the status sections below.
 **Owner:** Thingolus. MIT licensed, same conventions as the rest of this repository.
 
 This plan covers a map editor for **Dragon's Dogma: Dark Arisen** (Steam build `2364871`, executable SHA-256 `19facc2642f79a09d14ce55eace5f228161f2f8bab60ec67eb3c6196cc6277b8`), with the end goal of authoring **entirely new worlds**. It extends this MCP repository; it is not a separate product plan.
 
 Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of the installed game during planning; **[SRC]** verified against published tool source; **[COMM]** community claim, plausible but unreplicated here; **[INF]** inference. Nothing below is native acceptance evidence; the evidence rules in `docs/VALIDATION.md` and `AGENTS.md` apply unchanged.
+
+## Status (11 December 2026, branch `map-editor`)
+
+In-game trials ran on 10 and 11 December 2026 with the game launched and driven
+through the owned trial script, saves and files restored after each one (NC1 to
+NC92 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
+This supersedes the table below where they differ.
+
+| Goal | State in the game |
+| --- | --- |
+| New playable area in the open world | Works on the 78 shipped scenery cells (`build_scenery_area`, `scripts/scenery_area.py`): ground and hills, both collision files, enemies fought on it, objects copied from another cell, place name with banner, world-map drawing, save and load, a door in and back |
+| Joined to the world on foot | Works where the border to a walked cell is level (`base_height: "border"`; 45m51n walked both ways) |
+| Islands | Work on open-sea scenery cells, with grass and rock borrowed from another cell (`ground_from`); the sea beyond behaves as the game's own |
+| New land on cells shipped empty | Ground, collision and objects work through a shipped neighbour's files; enemies only beside it on shipped ground; no place-name banner |
+| Place names | New names and renames show (loose `message.pck`) |
+| Layout, enemy-group, start-point and door edits | Work |
+| Minimap on new areas | Does not work: the game reads no waypoint tile archive it did not ship |
+| Arrival by door on the outer cell of a two-cell island | Does not finish loading; cause not found |
+| New stage ID (M5b) | Not pursued: it needs executable-level work, which is out of scope |
+
+What is left is listed under "What new land does not have yet" in
+`docs/MAP_EDITOR.md`.
 
 ## Status (9 December 2026, branch `map-editor`)
 

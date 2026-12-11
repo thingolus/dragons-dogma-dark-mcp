@@ -5,14 +5,45 @@ Created by **Thingolus**, MIT licensed. Branch `map-editor`; plan and status in
 [MAP_EDITOR_RESEARCH.md](MAP_EDITOR_RESEARCH.md), and the runbook for the
 first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 
-**Read this first.** Everything here works on files. None of it has been
-observed in the running game yet: every writer below produces output that the
-project's own readers accept and that matches shipped files in the ways the
-research notes describe, but engine acceptance is unverified until the native
-trials run. Tools never write to the game directory; they create private
-artifacts that a journaled profile can apply and roll back.
+**Read this first.** Tools never write to the game directory; they create
+private artifacts that a journaled profile applies and rolls back. Each
+part below says whether it has been seen working in the running game or
+only checked on files. Seen in game (10-11 December 2026, trials NC1 to
+NC92 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
-## Quick start: a new place
+- new areas on scenery cells: ground, hills, enemies, copied objects,
+  a place name with its banner, the world-map drawing, saving and loading,
+  a door in and back, or walking in over a level border;
+- islands on open-sea cells, in grass and rock borrowed from another cell;
+- new land on cells the game shipped empty (ground and objects; enemies
+  only beside it on shipped ground);
+- renamed places, added doors and entry points, moved start points.
+
+Not working, and said so where it applies: the minimap on new areas,
+enemies standing on new land over empty cells, the place-name banner
+there, objects on a cell with no object-holding cell next to it, and
+arriving by door on the outer cell of the two-cell island.
+
+## Quick start: a new area in the open world
+
+A scenery cell is one the game ships with terrain but never walks on;
+78 exist, sea included. One command builds a playable area there:
+
+```powershell
+uv run python scripts/scenery_area.py --example > myarea.json
+uv run python scripts/scenery_area.py myarea.json --name MYAREA
+uv run python scripts/native_stage_trial.py --candidate MYAREA
+```
+
+`--example` is an area joined on foot to the walked cell beside it;
+`--example island` is an island on two open-sea cells. Edit the JSON
+(cell, height, hills, enemy set, name) and build again. The trial
+script launches the game with the area applied and restores saves and
+files afterwards. The same is the MCP tool `build_scenery_area` and the
+viewer's New land panel; details under
+[A new area on a scenery cell](#a-new-area-on-a-scenery-cell).
+
+## Quick start: new ground inside an existing stage
 
 1. Start the viewer (`.venv/Scripts/python.exe scripts/stage_viewer.py`)
    and open `http://127.0.0.1:8787/`. Pick a stage (the Rift is 615; for the
