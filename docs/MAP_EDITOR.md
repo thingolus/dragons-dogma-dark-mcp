@@ -721,9 +721,34 @@ there, or a save made there, stays on the loading screen. Until that is
 solved, treat deep land as somewhere to walk through, and tell players not
 to save there.
 
+### Enemies beside new land
+
+The game sets an enemy only where its place is over a cell the game
+shipped with. Over new land it does not appear, whichever archive holds
+it. What works is a set on shipped ground just across the border: the
+enemies are there and fight the party on the edge of the new land.
+
+`inspect_stage_enemy_sets` lists the open world's stage-wide enemy sets
+(layouts that belong to no cell), each with its enemy kinds and the
+conditions of its group. `add_stage_enemy_set(source, at, radius,
+any_hour)` copies one to a place on shipped ground: the records keep their
+arrangement, drawn in to `radius`, and stand on the ground there; the
+group is cloned into a free number with its areas moved along. The game
+shipped three free numbers, so at most three copies fit. A group's story
+conditions come along with the copy and are reported.
+
+In a `new_land` spec the same is `guards`:
+
+```json
+"guards": [{"set": 25, "at": [104000, 9300], "any_hour": true}]
+```
+
+Verified in game (NC53, NC56, NC58): set 25, sixteen goblins, copied
+beside Gran Soren and to the border of new land in 51m60n.
+
 ### What new land does not have yet
 
-- enemies and NPCs that appear;
+- enemies and NPCs standing on the new land itself (see above for its border);
 - a minimap, and paths on it;
 - grass (the donor's grass file is not decoded);
 - its own far-distance model: the world's far model is lowered under it

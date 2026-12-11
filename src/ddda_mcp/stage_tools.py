@@ -68,7 +68,10 @@ class StartPointEdit(Contract):
 
 class DoorArea(Contract):
     center: Annotated[list[Coordinate], Field(min_length=3, max_length=3)]
-    size: Annotated[list[Annotated[float, Field(ge=50, le=20000)]], Field(min_length=2, max_length=2)] = [400.0, 400.0]
+    size: Annotated[list[Annotated[float, Field(ge=50, le=20000)]], Field(min_length=2, max_length=2)] = [
+        400.0,
+        400.0,
+    ]
     height: Annotated[float, Field(ge=50, le=20000)] = 400.0
     turn: Annotated[float, Field(ge=-3.1415927, le=3.1415927)] = 0.0
 
@@ -300,7 +303,14 @@ def register_tools(mcp, app):
             heights = read_heightmap(path.read_bytes(), base_height, height_range, flip_rows)
             data, donor = app.assets.read(donor_entry_id, "asset_blob")
             built, stats = terrain_model(
-                donor, heights, size_x, size_z, (origin_x, origin_z), uv_repeat, template_mesh, keep_donor_meshes
+                donor,
+                heights,
+                size_x,
+                size_z,
+                (origin_x, origin_z),
+                uv_repeat,
+                template_mesh,
+                keep_donor_meshes,
             )
             stored = app.assets.blob(
                 built,
@@ -331,7 +341,9 @@ def register_tools(mcp, app):
         stage: Annotated[int, Field(ge=0, le=999)],
         model_name: Annotated[str, Field(min_length=1, max_length=64)],
         template_mesh: Annotated[int, Field(ge=0, le=4095)],
-        collision_names: Annotated[list[Annotated[str, Field(min_length=1, max_length=64)]], Field(min_length=1, max_length=4)],
+        collision_names: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=64)]], Field(min_length=1, max_length=4)
+        ],
         source_name: str,
         relative_path: str,
         expected_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
@@ -343,7 +355,8 @@ def register_tools(mcp, app):
         height_range: Annotated[float, Field(ge=0, le=10000000)] = 1000.0,
         flip_rows: bool = False,
         uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
-        remove_meshes: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(max_length=64)] | None = None,
+        remove_meshes: Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(max_length=64)]
+        | None = None,
         cut_regions: Annotated[list[CollisionRegion], Field(max_length=16)] | None = None,
         cut_touching: bool = False,
         floor_flag: Annotated[int, Field(ge=0, le=4294967295)] = 1,
@@ -531,7 +544,11 @@ def register_tools(mcp, app):
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
-        entries: Annotated[list[Annotated[str, Field(pattern=r"^st100_\d{2}m\d{2}n_[en]\d{1,4}$")]], Field(min_length=1, max_length=16)] | None = None,
+        entries: Annotated[
+            list[Annotated[str, Field(pattern=r"^st100_\d{2}m\d{2}n_[en]\d{1,4}$")]],
+            Field(min_length=1, max_length=16),
+        ]
+        | None = None,
         keep_set_numbers: bool = False,
     ) -> Result:
         """Give a new open-world cell (built with add_world_cell) a layout archive: copies of a donor cell's layout entries (enemy groups e###, NPCs n##; default all of them), every record moved by the offset between the two cells and set on the new ground (ground_archive_id, the new cell's terrain candidate) at the height it had above the donor's ground. Each entry gets a set number no shipped layout uses unless keep_set_numbers. Returns a private archive for the cell's layout path, which must not exist yet. Shipped set numbers repeat across neighbouring cells and may name encounter sets the game tracks; whether the game loads the layout, and how new sets save and respawn, is unverified. No waypoints are added."""
@@ -551,7 +568,8 @@ def register_tools(mcp, app):
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         donor_cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
-        letters: Annotated[list[Literal["p", "t", "s", "e", "n"]], Field(min_length=1, max_length=5)] | None = None,
+        letters: Annotated[list[Literal["p", "t", "s", "e", "n"]], Field(min_length=1, max_length=5)]
+        | None = None,
     ) -> Result:
         """Give a new open-world cell (add_world_cell) the objects of a donor cell: builds the cell's detail archive (split_sub, a registered path that must still be empty) from the donor's, with every object resource it carries (models, materials, collision, sounds, effects) and the object layouts whose letter is chosen (p placeables, t AI target points, s lights; e enemies and n NPCs get fresh set numbers but are better copied with add_world_cell_layout). Each record moves by the offset between the cells and stands on the new ground (ground_archive_id) at its old height above the donor's ground. The donor's grass file is left out (format not decoded). Objects keep the donor's arrangement, so on different ground they may stand on slopes. Whether the game loads it is unverified."""
 
@@ -585,14 +603,19 @@ def register_tools(mcp, app):
 
             app.config.require_development()
             bases = [(b.target, b.archive_id) for b in base_archives or []]
-            return name_place(app.assets, app.config, stage, text, [x, y, z], radius, template, slot, texts, bases)
+            return name_place(
+                app.assets, app.config, stage, text, [x, y, z], radius, template, slot, texts, bases
+            )
 
         return await app.invoke("name_world_place", run)
 
     @mcp.tool(annotations=Write)
     async def add_world_waypoints(
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
-        ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
+        ground_archive_ids: Annotated[
+            list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)
+        ]
+        | None = None,
         spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
         max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
         minimap: bool = True,
@@ -612,8 +635,13 @@ def register_tools(mcp, app):
 
     @mcp.tool(annotations=Write)
     async def link_world_waypoints(
-        tile_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(min_length=1, max_length=16)],
-        ground_archive_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)] | None = None,
+        tile_archive_ids: Annotated[
+            list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(min_length=1, max_length=16)
+        ],
+        ground_archive_ids: Annotated[
+            list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]], Field(max_length=16)
+        ]
+        | None = None,
         reach: Annotated[float, Field(ge=100, le=3000)] | None = None,
         max_slope: Annotated[float, Field(ge=0.1, le=5)] = 1.0,
         spacing: Annotated[float, Field(ge=200, le=2000)] = 540.0,
@@ -647,7 +675,8 @@ def register_tools(mcp, app):
         stage: Annotated[int, Field(ge=0, le=999)],
         candidate_archive_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
         model_name: Annotated[str, Field(min_length=1, max_length=64)],
-        mesh: Annotated[int, Field(ge=0, le=4095)] | Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(min_length=1, max_length=8)],
+        mesh: Annotated[int, Field(ge=0, le=4095)]
+        | Annotated[list[Annotated[int, Field(ge=0, le=4095)]], Field(min_length=1, max_length=8)],
         units_per_pixel: Annotated[float, Field(ge=0.1, le=1000)] | None = None,
         x_at_column_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
         z_at_row_0: Annotated[float, Field(ge=-10000000, le=10000000)] | None = None,
@@ -664,7 +693,8 @@ def register_tools(mcp, app):
             given = [units_per_pixel, x_at_column_0, z_at_row_0]
             if any(v is not None for v in given) and any(v is None for v in given):
                 raise ToolFailure(
-                    "invalid_parameters", "Give units_per_pixel, x_at_column_0 and z_at_row_0 together, or none."
+                    "invalid_parameters",
+                    "Give units_per_pixel, x_at_column_0 and z_at_row_0 together, or none.",
                 )
             calibration = None if units_per_pixel is None else tuple(given)
             offset = (0.0, 0.0)
@@ -773,6 +803,43 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("add_entrance", run)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_stage_enemy_sets() -> Result:
+        """List the open world's stage-wide enemy sets (layouts st100_00m00n_e<group> in the master archive, placed anywhere in the world and loaded by the group of the same number): records, first position, the group's enemy kinds and its set conditions (story progress window, flags, hours), and the free group numbers a copy can take (three in the shipped game)."""
+
+        def run():
+            from .stage_enemies import stage_enemy_sets
+
+            return stage_enemy_sets(app.config, app.assets)
+
+        return await app.invoke("inspect_stage_enemy_sets", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_stage_enemy_set(
+        source: Annotated[int, Field(ge=0, le=511)],
+        at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)],
+        radius: Annotated[float, Field(ge=50, le=5000)] = 600.0,
+        any_hour: bool = False,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Copy a stage-wide enemy set of the open world to another place on shipped ground: at [x, z]. The copy's records keep their arrangement, drawn in to fit within radius, and stand on the installed ground; the source group is cloned into the lowest free group number with its areas moved along (any_hour lets it be out at all hours; its other conditions come along and are reported). Every place must be over a cell the game shipped with: over new land the game does not set the enemy, so guard new land from just across its border. Returns a private repacked master archive with an offline check verdict; base_archives continues from an earlier candidate. Verified in game (11 December 2026): set 25 copied to number 292 put its goblins on shipped ground beside Gran Soren and at the border of new land."""
+
+        def run():
+            from .stage_enemies import add_stage_enemy_set as build
+
+            app.config.require_development()
+            return build(
+                app.assets,
+                app.config,
+                source,
+                list(at),
+                radius,
+                any_hour,
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+
+        return await app.invoke("add_stage_enemy_set", run)
 
     @mcp.tool(annotations=Read)
     async def inspect_place_areas(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:

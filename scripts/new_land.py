@@ -6,10 +6,10 @@ Copyright (c) 2026 Thingolus. MIT.
     python scripts/new_land.py --example > spec.json
 
 The spec is new_land's (src/ddda_mcp/new_cells.py): a block of empty registered cells, the material
-cell, heights and hills, enemy layouts for any of the new cells, waypoint tiles with minimaps joined
-to the tiles around. Everything is built privately and checked offline; with --name the result is
-saved as private/native-trial/candidate_<name>.json for scripts/stage_profile.py. Nothing is
-deployed and nothing here has been seen in the game.
+cell, heights and hills, a name, a way in and back, enemy sets at the border, objects, waypoint
+tiles. Everything is built privately and checked offline; with --name the result is saved as
+private/native-trial/candidate_<name>.json for scripts/stage_profile.py. Nothing is deployed.
+docs/MAP_EDITOR.md says which parts have been seen working in the game.
 """
 
 import argparse
@@ -29,28 +29,27 @@ from ddda_mcp.new_cells import new_land  # noqa: E402
 from ddda_mcp.new_place import save_candidate_record  # noqa: E402
 from ddda_mcp.stage_check import preflight  # noqa: E402
 
+# The setup walked in the game on 11 December 2026 (NC58): grass and rock land west of Gran Soren, a
+# walk-in door beside the west gate leading onto it, a door leading back, and goblins at its border.
 EXAMPLE = {
-    "cell": "47m45n",
-    "donor_cell": "49m46n",
-    "cells_m": 2,
-    "cells_n": 4,
-    "base_height": None,
-    "hills": [
-        {"x": -40000.0, "z": -22000.0, "height": 2500.0, "radius": 7000.0},
-        {"x": -26000.0, "z": -24000.0, "height": 1500.0, "radius": 5000.0},
-    ],
-    "edge_blend": 5000.0,
-    "uv_repeat": 8.0,
-    "layouts": [{"cell": "48m48n", "donor": "51m49n", "entries": ["st100_51m49n_e104"], "keep_set_numbers": False}],
-    "waypoints": True,
-    "spacing": 540.0,
-    "max_slope": 1.0,
-    "minimap": True,
-    "walkable": 0.45,
-    "link_waypoints": True,
-    "reach": 900.0,
-    "bridge_old_ground": False,
-    "bridge_distance": 6000.0,
+    "cell": "51m60n",
+    "donor_cell": "50m46n",
+    "materials": "auto",
+    "slope": 0.35,
+    "base_height": 38400.0,
+    "hills": [{"x": 106000.0, "z": 16000.0, "height": 900.0, "radius": 2500.0}],
+    "name": {"text": "The New Hills", "radius": 5000.0},
+    "entrance": {
+        "door": {
+            "stage": 100,
+            "center": [26268.0, 32100.0, 59347.0],
+            "size": [800.0, 800.0],
+            "height": 600.0,
+        },
+        "arrive": [104000.0, 11500.0],
+        "back": {"at": [104000.0, 13500.0], "to_stage": 100, "to_entry": 9},
+    },
+    "guards": [{"set": 25, "at": [104000.0, 9300.0], "any_hour": True}],
 }
 
 
@@ -71,7 +70,11 @@ def main():
         spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SystemExit(f"Cannot read the spec: {exc}") from None
-    if not isinstance(spec, dict) or not isinstance(spec.get("cell"), str) or not isinstance(spec.get("donor_cell"), str):
+    if (
+        not isinstance(spec, dict)
+        or not isinstance(spec.get("cell"), str)
+        or not isinstance(spec.get("donor_cell"), str)
+    ):
         raise SystemExit("The spec is a JSON object with at least cell and donor_cell (see --example).")
     assets = Assets(config, Artifacts(config))
     started = time.time()
@@ -91,7 +94,9 @@ def main():
         "layouts": [e["entry"] for item in report["layouts"] for e in item["entries"]],
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
         "name": (report.get("name") or {}).get("slot"),
-        "waypoint_tiles": [(t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]],
+        "waypoint_tiles": [
+            (t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]
+        ],
         "left_out": report["left_out"],
         "archives": len(archives),
         "offline_check": "ok" if ok else [c["problems"] for c in checks if c["problems"]],

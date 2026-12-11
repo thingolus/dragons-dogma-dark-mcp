@@ -1525,3 +1525,11 @@ archive or layout kind holds it; a place just across the border on shipped land 
 cell layout archive. With three free group slots, up to three such sets can guard the edge of new
 land.
 
+- NC57: the same set on new land 51m59n, one of the empty cells that ship a waypoint archive of
+  their own, within 700 of the arrival: no enemy. A shipped waypoint archive does not make a cell
+  count for enemies.
+- NC58: built by `new_land` alone with `entrance` and `guards` (set 25 at (104000, 9300), any hour):
+  arriving 700 inside the new land and stepping to its edge, goblins attack the party there.
+- NC59: the example spec of `scripts/new_land.py` (hill, name, door in, door back, guards) built with
+  the script: the party arrives through the door, and walking into the door 2,000 further in
+  takes it back to shipped ground.

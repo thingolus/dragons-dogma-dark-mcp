@@ -980,7 +980,10 @@ def host_collision(assets, config, cells, uv_repeat=8.0, ground=None):
         if textures:
             # the brought materials' textures the host archive lacks go in front, as shipped archives order them
             rows = arc_table(raw)
-            kept = [(r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r)) for r in rows]
+            kept = [
+                (r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r))
+                for r in rows
+            ]
             raw = build_archive(list(textures) + kept)
             packed = assets.blob(
                 raw,
@@ -1024,7 +1027,9 @@ def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements,
 
     grids = [(m, n, heights) for m, n, _h, _e, heights in items if heights is not None]
     rows = arc_table(installed)
-    row = next((r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None)
+    row = next(
+        (r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None
+    )
     if not grids or row is None:
         return [], []
     original = unpack_entry(installed, row)
@@ -1036,7 +1041,9 @@ def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements,
     template = max(writable, key=lambda mesh: mesh.get("vertices", 0))["mesh"]
     out, added, textures = original, [], []
     gentle, steep, slope, names = {"template": template}, None, 0.6, {}
-    mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None)
+    mrl_row = next(
+        (r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")), None
+    )
     if ground is not None and mrl_row is not None:
         donor_meshes = {mesh["mesh"]: mesh for mesh in model_summary(ground["model"])["meshes"]}
         host_mrl = unpack_entry(installed, mrl_row)
@@ -1890,8 +1897,13 @@ def _land_entrance(assets, config, spec, block, archives):
         return max(found)
 
     deep = set(block.get("deep_cells") or ())
-    arrive = entrance.get("arrive") or [GRID_SCALE * (n0 - GRID_BASE) + 5000.0, GRID_SCALE * (m0 - GRID_BASE) + 5000.0]
-    if not (isinstance(arrive, list) and len(arrive) == 2 and all(isinstance(v, (int, float)) for v in arrive)):
+    arrive = entrance.get("arrive") or [
+        GRID_SCALE * (n0 - GRID_BASE) + 5000.0,
+        GRID_SCALE * (m0 - GRID_BASE) + 5000.0,
+    ]
+    if not (
+        isinstance(arrive, list) and len(arrive) == 2 and all(isinstance(v, (int, float)) for v in arrive)
+    ):
         invalid("entrance.arrive is [x, z] on the new land.")
     ax, az = float(arrive[0]), float(arrive[1])
     at = f"{int(az // GRID_SCALE) + GRID_BASE}m{int(ax // GRID_SCALE) + GRID_BASE}n"
@@ -1930,12 +1942,21 @@ def _land_entrance(assets, config, spec, block, archives):
             invalid("entrance.back.size is [along x, along z].")
         if math.hypot(bx - ax, bz - az) < max(size) + 200:
             invalid("The way back is too close to the arrival: the party would walk straight back out.")
-        corners = [ground(bx + u * size[0] / 2, bz + v * size[1] / 2, "The way back") for u in (-1, 0, 1) for v in (-1, 0, 1)]
+        corners = [
+            ground(bx + u * size[0] / 2, bz + v * size[1] / 2, "The way back")
+            for u in (-1, 0, 1)
+            for v in (-1, 0, 1)
+        ]
         way_back = add_entrance(
             assets,
             config,
             100,
-            {"center": [bx, min(corners) - 100.0, bz], "size": size, "height": max(corners) - min(corners) + 700.0, "turn": back.get("turn", 0.0)},
+            {
+                "center": [bx, min(corners) - 100.0, bz],
+                "size": size,
+                "height": max(corners) - min(corners) + 700.0,
+                "turn": back.get("turn", 0.0),
+            },
             back.get("to_stage", 100),
             {"record": back.get("to_entry")},
             base_archives=bases(),
@@ -1947,6 +1968,42 @@ def _land_entrance(assets, config, spec, block, archives):
         "to a new entry point on new land in 51m60n, and a door on the new land took it back to shipped ground."
     )
     return result, archives
+
+
+def _land_guards(assets, config, guards, archives):
+    """The guards step of new_land: copies of stage-wide enemy sets on shipped ground beside the block."""
+    from .stage_enemies import add_stage_enemy_set
+
+    if (
+        not isinstance(guards, list)
+        or not 1 <= len(guards) <= 3
+        or not all(isinstance(g, dict) for g in guards)
+    ):
+        invalid("guards is a list of one to three {set, at, radius, any_hour}.")
+    reports = []
+    for guard in guards:
+        unknown = set(guard) - {"set", "at", "radius", "any_hour"}
+        if unknown or "set" not in guard or "at" not in guard:
+            invalid("A guard is {set, at [x, z], radius, any_hour}.")
+        made = add_stage_enemy_set(
+            assets,
+            config,
+            guard["set"],
+            guard["at"],
+            guard.get("radius", 600.0),
+            bool(guard.get("any_hour", False)),
+            base_archives=[
+                (a["target"], a["repacked_archive_id"])
+                for a in archives
+                if a["target"] == FAR_TERRAIN_ARCHIVE
+            ],
+        )
+        named = {a["target"] for a in made["archives"]}
+        archives = [a for a in archives if a["target"] not in named] + [
+            {**a, "shipped": True} for a in made["archives"]
+        ]
+        reports.append({k: v for k, v in made.items() if k not in ("archives", "apply_with")})
+    return reports, archives
 
 
 def new_land(assets, config, spec):
@@ -1963,6 +2020,8 @@ def new_land(assets, config, spec):
     entrance: {door: {stage, center [x, y, z], size, height, turn}, arrive [x, z], angle, back: {at [x, z],
     to_stage, to_entry, size}}: a walk-in door area in any stage that leads to a new entry point on the
     block, and optionally a door area on the block leading back to an existing entry point (entrances.py);
+    guards: [{set, at [x, z], radius, any_hour}], at most three: copies of stage-wide enemy sets placed on
+    shipped ground, for example just across the border (stage_enemies.py); enemies are not set on new land;
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
@@ -1977,6 +2036,7 @@ def new_land(assets, config, spec):
     planned += len(spec.get("layouts") or []) + bool(spec.get("layout_donor")) + len(spec.get("props") or [])
     planned += 3 if spec.get("name") else 0
     planned += 2 if spec.get("entrance") else 0
+    planned += 1 if spec.get("guards") else 0
     if planned > MAX_TRIAL_ARCHIVES:
         invalid(
             f"This new land would need {planned} archives before waypoints; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
@@ -2143,6 +2203,9 @@ def new_land(assets, config, spec):
     if spec.get("entrance"):
         report["entrance"], archives = _land_entrance(assets, config, spec, block, archives)
         within_budget(len(archives), "The cells, layouts, objects, name and entrance")
+    if spec.get("guards"):
+        report["guards"], archives = _land_guards(assets, config, spec["guards"], archives)
+        within_budget(len(archives), "The cells, layouts, objects, name, entrance and guards")
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]
@@ -2736,7 +2799,11 @@ def new_cell_props(
                 number = str(next(i for i in range(100000) if i not in used_sets[letter]))
                 used_sets[letter].add(int(number))
             name = row["name"][: match.start()] + f"st100_{new_id}_{letter}{number}"
-            entry = {"from": row["name"][match.start() :], "entry": name[match.start() :], "records": len(table)}
+            entry = {
+                "from": row["name"][match.start() :],
+                "entry": name[match.start() :],
+                "records": len(table),
+            }
             if letter in ("e", "n"):
                 # the set's group (same number as the donor's set) is cloned for the new place by host_objects
                 lifts.sort()
@@ -2768,7 +2835,9 @@ def new_cell_props(
             "cell": new_id,
             "kind": "sub",
             "groups": [
-                {k: e[k] for k in ("entry", "group_from", "set", "offset")} for e in layouts if "group_from" in e
+                {k: e[k] for k in ("entry", "group_from", "set", "offset")}
+                for e in layouts
+                if "group_from" in e
             ],
         },
         "asset_archive",
