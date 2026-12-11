@@ -961,6 +961,168 @@ def host_collision(assets, config, cells):
     return reports
 
 
+GPL_TYPE = 0x2A37242D
+
+
+def host_objects(assets, config, detail_archive_id, base_archives=()):
+    """Move a new cell's object layouts into a shipped neighbour's detail archive.
+
+    The game loads object layouts only for cells it shipped with (in game, 11 December 2026: a
+    new cell's detail archive showed nothing, while the same records appended to the shipped
+    neighbour's own layouts put its trees, rocks and bushes on the new land). Layout positions are
+    world coordinates, so the records need no change. Each layout st100_<new>_<letter><number>
+    goes to st100_<host>_<letter><number>: appended record by record when the host has that
+    layout (record identities that clash get fresh ones), added as a new entry otherwise, in
+    which case the host cell is also listed in that set's group in stage100.arc (gpl layout ids;
+    the s layouts have no group). Resources the host archive lacks are added. The host is the
+    nearest shipped cell with a detail archive, at most one cell away. Returns {host archive,
+    stage archive or None, ...}, or None when no neighbour has a detail archive.
+    """
+    import struct
+
+    from .assets import arc_table, unpack_entry
+    from .gpl import add_layout_ids
+    from .stage_check import candidate_bases, validate
+    from .stage_layout import record_table
+
+    data, raw = assets.read(detail_archive_id, "asset_archive")
+    if data.get("format") != NEW_ARCHIVE or data.get("kind") != "sub":
+        invalid("Give a new cell's detail archive (add_world_cell_props).")
+    m, n = parse_cell(data["cell"])
+    new_id = f"{m}m{n}n"
+    near = sorted(
+        ((m + a, n + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)),
+        key=lambda c: (abs(c[0] - m) + abs(c[1] - n), c),
+    )
+    host = next((c for c in near if (config.game / cell_sub_target(*c)).is_file()), None)
+    if host is None:
+        return None
+    hm, hn = host
+    host_id = f"{hm}m{hn}n"
+    target = cell_sub_target(hm, hn)
+    bases = candidate_bases(config, assets, list(base_archives), 64)
+    shipped = (config.game / target).read_bytes()
+    if target in bases:  # another new cell is hosted here already: continue from that archive
+        opened = {"artifact_id": bases[target][0]}
+    else:
+        opened = assets.open(target)
+    host_meta, installed = assets.read(opened["artifact_id"], "asset_archive")
+    host_rows = arc_table(installed)
+    by_name = {(r["name"].lower(), r["type_hash"]): r for r in host_rows}
+    merged, added, registered, layouts = {}, [], {}, []
+    for row in arc_table(raw):
+        payload = unpack_entry(raw, row)
+        match = (
+            re.search(rf"st100_{new_id}_([a-z])(\d+)$", row["name"]) if row["type_hash"] == LOT_TYPE else None
+        )
+        if match is None:
+            if (row["name"].lower(), row["type_hash"]) not in by_name:
+                added.append((row["name"], row["type_hash"], payload, row["quality"], packed_of(raw, row)))
+            continue
+        letter, number = match.group(1), int(match.group(2))
+        # the digits are kept as written: s00 is not s0
+        name = row["name"][: match.start()] + f"st100_{host_id}_{letter}{match.group(2)}"
+        existing = by_name.get((name.lower(), LOT_TYPE))
+        if existing is None:
+            added.append((name, LOT_TYPE, payload, row["quality"]))
+            if letter != "s":
+                registered.setdefault(letter, set()).add(number)
+            layouts.append(
+                {"entry": tail_of(name), "records": record_table(payload)[0]["records"], "merged": False}
+            )
+            continue
+        base = merged.get(existing["index"], unpack_entry(installed, existing))
+        _m, _f, old_rows = record_table(base)
+        _m, _f, new_rows = record_table(payload)
+        used = {r["index"] for r in old_rows}
+        fresh = max(used | {0}) + 1
+        out = bytearray(base)
+        for record in new_rows:
+            body = bytearray(payload[record["start"] : record["end"]])
+            identity = record["index"]
+            if identity in used:
+                identity, fresh = fresh, fresh + 1
+            used.add(identity)
+            struct.pack_into("<i", body, record["index_offset"] - record["start"], identity)
+            out += body
+        struct.pack_into("<I", out, 8, len(old_rows) + len(new_rows))
+        if record_table(bytes(out))[0]["records"] != len(old_rows) + len(new_rows):
+            raise ToolFailure("asset_invalid", "The merged layout did not read back as written.")
+        merged[existing["index"]] = bytes(out)
+        layouts.append({"entry": tail_of(name), "records": len(new_rows), "merged": True})
+    entries = [
+        (r["name"], r["type_hash"], merged[r["index"]], r["quality"])
+        if r["index"] in merged
+        else (r["name"], r["type_hash"], unpack_entry(installed, r), r["quality"], packed_of(installed, r))
+        for r in host_rows
+    ] + added
+    archive = build_archive(entries)
+    table = arc_table(archive)
+    for (name, kind, payload, *_rest), row in zip(entries, table, strict=True):
+        if row["name"] != name or row["type_hash"] != kind or unpack_entry(archive, row) != payload:
+            raise ToolFailure("asset_invalid", "The host detail archive did not read back as written.")
+    check = validate(archive, shipped, cell_local=True)
+    stored = assets.blob(
+        archive,
+        {
+            "game_path": target,
+            "entries": table,
+            "base_id": opened["artifact_id"],
+            "base_sha256": host_meta["sha256"],
+            "changes": [],
+        },
+        "asset_archive",
+    )
+    stage = None
+    if registered:
+        if FAR_TERRAIN_ARCHIVE in bases:
+            stage_id, stage_raw = bases[FAR_TERRAIN_ARCHIVE]
+        else:
+            stage_id = assets.open(FAR_TERRAIN_ARCHIVE)["artifact_id"]
+            _meta, stage_raw = assets.read(stage_id, "asset_archive")
+        replacements, listed = [], []
+        for row in arc_table(stage_raw):
+            letter = row["name"].rsplit("_", 1)[-1]
+            if (
+                row["type_hash"] != GPL_TYPE
+                or tail_of(row["name"]) != f"st100_{letter}"
+                or letter not in registered
+            ):
+                continue
+            old = unpack_entry(stage_raw, row)
+            new, done = add_layout_ids(old, [(number, 100, hn, hm) for number in sorted(registered[letter])])
+            listed += [{"list": f"st100_{letter}", **d} for d in done]
+            if new != old:
+                blob = assets.blob(new, {"format": "ddda_layout_groups_v1"})
+                replacements.append(
+                    {
+                        "index": row["index"],
+                        "artifact_id": blob["artifact_id"],
+                        "expected_sha256": hashlib.sha256(old).hexdigest(),
+                    }
+                )
+        if replacements:
+            packed = assets.repack(stage_id, replacements)
+            stage = {
+                "target": FAR_TERRAIN_ARCHIVE,
+                "repacked_archive_id": packed["artifact_id"],
+                "shipped": True,
+                "layout_ids": listed,
+            }
+    return {
+        "cell": host_id,
+        "target": target,
+        "repacked_archive_id": stored["artifact_id"],
+        "shipped": True,
+        "hosts": new_id,
+        "layouts": layouts,
+        "resources_added": sum(1 for e in added if e[1] != LOT_TYPE),
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        "stage": stage,
+    }
+
+
 def collision_faces_of(raw, model):
     from .sbc import collision_faces
 
@@ -1539,6 +1701,7 @@ def new_land(assets, config, spec):
     if len(props) > 16 or not all(isinstance(item, dict) for item in props):
         invalid("props is a list of up to 16 {cell, donor, letters}.")
     report["props"] = []
+    report["object_hosts"] = []
     for item in props:
         cell = item.get("cell")
         if cell not in by_cell:
@@ -1555,7 +1718,27 @@ def new_land(assets, config, spec):
             used_sets=used_sets,
         )
         report["props"].append(built)
-        archives.append(built)
+        # the game reads object layouts only for shipped cells: host them in a neighbour's archive
+        earlier = {a["target"]: a["repacked_archive_id"] for a in report["object_hosts"]}
+        if far_model:
+            earlier[far_model["target"]] = far_model["repacked_archive_id"]
+        hosted = host_objects(
+            assets, config, built["repacked_archive_id"], base_archives=list(earlier.items())
+        )
+        if hosted is None:
+            archives.append(built)
+            report["warnings"] = list(report.get("warnings") or []) + [
+                f"No shipped cell next to {cell} has a detail archive to host its objects; in game they will not appear."
+            ]
+            continue
+        stage_row = hosted.pop("stage")
+        report["object_hosts"] = [a for a in report["object_hosts"] if a["target"] != hosted["target"]] + [
+            hosted
+        ]
+        archives = [a for a in archives if a["target"] != hosted["target"]] + [hosted]
+        if stage_row:
+            archives = [a for a in archives if a["target"] != stage_row["target"]] + [stage_row]
+            far_model = stage_row
     report["name"] = None
 
     def within_budget(count, what):

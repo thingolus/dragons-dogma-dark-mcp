@@ -1118,3 +1118,60 @@ def test_gpl_layout_ids_can_be_added_to_a_group():
     ]
     with pytest.raises(ToolFailure):
         add_layout_ids(raw, [(7, 100, 60, 51)])
+
+
+def test_new_land_hosts_objects_in_a_shipped_neighbours_detail_archive(development):
+    from test_stage_check import archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import patch
+    from ddda_mcp.new_cells import cell_sub_target, new_land
+    from ddda_mcp.stage_layout import record_table
+
+    donor_world(development)
+    layout, _ = patch(
+        lot([light_record(0)]),
+        [
+            {"path": f"$/0/mPosition/{a}", "expected": 0.0, "value": v}
+            for a, v in ((0, 2500.0), (1, 40.0), (2, 4000.0))
+        ],
+    )
+    sub = development.game / cell_sub_target(50, 50)
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_bytes(
+        archive(
+            [
+                ("scr/st100/etc/st100_50m50n_s00", 0x15302EF4, layout),
+                ("scr/st100/etc/st100_50m50n_p07", 0x15302EF4, layout),
+                ("rom/om/f01/om0511", 0x73850D05, b"ARCS" + bytes(52)),
+            ]
+        )
+    )
+    assets = Assets(development, Artifacts(development))
+    land = new_land(
+        assets,
+        development,
+        {
+            "cell": "50m51n",
+            "donor_cell": "51m52n",
+            "base_height": 10.0,
+            "edge_blend": 0,
+            "props": [{"cell": "50m51n", "donor": "50m50n"}],
+        },
+    )
+    (host,) = land["object_hosts"]
+    assert host["target"] == cell_sub_target(50, 50) and host["hosts"] == "50m51n"
+    # the layouts keep their digits as written (s00 stays s00) and are merged into the host's own
+    assert sorted((row["entry"], row["merged"]) for row in host["layouts"]) == [
+        ("st100_50m50n_p07", True),
+        ("st100_50m50n_s00", True),
+    ]
+    _, raw = assets.read(host["repacked_archive_id"], "asset_archive")
+    for row in arc_table(raw):
+        if row["type_hash"] == 0x15302EF4:
+            _meta, _fields, records = record_table(unpack_entry(raw, row))
+            assert (
+                len(records) == 2 and len({r["index"] for r in records}) == 2
+            )  # host's record and the new cell's
+    # the new cell's own detail archive is not deployed: the game never reads it
+    assert cell_sub_target(50, 51) not in [a["target"] for a in land["archives"]]

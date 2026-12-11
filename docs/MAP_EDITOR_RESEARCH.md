@@ -1318,3 +1318,20 @@ Objects and enemies on new land (candidates NC18, NC22-NC24, 11 December
 - Two-material new ground (grass and rock) rendered with dark gentle
   ground and gaps in these runs; the one-material build (NC21) looked
   right. Not yet understood.
+
+Objects on new land work (candidates NC25-NC27, 11 December 2026):
+
+- The new cell's `s00` records (lights and the large static objects: trees,
+  boulders, bushes) appended to the shipped neighbour's own `s00` layout
+  appear on the new land. `s` layouts have no group in the GPL lists; the
+  game loads `st100_<cell>_s00` for cells it shipped with.
+- `host_objects` does this for every layout of a new cell's detail archive
+  (merging into the host's layout of the same name, or adding it and
+  listing the host cell in the set's group) and adds the resources;
+  `new_land` runs it for `props` and no longer deploys the new cell's own
+  detail archive. NC27 is built by `new_land` alone and shows the trees.
+- The earlier "nothing appears" runs were confounded: the copied `p10` set
+  loads only with progress flag 177, and enemy group 104 spawns only from
+  20:00 to 04:00 and has a life area around its original place. Enemy
+  groups on new land are still untested: 291 of 292 have conditions or
+  life areas that must be cloned and moved.
