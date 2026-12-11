@@ -676,7 +676,8 @@ def blend_edges(heights, size_x, size_z, origin, width, old_surface):
 
     A grid point at distance d from the nearest edge of the rectangle takes
     old + (new - old) * s, where s rises smoothly from 0 at the edge to 1 at
-    `width`. Points with no old surface under them keep their height. The
+    `width`. Points with no old surface under them keep their height (a border point takes the
+    old surface just inside the border when there is none on it). The
     old surface gives the heights under a point (local coordinates); where
     there are several, the one nearest the new height is used.
     """
@@ -693,6 +694,15 @@ def blend_edges(heights, size_x, size_z, origin, width, old_surface):
             if edge >= width:
                 continue
             under = old_surface(origin[0] + fx * size_x, origin[1] + fz * size_z)
+            if not under and edge == 0:
+                # A point on the rectangle's border belongs to the cell beyond it. Where that cell
+                # has no ground (an empty cell beside an island), the old surface just inside the
+                # border stands in, or the border row would stay up as a rim (NC89).
+                inset = 1.0
+                under = old_surface(
+                    origin[0] + min(max(fx * size_x, inset), size_x - inset),
+                    origin[1] + min(max(fz * size_z, inset), size_z - inset),
+                )
             if not under:
                 missing += 1
                 continue

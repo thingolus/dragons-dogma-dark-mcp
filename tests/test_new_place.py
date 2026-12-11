@@ -48,7 +48,9 @@ def stage(development):
     )
     (rom / "stage900.arc").write_bytes(master)
     vertices, triangles = grid(6)
-    (rom / "stage900_nav.arc").write_bytes(archive([("scr\\st900\\nav\\st900", NAV, build_nav(vertices, triangles))]))
+    (rom / "stage900_nav.arc").write_bytes(
+        archive([("scr\\st900\\nav\\st900", NAV, build_nav(vertices, triangles))])
+    )
     return development, Assets(development, Artifacts(development)), master
 
 
@@ -90,7 +92,9 @@ def test_replaces_ground_in_model_collision_and_navmesh(stage):
     inside = [pos for pos, _g in old if all(math.hypot(p[0] - 3.0, p[2] - 3.0) < 1.6 for p in pos)]
     assert inside == [] and len(old) == 72 + 2 - cut["cut"]["removed_triangles"]
     assert sum(1 for _pos, g in old if g == 1) == 2  # the wall is kept
-    assert unpack_entry(raw, rows[2]) == unpack_entry(master, arc_table(master)[2])  # second collision untouched
+    assert unpack_entry(raw, rows[2]) == unpack_entry(
+        master, arc_table(master)[2]
+    )  # second collision untouched
     _, nav_archive = assets.read(report["archives"][1]["repacked_archive_id"], "asset_archive")
     generated = navigation_summary(unpack_entry(nav_archive, arc_table(nav_archive)[0]))
     assert generated["nodes"] == report["navigation"]["generated"]["nodes"] > 0
@@ -105,7 +109,9 @@ def test_the_template_mesh_itself_can_be_replaced(stage):
     model = unpack_entry(raw, arc_table(raw)[0])
     parsed, original = parse_mod(model), parse_mod(three_meshes())
     assert parsed["meshes"][1]["material"] == original["meshes"][0]["material"]
-    assert mesh_positions(model, parsed, parsed["meshes"][0]) == mesh_positions(three_meshes(), original, original["meshes"][2])
+    assert mesh_positions(model, parsed, parsed["meshes"][0]) == mesh_positions(
+        three_meshes(), original, original["meshes"][2]
+    )
 
 
 def test_placements_on_the_old_ground_follow_the_new_one(stage, monkeypatch):
@@ -113,7 +119,9 @@ def test_placements_on_the_old_ground_follow_the_new_one(stage, monkeypatch):
     placed = lot([light_record(0), light_record(1), light_record(2)])
     rows = arc_table(master)
     entries = [(r["name"], r["type_hash"], unpack_entry(master, r)) for r in rows]
-    (config.game / MASTER).write_bytes(archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)]))
+    (config.game / MASTER).write_bytes(
+        archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)])
+    )
     import ddda_mcp.terrain as terrain
 
     seen = []
@@ -148,7 +156,9 @@ def test_only_placements_on_removed_ground_follow(stage, monkeypatch):
     rows = arc_table(_master)
     entries = [(r["name"], r["type_hash"], unpack_entry(_master, r)) for r in rows]
     placed = lot([light_record(0)])
-    (config.game / MASTER).write_bytes(archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)]))
+    (config.game / MASTER).write_bytes(
+        archive(entries + [("scr\\st900\\etc\\st900_00m00n_e06", LOT, placed)])
+    )
     monkeypatch.setattr(terrain, "_shift_layout", fake_shift)
     replace_stage_ground(assets, config, 900, spec(remove_meshes=[], reseat_placements=True))
     assert seen[0] != 0.0  # stood on a cut triangle
@@ -225,9 +235,13 @@ def test_an_open_world_cell_keeps_its_walls_and_works_in_world_coordinates(devel
             cell="51m52n",
         ),
     )
-    assert [a["target"] for a in report["archives"]] == [target] and report["archives"][0]["verdict"] == "clean"
+    assert [a["target"] for a in report["archives"]] == [target] and report["archives"][0][
+        "verdict"
+    ] == "clean"
     assert report["collision"][0]["cut"]["removed_triangles"] > 0
-    raw, _ = stage_triangles(development, assets, 100, "h", report["archives"][0]["repacked_archive_id"], cell="51m52n")
+    raw, _ = stage_triangles(
+        development, assets, 100, "h", report["archives"][0]["repacked_archive_id"], cell="51m52n"
+    )
     values = struct.unpack(f"<{len(raw) // 4}f", raw)
     xs, ys = values[0::3], values[1::3]
     assert min(xs) >= 20000.0 and max(xs) <= 20006.0 and max(ys) == pytest.approx(30.0)
@@ -237,15 +251,22 @@ def test_an_open_world_cell_keeps_its_walls_and_works_in_world_coordinates(devel
                 assets,
                 development,
                 100,
-                spec(model="st100_51m52n", collision=["st100h_51m52n_mrg00"], origin=[20000.0, 10000.0], remove_meshes=[],
-                     **{"cell": "51m52n", **bad}),
+                spec(
+                    model="st100_51m52n",
+                    collision=["st100h_51m52n_mrg00"],
+                    origin=[20000.0, 10000.0],
+                    remove_meshes=[],
+                    **{"cell": "51m52n", **bad},
+                ),
             )
     with pytest.raises(ToolFailure):
         replace_stage_ground(assets, development, 900, spec(cell="51m52n"))
     from ddda_mcp.new_place import ground_options
 
     options = ground_options(development, 100, "51m52n")
-    assert options["cell"] == "51m52n" and [c["name"] for c in options["collision"]] == ["st100h_51m52n_mrg00"]
+    assert options["cell"] == "51m52n" and [c["name"] for c in options["collision"]] == [
+        "st100h_51m52n_mrg00"
+    ]
     assert "st100_51m52n" in [m["name"] for m in options["models"]] and options["navigation_archive"] is False
     for cell in (None, "10m10n"):
         with pytest.raises(ToolFailure):
@@ -268,7 +289,9 @@ def test_edge_blend_needs_removed_meshes_and_is_reported(stage):
     # Mesh 0 is the 10 by 10 quad under the whole area (y 0 to 2); its material is reused before it goes.
     report = replace_stage_ground(assets, config, 900, spec(remove_meshes=[0, 1], edge_blend=1.5))
     blend = report["model"]["edge_blend"]
-    assert blend["blended_points"] > 0 and blend["no_old_surface"] == 0 and 0 < blend["largest_change"] <= 2.0  # the quad slopes 0..2
+    assert (
+        blend["blended_points"] > 0 and blend["no_old_surface"] == 0 and 0 < blend["largest_change"] <= 2.0
+    )  # the quad slopes 0..2
     with pytest.raises(ToolFailure):
         replace_stage_ground(assets, config, 900, spec(remove_meshes=[], edge_blend=1.5))
     with pytest.raises(ToolFailure):
@@ -291,7 +314,9 @@ def test_open_world_waypoints_over_the_new_ground_are_draped(development):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(archive([("scr\\st100\\etc\\st100h_51m52n_mrg00", 0x5F36B659, build_way(nodes))]))
     assets = Assets(development, Artifacts(development))
-    base = dict(model="st100_51m52n", collision=["st100h_51m52n_mrg00"], origin=[20000.0, 10000.0], remove_meshes=[])
+    base = dict(
+        model="st100_51m52n", collision=["st100h_51m52n_mrg00"], origin=[20000.0, 10000.0], remove_meshes=[]
+    )
     report = replace_stage_ground(assets, development, 100, spec(**base, cell="51m52n", drape_waypoints=True))
     (moved,) = report["waypoints"]
     assert moved["archive"] == tile and moved["moved"] == 1 and moved["no_surface"] == 1
@@ -320,7 +345,11 @@ def test_open_world_placements_in_cell_layout_archives_follow(development, monke
 
     def fake_shift(payload, delta):
         calls.append(delta(20003.0, 0.0, 10003.0))
-        return payload, {"placements": 1, "moved": 1, "largest_shift": 1.0}  # bytes kept: the check stays clean
+        return payload, {
+            "placements": 1,
+            "moved": 1,
+            "largest_shift": 1.0,
+        }  # bytes kept: the check stays clean
 
     monkeypatch.setattr(terrain, "_shift_layout", fake_shift)
     assets = Assets(development, Artifacts(development))
@@ -367,12 +396,16 @@ def test_a_world_region_rebuilds_neighbouring_cells_without_a_seam(development):
     neighbour.write_bytes(renamed)
     heights = [[100.0 + 5.0 * c + 3.0 * r for c in range(9)] for r in range(5)]
     assets = Assets(development, Artifacts(development))
-    report = replace_world_region(assets, development, {"m_range": [51, 51], "n_range": [52, 53], "heights": heights})
+    report = replace_world_region(
+        assets, development, {"m_range": [51, 51], "n_range": [52, 53], "heights": heights}
+    )
     assert [c["cell"] for c in report["cells"]] == ["51m52n", "51m53n"]
     assert all(c["archive"]["verdict"] == "clean" for c in report["cells"])
 
     def surface(target):
-        archive_id = next(a["repacked_archive_id"] for a in report["archives"] if a["target"].endswith(target))
+        archive_id = next(
+            a["repacked_archive_id"] for a in report["archives"] if a["target"].endswith(target)
+        )
         _, packed = assets.read(archive_id, "asset_archive")
         row = next(r for r in arc_table(packed) if r["name"].endswith(target[:-4]))
         vertices, triangles, _ = model_triangles(unpack_entry(packed, row))
@@ -381,9 +414,15 @@ def test_a_world_region_rebuilds_neighbouring_cells_without_a_seam(development):
     west, east = surface("st100_51m52n.arc"), surface("st100_51m53n.arc")
     for z in (1000.0, 5000.0, 9000.0):
         assert max(west(10000.0, z)) == pytest.approx(max(east(0.0, z)), abs=1e-2)
-    for bad in ({"m_range": [51, 56], "n_range": [52, 52]}, {"m_range": [52, 51], "n_range": [52, 52]}, {"n_range": [1, 2]}):
+    for bad in (
+        {"m_range": [51, 56], "n_range": [52, 52]},
+        {"m_range": [52, 51], "n_range": [52, 52]},
+        {"n_range": [1, 2]},
+    ):
         with pytest.raises(ToolFailure):
-            replace_world_region(assets, development, {"m_range": [51, 51], "n_range": [52, 52], "heights": heights, **bad})
+            replace_world_region(
+                assets, development, {"m_range": [51, 51], "n_range": [52, 52], "heights": heights, **bad}
+            )
 
 
 def test_region_heights_start_from_the_ground_and_add_hills(development):
@@ -394,7 +433,13 @@ def test_region_heights_start_from_the_ground_and_add_hills(development):
     open_world(development)  # cell 51m52n: a 6 by 6 floor grid at y 0 (5 on its middle row) near its corner
     flat, stats = region_heights(development, [51, 51], [52, 52], side=5)
     assert len(flat) == 5 and len(flat[0]) == 5 and stats["points"] == 25
-    hilly, _ = region_heights(development, [51, 51], [52, 52], [{"x": 25000.0, "z": 15000.0, "height": 100.0, "radius": 3000.0}], side=5)
+    hilly, _ = region_heights(
+        development,
+        [51, 51],
+        [52, 52],
+        [{"x": 25000.0, "z": 15000.0, "height": 100.0, "radius": 3000.0}],
+        side=5,
+    )
     assert hilly[2][2] == pytest.approx(flat[2][2] + 100.0) and hilly[0][0] == flat[0][0]
     for bad in ([{"x": 0.0, "z": 0.0, "height": 1.0, "radius": 0.0}], [{"x": "a"}]):
         with pytest.raises(ToolFailure):
@@ -475,10 +520,15 @@ def test_replace_stage_ground_tool(stage):
             result = await client.call_tool("replace_stage_ground", request)
             assert not result.is_error
             data_ = result.structured_content["data"]
-            assert data_["archives"][0]["verdict"] == "clean" and data_["heightmap_sha256"] == request["expected_sha256"]
+            assert (
+                data_["archives"][0]["verdict"] == "clean"
+                and data_["heightmap_sha256"] == request["expected_sha256"]
+            )
             wrong = await client.call_tool("replace_stage_ground", {**request, "expected_sha256": "0" * 64})
             assert wrong.is_error
-            outside = await client.call_tool("replace_stage_ground", {**request, "relative_path": "../arena.json"})
+            outside = await client.call_tool(
+                "replace_stage_ground", {**request, "relative_path": "../arena.json"}
+            )
             assert outside.is_error
 
     asyncio.run(run())
@@ -537,10 +587,32 @@ def test_a_candidate_with_loose_files_is_saved(stage, tmp_path):
 
     config, assets, _master = stage
     report = replace_stage_ground(assets, config, 900, spec())
-    loose = {"target": "nativePC/scr/st100/model/textures/Highest/f00_rock00_BM.tex", "repacked_archive_id": "0" * 32, "loose": True}
-    path = save_candidate_record(tmp_path, "land1", {**report, "archives": report["archives"] + [loose]}, "with a loose file")
+    loose = {
+        "target": "nativePC/scr/st100/model/textures/Highest/f00_rock00_BM.tex",
+        "repacked_archive_id": "0" * 32,
+        "loose": True,
+    }
+    path = save_candidate_record(
+        tmp_path, "land1", {**report, "archives": report["archives"] + [loose]}, "with a loose file"
+    )
     assert path.exists() and len(named_candidate(tmp_path, "land1")) == 2
     with pytest.raises(ToolFailure):
         save_candidate_record(
-            tmp_path, "land2", {**report, "archives": [{**loose, "verdict": "findings"}]}, "a loose file that failed a check"
+            tmp_path,
+            "land2",
+            {**report, "archives": [{**loose, "verdict": "findings"}]},
+            "a loose file that failed a check",
         )
+
+
+def test_blend_edges_border_points_take_the_old_surface_just_inside_when_the_border_has_none():
+    from ddda_mcp.new_place import blend_edges
+
+    flat = [[100.0] * 9 for _ in range(9)]
+    # old ground everywhere inside, none on the far border itself (an empty cell lies beyond it)
+    out, stats = blend_edges(
+        flat, 8.0, 8.0, (0.0, 0.0), 4.0, lambda x, z: [10.0] if x < 8.0 and z < 8.0 else []
+    )
+    assert stats["no_old_surface"] == 0
+    assert all(row[8] == pytest.approx(10.0) for row in out) and out[8] == pytest.approx([10.0] * 9)
+    assert out[4][4] == pytest.approx(100.0)

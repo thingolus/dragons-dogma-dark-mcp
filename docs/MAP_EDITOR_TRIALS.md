@@ -170,6 +170,9 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | Sea scenery cell 60m53n rebuilt at 30,350 with two hills, a door onto it | A sand island in the sea, a clean beach at the cell's edge; wading out, the Brine takes the party to the mainland | NC85 |
 | The same island with `ground_from: "50m46n"` | Drawn in the forest cell's grass; three loose textures in the candidate | NC86 |
 | Two-cell island (60m53n, 60m54n) with `ground_from`, objects of 50m46n, enemy set 25, a name | Forest and rocks on grass; the goblin pack on the hill; pawns call it out | NC87 |
+| The same island, arrival point on the outer cell 60m54n (with objects; without; with all 73 loose area textures) | The loading screen never ends, three times | NC88, NC91, NC92 |
+| Objects of 60m54n hosted two cells away in 61m52n | None on the cell when standing on it | NC89 |
+| Island edge beside an empty cell, after the border fix | Grass runs down into the water; before, the border row stood up as a rock rim | NC89, NC90 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

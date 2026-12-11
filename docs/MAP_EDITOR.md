@@ -877,6 +877,11 @@ grass and a goblin pack on its hill. Objects need a shipped cell
 nearby whose detail archive holds layouts: 60m53n found one (61m52n),
 60m54n did not and is refused for `props`.
 
+Put the arrival point on the cell nearest shipped land. Arriving
+directly on 60m54n, the island's outer cell, left the game on its
+loading screen (NC88, NC91, NC92), while arriving on 60m53n and walking
+over worked every time.
+
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 

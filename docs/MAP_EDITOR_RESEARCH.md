@@ -1679,6 +1679,14 @@ engine's origin shifts (world z 20,000 is the border):
 - NC87: the island across two sea cells with objects hosted in 61m52n's detail archive, an enemy
   set and a name all at once (13 archives and files). Arrival among pines and rocks on grass;
   the goblins stood on the hill at 41,000 / 104,000. No object host exists near 60m54n.
+- NC88-NC92, island edges and arrival. (1) Grid points on the block's border belong to the cell
+  beyond; where that is an empty cell no old ground is found there, so the border row kept the
+  full height and stood out of the sea as a rim one grid step wide, drawn in rock (seen in NC89
+  on the east side of 60m54n). `blend_edges` now takes the old surface just inside the border
+  for such points; NC90 shows grass running into the water. (2) An object host two cells from
+  the cell (tried with a temporary option, not kept) showed nothing on the cell. (3) Arriving
+  by door directly on 60m54n never finished loading: with objects, without, and with all 73
+  area textures loose. Arriving on 60m53n and walking onto 60m54n works. Cause not found.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 
