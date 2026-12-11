@@ -1533,3 +1533,10 @@ land.
 - NC59: the example spec of `scripts/new_land.py` (hill, name, door in, door back, guards) built with
   the script: the party arrives through the door, and walking into the door 2,000 further in
   takes it back to shipped ground.
+
+NPC sets (candidates NC60, NC61, 11 December 2026): the master archive has 35 stage-wide NPC layouts
+(`st100_00m00n_n##`) under groups of `st100_n` (295 slots, 127 groups); nearly all load on a flag.
+Sets 4 and 37 were copied to free number 8 beside Gran Soren's west gate with the load flag,
+scenario window and script set-condition cleared: no extra NPC stood there either time. A copied
+NPC set does not appear the way a copied enemy set does; not followed further (an NPC is probably
+tied to its own id and schedule).
