@@ -1575,3 +1575,10 @@ the new ground. With `cut_walls` every triangle inside or reaching into the cell
 files get the new ground; the arrival then has one surface. NC65 was built by `scenery_area` in
 one call (materials auto, hill, door, way back to entry 9, set 25 with any_hour): clean ground,
 goblins fought on it, the way back worked.
+
+NC68 (11 December 2026): a block of two scenery cells, 52m61n and 52m62n (`cells_n` 2), with a
+hill, a hollow, set 25 on the first cell and set 147 of cell 50m61n on the second. Both cells are
+solid drawn ground with no seam, and the second set (a giant spider) is on the second cell. Saved
+from the pause menu at (124531, 36200, 25013), returned to the title and loaded: the party stands
+at the same place on the rebuilt ground. The pause-menu map shows blank parchment there with the
+player marker; the minimap is blank.

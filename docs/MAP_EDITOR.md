@@ -782,7 +782,10 @@ it does that the single steps do not:
   showed as a blurred slope through the new ground.
 
 In game (NC65) the area built this way was clean flat ground with its
-hill, the goblins fought on it and the way back returned the party.
+hill, the goblins fought on it and the way back returned the party. A
+block of two cells with an enemy set on each also works, and so does
+saving on the area and loading that save (NC68). The map and minimap are
+blank there.
 
 In the viewer (`scripts/stage_viewer.py`) the New land panel has a
 "build scenery area" button. It uses the panel's first cell, block,

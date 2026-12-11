@@ -300,8 +300,8 @@ def scenery_area(assets, config, spec):
     report["limitations"] = (
         "The region models are only lowered under the new ground, never raised, so ground built higher than the "
         "old is not seen from far away; where the new ground meets a much higher or lower neighbour the border "
-        "is a steep ramp. Saving on the area, "
-        "waypoints for its enemies and its minimap have not been tried."
+        "is a steep ramp. Saving and loading on the area works (NC68). Its map and minimap are blank; "
+        "waypoints for its enemies have not been tried."
     )
     report["next_step"] = (
         "Save the archives as one candidate and check them together (scripts/stage_profile.py check)."
