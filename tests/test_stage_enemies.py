@@ -97,3 +97,45 @@ def test_new_land_places_guards_beside_the_block_and_refuses_them_on_it(developm
         new_land(assets, development, {**spec, "guards": [{"set": 25, "at": [15000.0, 5000.0]}]})
     with pytest.raises(ToolFailure):
         new_land(assets, development, {**spec, "guards": [{"set": 25}]})
+
+
+def test_a_cells_own_enemy_set_can_be_the_source(development):
+    assets = world(development)
+    path = development.game / FAR_TERRAIN_ARCHIVE
+    rows = arc_table(path.read_bytes())
+    groups = gpl(
+        [
+            group(25, [("em0100", 1)], [(100, 25, 0, 0)], hit=(3,)),
+            group(145, [("em8600", 1)], [(100, 145, 50, 50)], hit=(3,)),
+        ]
+    )
+    path.write_bytes(
+        archive(
+            [
+                (
+                    r["name"],
+                    r["type_hash"],
+                    groups if r["type_hash"] == GPL_TYPE else unpack_entry(path.read_bytes(), r),
+                )
+                for r in rows
+            ]
+        )
+    )
+    made = add_stage_enemy_set(assets, development, 145, [20002.0, 10002.0], cell="50m50n")
+    assert made["source_cell"] == "50m50n" and made["units"] == ["em8600"] and made["set"] == 0
+    _, raw = assets.read(made["archives"][0]["repacked_archive_id"], "asset_archive")
+    names = [r["name"] for r in arc_table(raw)]
+    assert names.index(made["layout"]) == names.index("scr/st100/etc/st100_00m00n_e25") + 1
+    by_path = {
+        f.path: f.value
+        for f in group_fields(unpack_entry(raw, arc_table(raw)[names.index("scr/st100/etc/st100_e")]))[1]
+    }
+    assert [by_path[f"$/groups/2/mLayoutIDArray/0/{k}"] for k in ("mGroup", "mSplitX", "mSplitZ")] == [
+        0,
+        0,
+        0,
+    ]
+    with pytest.raises(ToolFailure, match="no enemy set 7"):
+        add_stage_enemy_set(assets, development, 7, [20002.0, 10002.0], cell="50m50n")
+    with pytest.raises(ToolFailure, match="no layout archive"):
+        add_stage_enemy_set(assets, development, 145, [20002.0, 10002.0], cell="51m52n")

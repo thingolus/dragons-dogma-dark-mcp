@@ -1982,9 +1982,9 @@ def _land_guards(assets, config, guards, archives):
         invalid("guards is a list of one to three {set, at, radius, any_hour}.")
     reports = []
     for guard in guards:
-        unknown = set(guard) - {"set", "at", "radius", "any_hour"}
+        unknown = set(guard) - {"set", "at", "radius", "any_hour", "cell"}
         if unknown or "set" not in guard or "at" not in guard:
-            invalid("A guard is {set, at [x, z], radius, any_hour}.")
+            invalid("A guard is {set, at [x, z], radius, any_hour, cell}.")
         made = add_stage_enemy_set(
             assets,
             config,
@@ -1997,6 +1997,7 @@ def _land_guards(assets, config, guards, archives):
                 for a in archives
                 if a["target"] == FAR_TERRAIN_ARCHIVE
             ],
+            cell=guard.get("cell"),
         )
         named = {a["target"] for a in made["archives"]}
         archives = [a for a in archives if a["target"] not in named] + [
@@ -2020,8 +2021,9 @@ def new_land(assets, config, spec):
     entrance: {door: {stage, center [x, y, z], size, height, turn}, arrive [x, z], angle, back: {at [x, z],
     to_stage, to_entry, size}}: a walk-in door area in any stage that leads to a new entry point on the
     block, and optionally a door area on the block leading back to an existing entry point (entrances.py);
-    guards: [{set, at [x, z], radius, any_hour}], at most three: copies of stage-wide enemy sets placed on
-    shipped ground, for example just across the border (stage_enemies.py); enemies are not set on new land;
+    guards: [{set, at [x, z], radius, any_hour, cell}], at most three: copies of stage-wide enemy sets (or,
+    with cell, of that cell's set) placed on shipped ground, for example just across the border
+    (stage_enemies.py); enemies are not set on new land;
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The

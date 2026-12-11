@@ -179,7 +179,7 @@ PAGE = """<!doctype html>
  <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
  <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
  <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
- <div title="A copy of a stage-wide enemy set, placed on shipped ground next to the new land; the game sets no enemy on the new land itself">enemies at the border: set <input id="lgset" size="3" placeholder="none"> at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <label><input type="checkbox" id="lghour" checked> any hour</label> <span class="k">(shipped ground; set 25 is goblins)</span></div>
+ <div title="A copy of a stage-wide enemy set, placed on shipped ground next to the new land; the game sets no enemy on the new land itself">enemies at the border: set <input id="lgset" size="3" placeholder="none"> of cell <input id="lgcell" size="6" placeholder="stage-wide" title="Leave empty for a stage-wide set (25 is goblins); or a cell and one of its enemy set numbers, as list groups shows them"> at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <label><input type="checkbox" id="lghour" checked> any hour</label> <span class="k">(shipped ground; set 25 is goblins)</span></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div id="lresult" class="k"></div>
@@ -870,7 +870,7 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
-  if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked}];
+  if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
     const size = gnum('ldsize') ?? 600;
     const door = {stage: parseInt(text('ldstage')) || 100, center: [gnum('ldx'), gnum('ldy'), gnum('ldz')], size: [size, size], height: 600};
@@ -1317,7 +1317,7 @@ def new_land_request(body):
     if guards is not None:
         if not isinstance(guards, list) or not all(isinstance(g, dict) for g in guards):
             raise ToolFailure("invalid_parameters", "guards is a list of {set, at}.")
-        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour") if g.get(k) is not None} for g in guards]
+        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None} for g in guards]
     for key, default in (("uv_repeat", 8.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):

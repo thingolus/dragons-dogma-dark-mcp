@@ -5,7 +5,8 @@ loaded by the group of the same number in `st100_e`, which lists layout id (100,
 a group slot the game shipped empty and a layout of that number beside the source.
 
 Verified in game (11 December 2026, NC53, NC56): set 25 copied to slot 292 puts its goblins on
-shipped ground, also in a cell with no layout archive and right at the border of new land. A set
+shipped ground, also in a cell with no layout archive and right at the border of new land. A cell's
+own enemy set can be the source as well (NC62). A set
 placed over a cell the game did not ship with is not set (NC52, NC54, NC55, NC57), so every place is
 checked against the installed ground.
 """
@@ -30,6 +31,12 @@ CONDITIONS = (
     "mSetCondition.mFsm",
     "mSetCondition.mRequest",
     "mSetCondition.mSimpleEv",
+)
+
+
+CELL_VERIFIED = (
+    "In game (11 December 2026, NC62): set 147 of cell 50m61n copied as stage-wide set 292 was fought at "
+    "the border of new land. Other cell sets are copied the same way but were not tried."
 )
 
 
@@ -139,10 +146,33 @@ def _free_numbers(config, gpl, sets):
     return [n for n in range(min(slots, 512)) if n not in taken]
 
 
+def _cell_set(config, cell, number):
+    """The layout of enemy set `number` in an installed cell's layout archive."""
+    from .assets import arc_table, unpack_entry
+    from .new_cells import LOT_TYPE, cell_lot_target, parse_cell, tail_of
+
+    m, n = parse_cell(cell)
+    path = config.game / cell_lot_target(m, n)
+    if not path.is_file():
+        invalid(f"Cell {cell} has no layout archive, so no enemy sets.")
+    raw = path.read_bytes()
+    found = {}
+    for row in arc_table(raw):
+        match = re.fullmatch(rf"st100_{m}m{n}n_e(\d+)", tail_of(row["name"]))
+        if match and row["type_hash"] == LOT_TYPE:
+            found[int(match.group(1))] = row
+    if number not in found:
+        invalid(f"Cell {cell} has no enemy set {number}; it has {sorted(found)}.")
+    return unpack_entry(raw, found[number])
+
+
 def add_stage_enemy_set(
-    assets, config, source, at, radius=600.0, any_hour=False, base_archives=(), base_limit=16
+    assets, config, source, at, radius=600.0, any_hour=False, base_archives=(), base_limit=16, cell=None
 ):
     """Copy stage-wide enemy set `source` to a place on shipped ground: at [x, z].
+
+    With cell (such as "50m61n") the source is that cell's enemy set `source` instead, read from the
+    cell's layout archive; the copy is still a stage-wide layout under a new group.
 
     The copy's records keep their arrangement around the set's middle, drawn in to fit within radius
     of `at`, and stand on the installed ground there. The source group is cloned into the lowest free
@@ -171,8 +201,12 @@ def add_stage_enemy_set(
         invalid("radius is 50-5000 units.")
     target, base_id, meta, raw, continued = _master(config, assets, base_archives, base_limit)
     rows, sets, group_row = _sets(raw)
-    if source not in sets:
+    if cell is not None:
+        payload = _cell_set(config, cell, source)
+    elif source not in sets:
         invalid(f"The open world has no stage-wide enemy set {source}; it has {sorted(sets)}.")
+    else:
+        payload = unpack_entry(raw, sets[source])
     gpl = unpack_entry(raw, group_row)
     report = _group_report(group_fields(gpl)[1], source)
     if report is None:
@@ -181,7 +215,6 @@ def add_stage_enemy_set(
     if not free:
         raise ToolFailure("asset_conflict", "The enemy group list has no free slot left.")
     number = free[0]
-    payload = unpack_entry(raw, sets[source])
     values = {f.path: f.value for f in parse(payload)[1]}
     count = len(record_table(payload)[2])
     found = {i: record_positions(values, i) for i in range(count)}
@@ -215,8 +248,14 @@ def add_stage_enemy_set(
     new_y = statistics.median(p[1] for p in placed)
     offset = (at[0] - cx, new_y - cy, at[1] - cz)
     new_gpl, clone = clone_group(gpl, source, number, [(100, 0, 0)], offset, any_hour=any_hour)
-    source_row = sets[source]
-    name = re.sub(r"_e\d+$", f"_e{number:02d}", source_row["name"])
+    if cell is None:
+        source_row = sets[source]
+    else:  # after the last stage-wide set, or after the group file when there is none
+        source_row = max(sets.values(), key=lambda row: row["index"]) if sets else group_row
+    if sets:
+        name = re.sub(r"_e\d+$", f"_e{number:02d}", next(iter(sets.values()))["name"])
+    else:
+        name = re.sub(r"st100_e$", f"st100_00m00n_e{number:02d}", group_row["name"])
     entries = []
     for row in rows:
         if row is group_row:
@@ -267,6 +306,7 @@ def add_stage_enemy_set(
         warnings.append(f"The set spans {reach:.0f} units; it was drawn in to {radius:.0f}.")
     return {
         "source": source,
+        "source_cell": cell,
         "set": number,
         "group": number,
         "layout": name,
@@ -289,6 +329,8 @@ def add_stage_enemy_set(
         "verified": (
             "In game (11 December 2026, NC53, NC56): set 25 copied to slot 292 put its goblins on shipped "
             "ground, also right at the border of new land. Other sets are copied the same way but were not tried."
+            if cell is None
+            else CELL_VERIFIED
         ),
         "apply_with": "Record the archive as a trial candidate (--target <target> --asset <repacked_archive_id>).",
     }

@@ -736,7 +736,9 @@ any_hour)` copies one to a place on shipped ground: the records keep their
 arrangement, drawn in to `radius`, and stand on the ground there; the
 group is cloned into a free number with its areas moved along. The game
 shipped three free numbers, so at most three copies fit. A group's story
-conditions come along with the copy and are reported.
+conditions come along with the copy and are reported. With `cell` the
+source is one of that cell's own enemy sets (523 shipped), which gives a
+choice of enemies: `{"set": 147, "cell": "50m61n", ...}`.
 
 In a `new_land` spec the same is `guards`. The viewer's New land panel
 has the fields "enemies at the border"; with "map clicks" set to one of
@@ -748,8 +750,9 @@ and says when the enemies' place is not on shipped ground:
 "guards": [{"set": 25, "at": [104000, 9300], "any_hour": true}]
 ```
 
-Verified in game (NC53, NC56, NC58): set 25, sixteen goblins, copied
-beside Gran Soren and to the border of new land in 51m60n.
+Verified in game (NC53, NC56, NC58, NC62): set 25, sixteen goblins, copied
+beside Gran Soren and to the border of new land in 51m60n; set 147 of
+cell 50m61n copied to the same border.
 
 ### What new land does not have yet
 

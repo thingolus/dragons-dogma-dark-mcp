@@ -1540,3 +1540,8 @@ Sets 4 and 37 were copied to free number 8 beside Gran Soren's west gate with th
 scenario window and script set-condition cleared: no extra NPC stood there either time. A copied
 NPC set does not appear the way a copied enemy set does; not followed further (an NPC is probably
 tied to its own id and schedule).
+
+- NC62 (stage-wide enemy sets, continued): set 147 of cell 50m61n (six records, em8600, em8900,
+  em9000) copied as stage-wide layout `st100_00m00n_e292` with its group cloned to 292 listing
+  (100, 0, 0), placed on 50m60n at the border of new land: the party fights there and gains
+  experience. So a cell's enemy set works as a stage-wide copy.

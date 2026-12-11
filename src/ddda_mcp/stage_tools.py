@@ -821,9 +821,10 @@ def register_tools(mcp, app):
         at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)],
         radius: Annotated[float, Field(ge=50, le=5000)] = 600.0,
         any_hour: bool = False,
+        cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")] | None = None,
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
     ) -> Result:
-        """Copy a stage-wide enemy set of the open world to another place on shipped ground: at [x, z]. The copy's records keep their arrangement, drawn in to fit within radius, and stand on the installed ground; the source group is cloned into the lowest free group number with its areas moved along (any_hour lets it be out at all hours; its other conditions come along and are reported). Every place must be over a cell the game shipped with: over new land the game does not set the enemy, so guard new land from just across its border. Returns a private repacked master archive with an offline check verdict; base_archives continues from an earlier candidate. Verified in game (11 December 2026): set 25 copied to number 292 put its goblins on shipped ground beside Gran Soren and at the border of new land."""
+        """Copy a stage-wide enemy set of the open world to another place on shipped ground: at [x, z]. With cell (such as 50m61n) the source is that cell's enemy set of that number instead (add_world_cell_layout's listing and inspect_stage_layout show them); the copy is a stage-wide layout either way. The copy's records keep their arrangement, drawn in to fit within radius, and stand on the installed ground; the source group is cloned into the lowest free group number with its areas moved along (any_hour lets it be out at all hours; its other conditions come along and are reported). Every place must be over a cell the game shipped with: over new land the game does not set the enemy, so guard new land from just across its border. Returns a private repacked master archive with an offline check verdict; base_archives continues from an earlier candidate. Verified in game (11 December 2026): set 25 copied to number 292 put its goblins on shipped ground beside Gran Soren and at the border of new land, and set 147 of cell 50m61n was fought at that border too."""
 
         def run():
             from .stage_enemies import add_stage_enemy_set as build
@@ -837,6 +838,7 @@ def register_tools(mcp, app):
                 radius,
                 any_hour,
                 [(b.target, b.archive_id) for b in base_archives or []],
+                cell=cell,
             )
 
         return await app.invoke("add_stage_enemy_set", run)
