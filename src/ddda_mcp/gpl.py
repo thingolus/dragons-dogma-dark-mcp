@@ -263,7 +263,10 @@ def edit_units(raw, operations):
         while f"{base}/mUnitKindList/{len(units)}/name" in by_path:
             index = len(units)
             units.append(
-                (by_path[f"{base}/mUnitKindList/{index}/name"], by_path[f"{base}/mUnitKindList/{index}/isBelong"])
+                (
+                    by_path[f"{base}/mUnitKindList/{index}/name"],
+                    by_path[f"{base}/mUnitKindList/{index}/isBelong"],
+                )
             )
         bits = by_path[f"{base}/bits"]
         count_at = bits.offset + 4
@@ -302,3 +305,60 @@ def edit_units(raw, operations):
         group_fields(raw)
         changed.append({k: v for k, v in op.items()})
     return raw, changed
+
+
+def add_layout_ids(raw, additions):
+    """List more layouts in existing groups: additions is [(set number, stage, split x, split z)].
+
+    A group loads the LOT set files of the layout ids it lists: {stage, set number, split x,
+    split z}, where split x and z are an open-world cell's n and m (group 104 of st100_e lists
+    100/104/49/50 for st100_50m49n_e104). A set file for a cell the group does not list is never
+    loaded (in game, 11 December 2026: objects and enemies copied to a new cell did not appear).
+    Each addition is appended to the layout id array of the group with that number; an id the
+    group already lists is left alone. The file is re-spliced and must reparse exactly. Returns
+    (bytes, [{group, stage, split_x, split_z, added}]).
+    """
+    if not 1 <= len(additions) <= 256:
+        invalid("Add 1-256 layout ids.")
+    done = []
+    for number, stage, split_x, split_z in additions:
+        if not all(type(v) is int for v in (number, stage, split_x, split_z)) or not (
+            0 <= number < 512 and 0 <= stage < 1000 and 0 <= split_x < 100 and 0 <= split_z < 100
+        ):
+            invalid("A layout id is a group number, a stage id and two cell numbers.")
+        meta, fields = group_fields(raw)
+        by_path = {f.path: f for f in fields}
+        group = next(
+            (g for g in range(meta["groups"]) if by_path[f"$/groups/{g}/bits"].value & 0x1FF == number), None
+        )
+        if group is None:
+            invalid(f"The file has no group {number}.")
+        base = f"$/groups/{group}/mLayoutIDArray"
+        listed = []
+        while f"{base}/{len(listed)}/mLayoutID" in by_path:
+            i = len(listed)
+            listed.append(
+                tuple(by_path[f"{base}/{i}/{k}"].value for k in ("mLayoutID", "mGroup", "mSplitX", "mSplitZ"))
+            )
+        row = {"group": number, "stage": stage, "split_x": split_x, "split_z": split_z}
+        if (stage, number, split_x, split_z) in listed:
+            done.append({**row, "added": False})
+            continue
+        if len(listed) >= 64:
+            invalid(f"Group {number} already lists 64 layouts.")
+        # the count sits right before the first id, or after the unit list when there is none
+        if listed:
+            first = by_path[f"{base}/0/mLayoutID"].offset
+            count_at, at = first - 4, first + 16 * len(listed)
+        else:
+            count_at = by_path[f"$/groups/{group}/{SCALARS_A[0][0]}"].offset - 4
+            at = count_at + 4
+        if struct.unpack_from("<i", raw, count_at)[0] != len(listed):
+            invalid("Layout id count is not where the format puts it.")
+        result = bytearray(raw)
+        result[at:at] = struct.pack("<4i", stage, number, split_x, split_z)
+        struct.pack_into("<i", result, count_at, len(listed) + 1)
+        raw = bytes(result)
+        group_fields(raw)
+        done.append({**row, "added": True})
+    return raw, done

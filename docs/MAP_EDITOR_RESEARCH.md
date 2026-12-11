@@ -1295,3 +1295,26 @@ More from 11 December 2026 (candidates NC16-NC21):
 - A backdrop neighbour's visible model does not match its collision
   exactly, so new land fitted to the collision can show a step or gap at
   that border.
+
+Objects and enemies on new land (candidates NC18, NC22-NC24, 11 December
+2026): not working yet.
+
+- Object layouts (detail archive) and an enemy group (layout archive)
+  copied to new cell 51m60n do not appear in game; the player stood within
+  a few hundred units of several records.
+- A group in `st100_e/n/p/t` lists the layouts it loads as {stage, set
+  number, split x, split z}, the last two being a cell's n and m (group 104
+  of `st100_e` lists 100/104/49/50 for `st100_50m49n_e104`). A set file for
+  a cell its group does not list has no reason to load. `gpl.add_layout_ids`
+  appends ids; adding 51m60n to the groups of its sets (the enemy group
+  keeping its shipped number) made nothing appear (NC23).
+- The same layouts and their resources added to the shipped neighbour's
+  detail archive under its name, with that cell listed in the groups, made
+  nothing appear either (NC24).
+- Not tried: the groups' area shapes (`mAreaHitShapeList`, life and kill
+  areas) are world-space and still lie at the donor's location; a group
+  cloned under a free number (292-294 in `st100_e`, 282-294 in `st100_p`)
+  with its shapes moved to the new land is the next test.
+- Two-material new ground (grass and rock) rendered with dark gentle
+  ground and gaps in these runs; the one-material build (NC21) looked
+  right. Not yet understood.

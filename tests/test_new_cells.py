@@ -1089,3 +1089,32 @@ def test_a_new_cells_collision_is_hosted_by_the_nearest_shipped_cell_with_collis
         # the new cell lies one cell south of its host: z from -10000 to 0 in the host's coordinates
         assert min(v[2] for v in added) == -10000.0 and max(v[2] for v in added) == 0.0
         assert min(v[0] for v in added) == 0.0 and max(v[0] for v in added) == 10000.0
+
+
+def test_gpl_layout_ids_can_be_added_to_a_group():
+    import struct
+
+    from ddda_mcp.gpl import SCALARS_A, SCALARS_B, add_layout_ids, group_fields
+
+    sizes = {"i": 4, "I": 4, "f": 4, "B": 1, "b": 1, "h": 2, "H": 2}
+    group = struct.pack("<iI", 0, 104)  # class, bits: group number 104
+    group += struct.pack("<i", 0)  # no unit kinds
+    group += struct.pack("<i4i", 1, 100, 104, 49, 50)  # one layout id
+    group += b"".join(bytes(sizes[storage]) for _name, storage in SCALARS_A)
+    group += struct.pack("<i", 0) + bytes(4 * len(SCALARS_B)) + struct.pack("<i", 0)
+    group += struct.pack("<ii", 0, 0) + struct.pack("<BiBi", 0, 0, 0, 0)
+    raw = b"gpl\0" + struct.pack("<ii", 158, 0) + struct.pack("<i", 0) + struct.pack("<ii", 0, 1) + group
+    group_fields(raw)
+    out, done = add_layout_ids(raw, [(104, 100, 60, 51), (104, 100, 49, 50)])
+    assert [d["added"] for d in done] == [True, False] and len(out) == len(raw) + 16
+    values = {f.path: f.value for f in group_fields(out)[1]}
+    assert [
+        values[f"$/groups/0/mLayoutIDArray/1/{k}"] for k in ("mLayoutID", "mGroup", "mSplitX", "mSplitZ")
+    ] == [
+        100,
+        104,
+        60,
+        51,
+    ]
+    with pytest.raises(ToolFailure):
+        add_layout_ids(raw, [(7, 100, 60, 51)])
