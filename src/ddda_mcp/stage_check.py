@@ -355,6 +355,8 @@ def archive_root_sha256(assets, data):
     another); each link records its parent, and the chain is followed to
     the archive that was opened from the game directory.
     """
+    if data.get("format") == "ddda_message_pack_v1":
+        return data.get("installed_sha256")  # the message pack is rebuilt whole from the installed file
     for _ in range(32):
         parent = data.get("base_id")
         if parent is None or "changes" not in data:
@@ -444,6 +446,26 @@ def preflight(config, assets, pairs):
             continue
         data, raw = assets.read(asset_id, "asset_archive")
         path = contained(config.game, config.game / name)
+        if data.get("format") == "ddda_message_pack_v1" or name == "nativePC/rom/message/message.pck":
+            # The loose packed message file (message_pack.py): only text may differ from the installed one.
+            from .message_pack import MESSAGE_PACK, PACK_FORMAT, check_pack
+
+            problems, changed = [], []
+            if name != MESSAGE_PACK or data.get("format") != PACK_FORMAT or data.get("game_path") != name:
+                problems.append("not a message pack candidate built for this path")
+            elif not path.is_file():
+                problems.append("no installed message pack to replace")
+            else:
+                installed = path.read_bytes()
+                if data.get("installed_sha256") != hashlib.sha256(installed).hexdigest():
+                    problems.append("the installed message pack is not the one this candidate was built from")
+                else:
+                    problems, changed = check_pack(raw, installed)
+            ok = ok and not problems
+            reports.append(
+                {"target": name, "asset": asset_id, "problems": problems, "verdict": "clean", "changed_entries": changed}
+            )
+            continue
         if data.get("format") == "ddda_new_archive_v1":
             # A new archive at a path the game registers but has no file for (new_cells.py).
             from .new_cells import cell_lot_target, cell_sub_target, cell_target, cell_way_target, parse_cell

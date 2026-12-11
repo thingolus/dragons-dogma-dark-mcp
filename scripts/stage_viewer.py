@@ -184,7 +184,7 @@ PAGE = """<!doctype html>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div title="For a scenery cell: a shipped cell with terrain that nothing walks on. Its ground is rebuilt, and enemies placed on it are set by the game."><button id="sbuild">build scenery area</button>
-  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "objects from", "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
+  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "objects from", "call it", "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
  <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
@@ -861,6 +861,7 @@ document.getElementById('sbuild').onclick = async () => {
     materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, name: text('lname') || null,
     map: document.getElementById('lmap').checked};
   if (text('lprop')) body.props = [{cell: text('lpropto') || body.cell, donor: text('lprop')}];
+  if (text('lplace')) body.place_name = text('lplace');
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -884,6 +885,7 @@ document.getElementById('sbuild').onclick = async () => {
       (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
     (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
     ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
+    (res.name ? `<div>named ${esc(res.name.text.eng || Object.values(res.name.text)[0])} (place-name slot ${res.name.slot})</div>` : '') +
     (res.props || []).map((p, i) => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, hosted by ${esc(res.object_hosts[i].cell)}</div>`).join('') +
     (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
@@ -1446,6 +1448,8 @@ def scenery_area_request(body):
     if body.get("materials") == "auto":
         spec["materials"] = "auto"
     spec["map"] = body.get("map") is True
+    if isinstance(body.get("place_name"), str) and body["place_name"].strip():
+        spec["name"] = body["place_name"]
     props = body.get("props")
     if props is not None:
         if not isinstance(props, list) or not all(isinstance(p, dict) and isinstance(p.get("cell"), str) and isinstance(p.get("donor"), str) for p in props):

@@ -156,6 +156,10 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | A scenery area drawn on the world map, with new waypoint tiles and minimap textures | The world map shows the drawing where the party has walked. The minimap stays blank | NC69 |
 | Objects of 50m46n on a scenery area, in a new detail archive of the cell's own | Nothing appears | NC70 |
 | The same objects hosted in shipped neighbour 51m61n's detail archive | Works: trees, crates and bushes stand on the area | NC71 |
+| A place area on a scenery area pointing at a new name written to the two archives only | The banner's dark band shows on walking in, with no text | NC72 |
+| The same area pointing at shipped name 27 | Banner "Gran Soren" | NC73 |
+| Name 27 changed to "Soren Test" in both archives | Banner still "Gran Soren": the banner does not read the archives' tables | NC74 |
+| The new name also written to `rom/message/message.pck` | Banner "Ashen Flat" | NC75 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

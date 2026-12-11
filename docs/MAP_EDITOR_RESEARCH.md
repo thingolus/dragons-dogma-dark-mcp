@@ -1595,3 +1595,31 @@ neighbour 52m62n does). A new `st100_52m61n_sub.arc` with the 161 object records
 onto the rebuilt ground showed nothing in game (NC70), as for new cells. The same records appended
 to the layouts of shipped neighbour 51m61n's detail archive (`host_objects`, 566 resources added)
 put the trees, crates and bushes on the area, with the goblin set fighting among them (NC71).
+
+## The place-name banner and the packed message file (candidates NC72-NC75, 11 December 2026)
+
+A place area (radius 2,000, copied from region record 0, third word name + 681) was added on the
+rebuilt scenery cell 52m61n and the party walked into it from the arrival 3,000 away.
+
+- NC72: the area points at blank slot 221, named "Ashen Flat" in `map_placelist` of `bbs_rpg.arc`
+  and `bbsrpg_core.arc`. About three seconds after crossing the edge a dark band appears at the top
+  of the screen for some four seconds, with no text. Walking out and in again soon after shows
+  nothing; a fresh start shows it again.
+- NC73: the same area pointing at shipped slot 27: the band reads "Gran Soren". So place areas
+  work on a rebuilt cell, and a walked crossing is what shows the banner (arrivals and position
+  writes never did, NC43, NC44, NC51).
+- NC74: slot 27 changed to "Soren Test" in both archives, in every language: the band still reads
+  "Gran Soren". The banner does not read those tables.
+- A byte search of every file under `nativePC` for a region name finds it in the two archives and
+  in one loose file, `rom/message/message.pck` (19 MB). Layout: magic 0x58284039, entry count
+  9,684, then (key, offset, size) rows sorted by key, entries back to back in that order, each a
+  GMD table whose word at byte 8 is the language (0 jpn, 1 eng, 2 fre, 3 spa, 4 ger, 5 ita,
+  7 zht). The file rebuilds byte for byte. It holds 14 place-name tables: per language the
+  277-string list, equal to the archive table except for the label pointer words, and an older
+  276-string list.
+- NC75: slot 221 set to "Ashen Flat" in all 14 tables of the pack as well: the band reads
+  "Ashen Flat". `name_place` now writes the pack (`message_pack.py`), the offline check compares a
+  pack candidate table by table with the installed pack, and profiles accept that one loose path.
+
+One run of NC74 closed by itself 84 seconds after the game started, before any input; the same
+candidate ran normally on the next start. Not explained.

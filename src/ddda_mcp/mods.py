@@ -22,10 +22,13 @@ def target_name(value):
         or ("/" not in name and name.lower().endswith((".dll", ".ini")))
         # loose copies of the open world's area textures, which new land needs (new_cells.area_texture_files)
         or (name.startswith("nativePC/scr/st100/model/textures/") and name.lower().endswith(".tex"))
+        # the packed message file, where the game reads place names from (message_pack.py)
+        or name == "nativePC/rom/message/message.pck"
     ):
         raise ToolFailure(
             "mod_target",
-            "Profiles support nativePC ARC files, root DLL/INI files and loose open-world terrain textures.",
+            "Profiles support nativePC ARC files, root DLL/INI files, loose open-world terrain textures and the "
+            "packed message file.",
         )
     return name
 

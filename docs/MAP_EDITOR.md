@@ -458,8 +458,13 @@ The game's place names are one text table per language,
 `id\DDN\message\common\map_placelist_<eng|jpn|fre|ger|ita|spa|zht>`, 277
 strings each, labelled `map_list_area0` to `map_list_area275` plus a colon.
 The same table is in two archives, `nativePC/rom/bbs_rpg.arc` and
-`nativePC/rom/bbsrpg_core.arc`; which one the game reads is not known, so
-change both.
+`nativePC/rom/bbsrpg_core.arc`, and a third time in the loose packed
+message file `nativePC/rom/message/message.pck`, which holds 9,684 text
+tables. The banner shown on walking into a place reads the packed file:
+in game, a name changed only in the two archives still showed the old
+text (NC74), and a new name written only there showed an empty banner
+(NC72). `name_world_place` writes all three; `edit_asset_text` reaches
+only the archives.
 
 1. `open_asset_archive` each archive, `inspect_asset(operation="entries",
    query="map_placelist")`, then `extract` the language you play in.
@@ -470,9 +475,9 @@ change both.
    `repack_asset_archive`.
 
 A new place built inside an existing stage keeps that stage's name entry,
-so renaming the entry renames the place. Where each name appears (the
-banner on entering, the map, the save list) has not been observed;
-candidate G in `docs/MAP_EDITOR_TRIALS.md` is there to find out.
+so renaming the entry renames the place. The banner on entering has been
+seen (it reads the packed message file); where else each name appears
+(the map, the save list) has not been observed.
 
 Twenty-three stages also have a place-area file (`scr\stNNN\etc\stNNN`
 in the master archive) that ties spheres or cylinders inside the stage to
@@ -509,7 +514,7 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | World map drawing | Works; it shows once the player has been there, as everywhere |
 | Enemies and NPCs | Do not appear when placed on new land, whichever files hold them. A copied enemy set on shipped ground at the border works (`guards`) and fights the party on the new land's edge |
 | Minimap | Stays blank |
-| Place name | Not seen yet. The label did not change in the tests, on shipped ground either |
+| Place name | The banner shows on walking into the place area, seen on a rebuilt scenery cell (NC75); not yet tried on new land itself. Arriving inside the area or being moved into it shows nothing |
 
 Arriving on new land also needs the area's base-colour textures as loose
 files; `new_land` adds them to the candidate.
@@ -618,7 +623,8 @@ so pick a donor whose ground is like the new one. 50m46n, 63m53n and
 A name for the new land comes from `name_world_place(text, x, y, z,
 radius)`. The place-name list has 22 blank slots (221 on) that no place
 area uses. The text goes into the first of them in every language, in
-both archives that hold the list. A place area pointing at it is then
+both archives that hold the list and in the packed message file, which
+is where the banner reads it. A place area pointing at it is then
 added to stage 100, copied from a region record such as Verda
 Woodlands. `new_land` does this with `name` (the area is centred on the
 block), and so does the viewer's "call it" field. With `base_archives`,
@@ -645,7 +651,8 @@ paths, which a drawn one does not).
 
 In game the minimap stays blank on new land, whichever file carries the
 tile (the new cell's waypoint archive, the host cell's, or a loose file),
-and a new place name has not been seen on screen yet. The world-map
+and a new place name shows its banner when the party walks into its
+area (seen on a scenery area, NC75). The world-map
 drawing does show: the map's fog opens where the player has walked, on
 new land as elsewhere.
 
@@ -786,6 +793,8 @@ hill, the goblins fought on it and the way back returned the party. A
 block of two cells with an enemy set on each also works, and so does
 saving on the area and loading that save (NC68). `draw_on_map` draws the
 area on the world map, which shows where the party has walked (NC69).
+`name` gives the area a place name whose banner shows when the party
+walks into its circle (NC75).
 The minimap is blank there; `waypoints` adds waypoint tiles with minimap
 textures, but the game showed no sign of reading them. `props` copies a
 donor cell's trees, rocks, buildings and lights onto a cell of the area;

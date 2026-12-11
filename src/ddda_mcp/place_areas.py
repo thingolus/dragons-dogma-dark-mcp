@@ -358,7 +358,7 @@ def name_place(
     if not english_tables:
         raise ToolFailure("place_names_missing", "No English place-name table was found.")
     english = english_tables[0]
-    overrides = {t: raw for t, (_id, raw) in bases.items()}
+    overrides = {t: raw for t, (_id, raw) in bases.items() if t.endswith(".arc")}
     in_use = {r["name"] for _t, _e, _n, recs in stage_place_areas(config, stage, overrides) for r in recs}
     # A slot is free only if every English table has it blank and no place area of the stage uses it,
     # so a second name made from only some earlier candidates cannot take the first one's slot.
@@ -401,6 +401,17 @@ def name_place(
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
             }
         )
+    # The banner shown on entering the area takes its text from the packed message file.
+    from .message_pack import MESSAGE_PACK, write_place_name
+
+    before = {}
+    for archive_id, _raw, rows in tables.values():
+        for row, language in rows:
+            entry = assets.extract(archive_id, row["index"])
+            before.setdefault(language, gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1])
+    pack = write_place_name(assets, config, slot, texts or {}, text, before, bases.get(MESSAGE_PACK))
+    if pack:
+        archives.append(pack)
     names = list(english)
     names[slot] = text
     files = stage_place_areas(config, stage, overrides)
@@ -419,15 +430,17 @@ def name_place(
         "radius": radius,
         "name": slot,
     }
-    stage_bases = [(t, archive_id) for t, (archive_id, _raw) in bases.items() if t not in NAME_TABLES]
+    stage_bases = [
+        (t, archive_id) for t, (archive_id, _raw) in bases.items() if t not in NAME_TABLES and t != MESSAGE_PACK
+    ]
     area = edit_place_areas(assets, config, stage, [operation], stage_bases[:16], names=names)
     return {
         "slot": slot,
         "text": written,
         "area": area["changes"][0],
         "archives": archives + area["archives"],
-        "limitations": "The name goes into a slot the shipped list leaves blank; what the area's second word (copied "
-        "from a region record, name + 681) points at in other tables is not known. Which of two overlapping areas "
-        "the game shows is not known. Nothing has been seen in the game.",
+        "limitations": "The name goes into a slot the shipped list leaves blank, in the two archives' tables and in "
+        "the packed message file, which is where the banner reads it from. Which of two overlapping areas the game "
+        "shows is not known. The banner shows when the party walks into the area, not on arriving inside it.",
         "native_acceptance": "unverified",
     }

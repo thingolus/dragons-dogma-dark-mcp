@@ -161,6 +161,7 @@ def scenery_area(assets, config, spec):
     the world map (contour, default 500); waypoints (default off) adds a waypoint tile, with a
     minimap texture unless minimap is false, for every tile name over the block that ships none
     (spacing, max_slope, walkable as in add_world_waypoints; the tiles are not joined to others);
+    name (a text, or {text, texts, at [x, z], radius}) adds a place name and a place area for it;
     props [{cell, donor, entries}] copies a donor cell's objects (placeables, target points, lights)
     onto a cell of the area and hosts them in a shipped neighbour's detail archive.
     Returns the private archives of the whole build with their offline checks; nothing is deployed.
@@ -181,7 +182,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props",
+        "max_slope", "walkable", "props", "name",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -329,6 +330,25 @@ def scenery_area(assets, config, spec):
             report["object_hosts"].append(
                 {k: hosted[k] for k in ("cell", "target", "hosts", "resources_added")}
             )
+    if spec.get("name"):
+        from .place_areas import name_place
+
+        naming = spec["name"] if isinstance(spec["name"], dict) else {"text": spec["name"]}
+        at = naming.get("at") or [(x0 + x1) / 2, (z0 + z1) / 2]
+        if not (isinstance(at, (list, tuple)) and len(at) == 2 and x0 <= at[0] <= x1 and z0 <= at[1] <= z1):
+            invalid("A name's place (at [x, z]) is on the area.")
+        report["name"] = name_place(
+            assets,
+            config,
+            100,
+            naming.get("text"),
+            [at[0], ground(at[0], at[1], "The name's place"), at[1]],
+            naming.get("radius") or 0.55 * GRID_SCALE * max(cells_m, cells_n),
+            texts=naming.get("texts"),
+            base_archives=[(a["target"], a["repacked_archive_id"]) for a in archives],
+        )
+        for row in report["name"]["archives"]:
+            archives = [a for a in archives if a["target"] != row["target"]] + [row]
     if spec.get("entrance"):
         report["entrance"], archives = entrance_step(
             assets,
