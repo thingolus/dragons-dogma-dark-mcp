@@ -1676,6 +1676,9 @@ engine's origin shifts (world z 20,000 is the border):
   `f05_rock15_NM` in the archive). `ground_from` copies the donor's grass and rock materials into
   the rebuilt cell's model and material file, its archive textures into the cell archive, and the
   pack textures in as loose files. In game the island on 60m53n was green; no load stop.
+- NC87: the island across two sea cells with objects hosted in 61m52n's detail archive, an enemy
+  set and a name all at once (13 archives and files). Arrival among pines and rocks on grass;
+  the goblins stood on the hill at 41,000 / 104,000. No object host exists near 60m54n.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

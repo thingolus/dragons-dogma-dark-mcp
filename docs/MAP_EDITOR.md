@@ -870,6 +870,13 @@ island on 60m53n with `ground_from: "50m46n"` was green with that cell's
 grass. Cells with both a grass and a rock mesh qualify; others are
 refused with a message.
 
+Everything else a scenery area takes works on an island too. In game
+(NC87) a two-cell island on 60m53n and 60m54n, with `ground_from`, the
+objects of 50m46n, an enemy set and a name, had pines and rocks on
+grass and a goblin pack on its hill. Objects need a shipped cell
+nearby whose detail archive holds layouts: 60m53n found one (61m52n),
+60m54n did not and is refused for `props`.
+
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 
