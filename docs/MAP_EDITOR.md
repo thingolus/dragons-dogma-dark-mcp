@@ -47,6 +47,7 @@ or agent-driven work.
 | Say where a name applies | `inspect_place_areas`, `edit_place_areas` | Areas (position, radius, name) of the 23 stages that have them; not the Rift |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
+| Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
 | Bring in geometry | `import_model_gltf` (replace a model's geometry), `append_model_mesh_gltf` (add a mesh to an existing model), `remove_model_meshes` (take meshes out) | Three vertex formats; donor supplies materials |
@@ -505,7 +506,7 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | Land more than one cell from shipped land | Works on foot (four cells out was tried). The game cannot start there: an entry point there never loads, and neither does a save made there |
 | Saving on new land next to shipped land | Works: the save loads and the party stands on the new ground |
 | World map drawing | Works; it shows once the player has been there, as everywhere |
-| Enemies and NPCs | Do not appear on new land, whichever shipped cell's files hold them |
+| Enemies and NPCs | Do not appear when placed on new land, whichever files hold them. A copied enemy set on shipped ground at the border works (`guards`) and fights the party on the new land's edge |
 | Minimap | Stays blank |
 | Place name | Not seen yet. The label did not change in the tests, on shipped ground either |
 
@@ -737,7 +738,8 @@ group is cloned into a free number with its areas moved along. The game
 shipped three free numbers, so at most three copies fit. A group's story
 conditions come along with the copy and are reported.
 
-In a `new_land` spec the same is `guards`:
+In a `new_land` spec the same is `guards` (the viewer's New land panel
+has the fields "enemies at the border"):
 
 ```json
 "guards": [{"set": 25, "at": [104000, 9300], "any_hour": true}]

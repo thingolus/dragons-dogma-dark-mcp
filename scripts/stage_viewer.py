@@ -175,6 +175,7 @@ PAGE = """<!doctype html>
  <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
  <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
  <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
+ <div title="A copy of a stage-wide enemy set, placed on shipped ground next to the new land; the game sets no enemy on the new land itself">enemies at the border: set <input id="lgset" size="3" placeholder="none"> at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <label><input type="checkbox" id="lghour" checked> any hour</label> <span class="k">(shipped ground; set 25 is goblins)</span></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div id="lresult" class="k"></div>
@@ -830,6 +831,7 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
+  if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked}];
   if (text('ldx')){
     const size = gnum('ldsize') ?? 600;
     const door = {stage: parseInt(text('ldstage')) || 100, center: [gnum('ldx'), gnum('ldy'), gnum('ldz')], size: [size, size], height: 600};
@@ -856,6 +858,7 @@ document.getElementById('lbuild').onclick = async () => {
       (Object.keys(res.linked.shipped_tiles_extended).length ? '; shipped tiles extended: ' + Object.entries(res.linked.shipped_tiles_extended).map(([c, s]) => esc(c) + ' +' + s.nodes + ' nodes (' + s.joined_to_existing + ' joined)').join(', ') : '') + '</div>' : '') +
     (res.entrance ? `<div>way in: door ${res.entrance.door.record} of stage ${res.entrance.door.stage} to new entry point ${res.entrance.arrival.record} at ${res.entrance.arrival.position.map(Math.round).join(', ')}` +
       (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
+    (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
     (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     res.left_out.map(t => `<div style="color:#ff9f1c">left out ${esc(t.tile)}: ${esc(t.reason)}</div>`).join('') +
     `<div>${res.archives.length} archives, ${res.archives.filter(a => a.shipped).length} of them changed shipped tiles</div>` +
@@ -1271,6 +1274,11 @@ def new_land_request(body):
         if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
             raise ToolFailure("invalid_parameters", "entrance needs a door.")
         spec["entrance"] = {k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None}
+    guards = body.get("guards")
+    if guards is not None:
+        if not isinstance(guards, list) or not all(isinstance(g, dict) for g in guards):
+            raise ToolFailure("invalid_parameters", "guards is a list of {set, at}.")
+        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour") if g.get(k) is not None} for g in guards]
     for key, default in (("uv_repeat", 8.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
