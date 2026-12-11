@@ -1259,9 +1259,9 @@ What it took, each step found by an in-game test:
   supplied that way (`area_texture_files`) let it arrive and run.
 - Waypoint tiles on the new land make no difference to standing on it.
 
-Not working yet on new land: the minimap stays blank, the place name does
-not show (the map screen names the nearest shipped place) and the world-map
-drawing is not visible in an unexplored area.
+Not working yet on new land: the minimap stays blank and the place name does
+not show. The world-map drawing is visible once the player has been there
+(see the section on candidates NC41-NC44).
 
 Other facts from these runs:
 
@@ -1421,4 +1421,23 @@ grass material (`XfB__m00_1919`, format 0xD8297028, binds `f03_grass00_BM`) and 
 and the hosted ground written as two meshes with the donor meshes' entry words and vertex formats.
 In game: sharp lit grass, a rock hill, shadows of the party. The grass base colour is not in the
 donor's archive; it arrived through the area textures new_land deploys as loose files.
+
+## Minimap, place name and world map on new land (candidates NC41-NC44, C0; 11 December 2026)
+
+- World map: works. On new land 51m60n the map screen's fog opens around the player as on shipped
+  land, and the redrawn tile (`map100_0207_ID`) shows under it (NC43: a patch at arrival, a larger
+  one after walking). Nothing shows before the player has been there, as everywhere else.
+- Minimap: stays blank on new land in three forms: the tile in the new cell's own waypoint archive
+  (earlier trials), the tile `mm100_1131_ID` added to the host cell's waypoint archive (NC41), and
+  the same texture as a loose file `nativePC\id\minimap\st100\mm100_1131_ID.tex` (NC42). On
+  shipped backdrop cells with an empty waypoint file (50m61n) the minimap does draw.
+- Place name: the map screen kept showing "Pastona Cavern" while the player stood inside the new
+  place area ("The New Hills", slot 221, radius 5,500): after arriving inside it (NC43) and after
+  being moved in from outside its radius (NC44). The control says this is not about new land:
+  arriving on shipped ground inside Cutlass Cape's area (C0) also left "Pastona Cavern". So the
+  label is a state that an arrival or a position write does not update; what updates it (walking
+  across a boundary, a banner event) is not established, and no trial so far tests the new name
+  under that condition.
+- The pause menu is driven with W/S and Return; the map is its middle entry. A key left held by a
+  stopped helper pins the selection and makes the title menu automation time out.
 

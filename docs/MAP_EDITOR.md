@@ -596,6 +596,12 @@ with the same name. It is drawn white where the ground is gentle and black
 where it is steep or missing, as shipped minimaps are (they also show
 paths, which a drawn one does not).
 
+In game the minimap stays blank on new land, whichever file carries the
+tile (the new cell's waypoint archive, the host cell's, or a loose file),
+and a new place name has not been seen on screen yet. The world-map
+drawing does show: the map's fog opens where the player has walked, on
+new land as elsewhere.
+
 `link_world_waypoints` joins new tiles to each other and to the shipped
 tiles around them. It uses mirrored node references, as shipped tiles do.
 Given the new cells, it first adds nodes to shipped neighbour tiles where
