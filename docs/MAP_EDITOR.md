@@ -43,7 +43,7 @@ or agent-driven work.
 | Look at a stage | `scripts/stage_viewer.py`, `export_stage_scene` | Top-down placements, start positions (entry, autosave and restart points), st100 grid + minimap, geometry / collision / navmesh overlays |
 | Move, clone or remove placements (enemies, NPCs, props, lights) | viewer move queue; `inspect_stage_layout`, `edit_stage_layout`, `edit_game_parameters` | LOT v16, reviewed record classes |
 | Change which enemy kinds a group lists, spawn caps, respawn days, hours, quest windows | `inspect_layout_groups`, `edit_layout_group_units`, `edit_game_parameters` | GPL v158, all 197 shipped files parse |
-| Rename a place | `inspect_asset` (text), `edit_asset_text` on `map_placelist_<language>` | The 277 place names the game ships |
+| Rename a place | `rename_world_place(slot, text)` | The 277 place names the game ships, in the two archives and the packed message file the banner reads |
 | Say where a name applies | `inspect_place_areas`, `edit_place_areas` | Areas (position, radius, name) of the 23 stages that have them; not the Rift |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
@@ -465,6 +465,9 @@ in game, a name changed only in the two archives still showed the old
 text (NC74), and a new name written only there showed an empty banner
 (NC72). `name_world_place` writes all three; `edit_asset_text` reaches
 only the archives.
+
+`rename_world_place(slot, text)` changes a shipped name in all three
+places and every language. By hand, the archives' tables are reached so:
 
 1. `open_asset_archive` each archive, `inspect_asset(operation="entries",
    query="map_placelist")`, then `extract` the language you play in.

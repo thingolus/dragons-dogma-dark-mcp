@@ -301,23 +301,7 @@ def blank_place_names(config):
     return [i for i, text in enumerate(names) if not text.strip()]
 
 
-def name_place(
-    assets, config, stage, text, position, radius, template=None, slot=None, texts=None, base_archives=()
-):
-    """A new place name and a place area that shows it: the name in a blank slot, the area copied from a region.
-
-    The text goes into place-name slot `slot` (default: the first blank one) in every language's
-    map_placelist table, in both archives that hold the tables (one text, or a {language: text}
-    map for the languages the tables have; others get `text`). Then a place area is added to the
-    stage, copied from record `template` (default: the stage's first record whose second word
-    follows the name + 681 pattern, as region names do) at `position` with `radius`, pointing at
-    the slot. base_archives continues from earlier candidates of the same archives (another name,
-    text or place-area edits), so a second name takes the next blank slot. Returns the repacked
-    archives: the two text archives and the stage's master archive.
-    """
-    from .assets import arc_table, gmd_layout
-    from .stage_check import candidate_bases, validate
-
+def _check_texts(text, texts):
     if not isinstance(text, str) or not text.strip() or len(text) > 60 or "\0" in text:
         invalid("Give a place name of 1-60 characters.")
     if texts is not None and (
@@ -328,7 +312,12 @@ def name_place(
         )
     ):
         invalid("texts maps a language code (eng, fre, ger, ...) to its name.")
-    bases = candidate_bases(config, assets, list(base_archives), 64)
+
+
+def _name_tables(assets, config, bases, texts):
+    """{target: (archive id, bytes, [(row, language)])} of the archives' place-name tables."""
+    from .assets import arc_table
+
     tables = {}  # target -> (archive id, raw, [(row, language, strings)])
     for target in NAME_TABLES:
         if target in bases:
@@ -349,30 +338,14 @@ def name_place(
     languages = {language for _id, _raw, rows in tables.values() for _row, language in rows}
     if texts and set(texts) - languages:
         invalid(f"texts has languages the tables do not: {sorted(set(texts) - languages)}; they have {sorted(languages)}.")
-    english_tables = []
-    for archive_id, _raw, rows in tables.values():
-        for row, language in rows:
-            if language == "eng":
-                entry = assets.extract(archive_id, row["index"])
-                english_tables.append(gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1])
-    if not english_tables:
-        raise ToolFailure("place_names_missing", "No English place-name table was found.")
-    english = english_tables[0]
-    overrides = {t: raw for t, (_id, raw) in bases.items() if t.endswith(".arc")}
-    in_use = {r["name"] for _t, _e, _n, recs in stage_place_areas(config, stage, overrides) for r in recs}
-    # A slot is free only if every English table has it blank and no place area of the stage uses it,
-    # so a second name made from only some earlier candidates cannot take the first one's slot.
-    blanks = [
-        i
-        for i, value in enumerate(english)
-        if not value.strip() and i not in in_use and all(i < len(tb) and not tb[i].strip() for tb in english_tables)
-    ]
-    if slot is None:
-        if not blanks:
-            invalid("The place-name list has no blank slot left.")
-        slot = blanks[0]
-    if slot not in blanks:
-        invalid(f"Place name {slot} is not blank; only blank slots are used for new names.")
+    return tables
+
+
+def _write_names(assets, config, tables, bases, slot, text, texts):
+    """Write a name into slot `slot` of every table, in the archives and the packed message file."""
+    from .assets import gmd_layout
+    from .stage_check import validate
+
     archives, written = [], {}
     for target, (archive_id, _raw, rows) in tables.items():
         replacements = []
@@ -412,6 +385,92 @@ def name_place(
     pack = write_place_name(assets, config, slot, texts or {}, text, before, bases.get(MESSAGE_PACK))
     if pack:
         archives.append(pack)
+    return archives, written
+
+
+def rename_place(assets, config, slot, text, texts=None, base_archives=()):
+    """Change the text of a place name the game ships.
+
+    The new text goes into slot `slot` of every language's table (texts sets single languages),
+    in both archives and in the packed message file, which is where the banner reads it. Blank
+    slots are refused: a new name needs a place area too (name_place). Returns the candidates.
+    """
+    from .assets import gmd_layout
+    from .stage_check import candidate_bases
+
+    _check_texts(text, texts)
+    if isinstance(slot, bool) or not isinstance(slot, int) or slot < 0:
+        invalid("slot is a place-name index.")
+    bases = candidate_bases(config, assets, list(base_archives), 64)
+    tables = _name_tables(assets, config, bases, texts)
+    before = {}
+    for archive_id, _raw, rows in tables.values():
+        for row, language in rows:
+            entry = assets.extract(archive_id, row["index"])
+            strings = gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1]
+            if slot >= len(strings):
+                invalid(f"The {language} place-name table has no slot {slot} (0-{len(strings) - 1}).")
+            before.setdefault(language, strings[slot])
+    if not before.get("eng", next(iter(before.values()))).strip():
+        invalid(f"Place name {slot} is blank; name_world_place gives a blank slot a name and an area.")
+    archives, written = _write_names(assets, config, tables, bases, slot, text, texts)
+    return {
+        "slot": slot,
+        "before": before,
+        "text": written,
+        "archives": archives,
+        "limitations": "The banner on walking into a place reads the packed message file (seen in game for a new "
+        "name); a changed shipped name has not been looked at in game, nor has the map or the save list.",
+        "native_acceptance": "unverified",
+    }
+
+
+def name_place(
+    assets, config, stage, text, position, radius, template=None, slot=None, texts=None, base_archives=()
+):
+    """A new place name and a place area that shows it: the name in a blank slot, the area copied from a region.
+
+    The text goes into place-name slot `slot` (default: the first blank one) in every language's
+    map_placelist table, in both archives that hold the tables (one text, or a {language: text}
+    map for the languages the tables have; others get `text`). Then a place area is added to the
+    stage, copied from record `template` (default: the stage's first record whose second word
+    follows the name + 681 pattern, as region names do) at `position` with `radius`, pointing at
+    the slot. base_archives continues from earlier candidates of the same archives (another name,
+    text or place-area edits), so a second name takes the next blank slot. Returns the repacked
+    archives: the two text archives and the stage's master archive.
+    """
+    from .assets import gmd_layout
+    from .message_pack import MESSAGE_PACK
+    from .stage_check import candidate_bases
+
+    _check_texts(text, texts)
+    bases = candidate_bases(config, assets, list(base_archives), 64)
+    tables = _name_tables(assets, config, bases, texts)
+    english_tables = []
+    for archive_id, _raw, rows in tables.values():
+        for row, language in rows:
+            if language == "eng":
+                entry = assets.extract(archive_id, row["index"])
+                english_tables.append(gmd_layout(assets.read(entry["artifact_id"], "asset_blob")[1])[1])
+    if not english_tables:
+        raise ToolFailure("place_names_missing", "No English place-name table was found.")
+    english = english_tables[0]
+    overrides = {t: raw for t, (_id, raw) in bases.items() if t.endswith(".arc")}
+    in_use = {r["name"] for _t, _e, _n, recs in stage_place_areas(config, stage, overrides) for r in recs}
+    # A slot is free only if every English table has it blank and no place area of the stage uses it,
+    # so a second name made from only some earlier candidates cannot take the first one's slot.
+    blanks = [
+        i
+        for i, value in enumerate(english)
+        if not value.strip() and i not in in_use and all(i < len(tb) and not tb[i].strip() for tb in english_tables)
+    ]
+    if slot is None:
+        if not blanks:
+            invalid("The place-name list has no blank slot left.")
+        slot = blanks[0]
+    if slot not in blanks:
+        invalid(f"Place name {slot} is not blank; only blank slots are used for new names.")
+    archives, written = _write_names(assets, config, tables, bases, slot, text, texts)
     names = list(english)
     names[slot] = text
     files = stage_place_areas(config, stage, overrides)

@@ -644,6 +644,24 @@ def register_tools(mcp, app):
         return await app.invoke("name_world_place", run)
 
     @mcp.tool(annotations=Write)
+    async def rename_world_place(
+        slot: Annotated[int, Field(ge=0, le=999)],
+        text: Annotated[str, Field(min_length=1, max_length=60)],
+        texts: dict[str, Annotated[str, Field(min_length=1, max_length=60)]] | None = None,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Change the text of a place name the game ships (slot is its index in map_placelist; inspect_place_areas and inspect_asset text show them, e.g. 27 "Gran Soren"). The text goes into every language's table (texts sets single languages by code: eng, jpn, fre, ger, ita, spa, zht) in both archives that hold the list and in the loose packed message file rom/message/message.pck, which is where the game's banner reads place names: in game, a name changed in the archives alone still showed the old text. Blank slots are refused (name_world_place fills one and adds its area). base_archives continues from earlier candidates of the same files. Returns the candidates, each checked, and the text before. A renamed shipped place has not been looked at in game."""
+
+        def run():
+            from .place_areas import rename_place
+
+            app.config.require_development()
+            bases = [(b.target, b.archive_id) for b in base_archives or []]
+            return rename_place(app.assets, app.config, slot, text, texts, bases)
+
+        return await app.invoke("rename_world_place", run)
+
+    @mcp.tool(annotations=Write)
     async def add_world_waypoints(
         cell: Annotated[str, Field(pattern=r"^\d{2}m\d{2}n$")],
         ground_archive_ids: Annotated[

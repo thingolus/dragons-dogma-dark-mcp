@@ -71,6 +71,38 @@ def test_the_check_refuses_a_pack_that_changed_in_more_than_text(stage):  # noqa
     assert not ok and reports[0]["problems"] == ["not a message pack candidate built for this path"]
 
 
+def test_a_shipped_name_is_renamed_in_the_archives_and_the_pack(stage):  # noqa: F811
+    from ddda_mcp.assets import arc_table, unpack_entry
+    from ddda_mcp.place_areas import rename_place
+
+    development, assets, _master = stage
+    installed = pack(development)
+    report = rename_place(assets, development, 2, "Soren Test")
+    assert report["before"] == {"eng": "Gran Soren"} and report["text"] == {"eng": "Soren Test"}
+    by_target = {a["target"]: a["repacked_archive_id"] for a in report["archives"]}
+    _, raw = assets.read(by_target["nativePC/rom/bbsrpg_core.arc"], "asset_archive")
+    assert gmd_layout(unpack_entry(raw, arc_table(raw)[0]))[1][2] == "Soren Test"
+    _, packed = assets.read(by_target[MESSAGE_PACK], "asset_archive")
+    assert [gmd_layout(blob)[1][2] for _key, blob in parse_pack(packed)[1:]] == ["Soren Test", "Soren Test"]
+    assert check_pack(packed, installed) == ([], [1, 2])
+    ok, _ = preflight(development, assets, list(by_target.items()))
+    assert ok
+    # a second rename continues from the first one's candidates
+    again = rename_place(assets, development, 1, "Yard", base_archives=list(by_target.items()))
+    _, packed = assets.read(
+        next(a["repacked_archive_id"] for a in again["archives"] if a["target"] == MESSAGE_PACK),
+        "asset_archive",
+    )
+    assert gmd_layout(parse_pack(packed)[2][1])[1][1:3] == ["Yard", "Soren Test"]
+    ok, _ = preflight(
+        development, assets, [(a["target"], a["repacked_archive_id"]) for a in again["archives"]]
+    )
+    assert ok
+    for slot, text in ((3, "Fine"), (99, "Fine"), (2, "")):  # blank slot, no such slot, empty text
+        with pytest.raises(ToolFailure):
+            rename_place(assets, development, slot, text)
+
+
 def test_profiles_accept_the_message_pack_path_only():
     from ddda_mcp.mods import target_name
 
