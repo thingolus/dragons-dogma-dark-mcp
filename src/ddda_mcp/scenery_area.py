@@ -291,6 +291,7 @@ def scenery_area(assets, config, spec):
     """
     from .new_cells import (
         MAX_TRIAL_ARCHIVES,
+        MOD_TYPE,
         _land_guards,
         cell_target,
         entrance_step,
@@ -322,6 +323,21 @@ def scenery_area(assets, config, spec):
     if missing:
         invalid(
             f"{', '.join(missing)} has no terrain archive: use new_land for cells the game shipped empty."
+        )
+    from .assets import arc_table
+
+    bare = [
+        c
+        for c in block
+        if not any(
+            r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{c}")
+            for r in arc_table((config.game / cell_target(*parse_cell(c))).read_bytes())
+        )
+    ]
+    if bare:
+        invalid(
+            f"{', '.join(bare)} has no terrain model of its own (collision only), so there is no ground to "
+            "rebuild; of the scenery cells only 48m61n is like that."
         )
     walked = [c for c in block if c not in listing["scenery_cells"]]
     if walked and not spec.get("allow_walked"):

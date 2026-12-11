@@ -37,8 +37,22 @@ def test_walked_cells_and_unknown_keys_are_refused(development):
         scenery_area(assets, development, {"cell": "51m52n", "depth": 1})
     with pytest.raises(ToolFailure):
         scenery_area(assets, development, {"cell": "51m53n"})
-    from ddda_mcp.new_cells import cell_lot_target
+    from test_stage_check import archive as plain_archive
 
+    from ddda_mcp.new_cells import cell_lot_target, cell_target
+
+    # a shipped cell with collision and no terrain model (48m61n is the game's one) has no ground to rebuild
+    bare = development.game / cell_target(58, 58)
+    kept = bare.read_bytes()
+    others = [
+        (r["name"], r["type_hash"], unpack_entry(kept, r))
+        for r in arc_table(kept)
+        if r["type_hash"] != 0x58A15856
+    ]
+    bare.write_bytes(plain_archive([*others, ("scr/st100/etc/keep", 0x241F5DEB, b"TEX\0" + bytes(12))]))
+    with pytest.raises(ToolFailure, match="no terrain model"):
+        scenery_area(assets, development, {"cell": "58m58n"})
+    bare.write_bytes(kept)
     lot = development.game / cell_lot_target(51, 52)
     lot.parent.mkdir(parents=True, exist_ok=True)
     lot.write_bytes(b"ARC")
