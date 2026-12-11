@@ -1,0 +1,309 @@
+"""A new area on scenery cells: shipped open-world cells nothing walks on, rebuilt as playable ground.
+
+78 shipped cells have a terrain archive but no waypoint tile and no layout archive
+(new_cells.world_cells lists them). Their ground can be rebuilt like any shipped cell's
+(new_place.replace_world_region), and because the game shipped with them, enemies placed there
+are set, which is not so on cells the game shipped empty.
+
+Verified in game (11 December 2026, NC64, NC65): 52m61n rebuilt flat with a hill, a door beside
+Gran Soren's west gate leading to a new entry point on it, a copied goblin set on it that
+fought the party there, and a way back. Two things had to go for the ground to be clean: the
+cell's old collision (a few huge triangles reaching across its borders, in two files) and the
+region terrain model of `area/area_index<NN>`, which stays drawn over a loaded cell.
+"""
+
+import math
+
+from .common import ToolFailure
+
+VERIFIED = (
+    "In game (11 December 2026, NC64, NC65): scenery cell 52m61n rebuilt flat with a hill; a door beside Gran "
+    "Soren's west gate led to a new entry point on it, a copied goblin set on it fought the party there, and "
+    "the way back returned the party to shipped ground."
+)
+MAX_CELLS = 4
+
+
+def invalid(message):
+    raise ToolFailure("invalid_parameters", message)
+
+
+AREA_FOLDER = "nativePC/rom/stage/stage100/area"
+
+
+def lower_area_models(assets, config, rect, ground, margin=150.0, reach=2600.0, step=312.5):
+    """Put the open world's region models under rebuilt ground.
+
+    `area/area_index<NN>_high|low.arc` each hold one terrain model of a whole region in world
+    coordinates, which stays drawn where a cell is loaded. Over a rebuilt cell it still has the old
+    shape: in game (11 December 2026, NC63-NC67) a blurred slope of the old mountain stood through
+    the new flat ground. Every vertex of a region triangle that reaches over rect (x0, z0, x1, z1)
+    moves down to the lowest new ground within `reach` of it, less `margin`; vertices are only ever
+    lowered. ground(x, z) gives the rebuilt ground's height or None. Returns one repacked archive
+    per region model that had to move.
+    """
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import deform_heights
+    from .new_cells import MOD_TYPE
+    from .sbc import model_triangles
+    from .stage_check import validate
+
+    x0, z0, x1, z1 = rect
+    cols, rows = int(round((x1 - x0) / step)) + 1, int(round((z1 - z0) / step)) + 1
+    samples = [
+        [ground(min(x0 + c * step, x1), min(z0 + r * step, z1)) for c in range(cols)] for r in range(rows)
+    ]
+    span = int(reach // step)
+
+    def lowest(x, z):
+        r = round((min(max(z, z0), z1) - z0) / step)
+        c = round((min(max(x, x0), x1) - x0) / step)
+        values = [
+            samples[i][j]
+            for i in range(max(0, r - span), min(rows, r + span + 1))
+            for j in range(max(0, c - span), min(cols, c + span + 1))
+            if samples[i][j] is not None
+        ]
+        return min(values) if values else None
+
+    folder = config.game / AREA_FOLDER
+    made = []
+    for path in sorted(folder.glob("area_index*.arc")) if folder.is_dir() else ():
+        target = f"{AREA_FOLDER}/{path.name}"
+        installed = path.read_bytes()
+        replacements, moved, drop = [], 0, 0.0
+        opened = None
+        for row in arc_table(installed):
+            if row["type_hash"] != MOD_TYPE:
+                continue
+            original = unpack_entry(installed, row)
+            box = model_summary(original)
+            if (
+                box["box_min"][0] > x1
+                or box["box_max"][0] < x0
+                or box["box_min"][2] > z1
+                or box["box_max"][2] < z0
+            ):
+                continue
+            try:
+                positions, triangles, _stats = model_triangles(original)
+            except ToolFailure:
+                continue
+            targets = {}
+            for triangle in triangles:
+                corners = [positions[i] for i in triangle]
+                if (
+                    min(p[0] for p in corners) > x1
+                    or max(p[0] for p in corners) < x0
+                    or min(p[2] for p in corners) > z1
+                    or max(p[2] for p in corners) < z0
+                ):
+                    continue
+                for x, _y, z in corners:
+                    low = lowest(x, z)
+                    if low is not None:
+                        targets[(round(x, 1), round(z, 1))] = low - margin
+
+            def delta(x, y, z, targets=targets):
+                goal = targets.get((round(x, 1), round(z, 1)))
+                return 0.0 if goal is None else min(0.0, goal - y)
+
+            model, stats = deform_heights(original, delta)
+            if not stats.get("moved"):
+                continue
+            opened = opened or assets.open(target)
+            blob = assets.blob(model, {"format": "ddda_far_terrain_v1"})
+            replacements.append(
+                {
+                    "index": row["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": hashlib.sha256(original).hexdigest(),
+                }
+            )
+            moved += stats["moved"]
+            drop = max(drop, stats.get("largest_drop") or 0.0)
+        if not replacements:
+            continue
+        packed = assets.repack(opened["artifact_id"], replacements)
+        _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+        check = validate(raw, installed)
+        made.append(
+            {
+                "target": target,
+                "repacked_archive_id": packed["artifact_id"],
+                "shipped": True,
+                "region_vertices_moved": moved,
+                "largest_drop": drop,
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+            }
+        )
+    return made
+
+
+def scenery_area(assets, config, spec):
+    """Rebuild scenery cells as a new area, with a way in and enemies, in one go.
+
+    spec: cell (the block's lowest cell, such as "52m61n"), cells_m, cells_n (at most four cells);
+    base_height (flat ground at that height; left out, the area keeps its current shape), hills
+    [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
+    uv_repeat (default 8), materials ("auto" for the cell's grass and rock by `slope`);
+    entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
+    to_entry, size}} and guards [{set, at, radius, any_hour, cell}] as in new_land, except that here
+    enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have
+    waypoints or layouts, whose paths and placements are then moved onto the new ground; keep_walls
+    (default off) keeps the old cliffs and walls in the collision, which are otherwise cut with the
+    old floor so that nothing unseen stands on the new ground.
+    Returns the private archives of the whole build with their offline checks; nothing is deployed.
+    """
+    from .new_cells import (
+        MAX_TRIAL_ARCHIVES,
+        _land_guards,
+        cell_target,
+        entrance_step,
+        parse_cell,
+        world_cells,
+    )
+    from .new_place import region_heights, replace_world_region
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+
+    if not isinstance(spec, dict) or not isinstance(spec.get("cell"), str):
+        invalid("Give cell, the block's lowest cell, such as 52m61n.")
+    unknown = set(spec) - {
+        "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
+        "entrance", "guards", "allow_walked", "keep_walls",
+    }  # fmt: skip
+    if unknown:
+        invalid(f"Unknown keys: {sorted(unknown)}.")
+    m0, n0 = parse_cell(spec["cell"])
+    cells_m, cells_n = spec.get("cells_m", 1), spec.get("cells_n", 1)
+    if (
+        not all(type(v) is int and 1 <= v <= MAX_CELLS for v in (cells_m, cells_n))
+        or cells_m * cells_n > MAX_CELLS
+    ):
+        invalid(f"An area is at most {MAX_CELLS} cells (cells_m by cells_n).")
+    block = [f"{m}m{n}n" for m in range(m0, m0 + cells_m) for n in range(n0, n0 + cells_n)]
+    listing = world_cells(config)
+    missing = [c for c in block if c not in listing["built_cells"]]
+    if missing:
+        invalid(
+            f"{', '.join(missing)} has no terrain archive: use new_land for cells the game shipped empty."
+        )
+    walked = [c for c in block if c not in listing["scenery_cells"]]
+    if walked and not spec.get("allow_walked"):
+        invalid(
+            f"{', '.join(walked)} is not a scenery cell: it has waypoints or layouts, so the game uses it. "
+            "Pass allow_walked to rebuild it anyway."
+        )
+    hills = spec.get("hills") or []
+    if not isinstance(hills, list):
+        invalid("hills is a list of {x, z, height, radius}.")
+    m_range, n_range = [m0, m0 + cells_m - 1], [n0, n0 + cells_n - 1]
+    side = 32 * max(cells_m, cells_n) + 1
+    shaped, _stats = region_heights(config, m_range, n_range, hills, side)  # also checks the hills
+    base = spec.get("base_height")
+    if base is not None:
+        if (
+            isinstance(base, bool)
+            or not isinstance(base, (int, float))
+            or not math.isfinite(base)
+            or abs(base) > 1e6
+        ):
+            invalid("base_height is a height in world units.")
+        plain, _ = region_heights(config, m_range, n_range, [], side)
+        heights = [
+            [base + (a - b) for a, b in zip(row, flat, strict=True)]
+            for row, flat in zip(shaped, plain, strict=True)
+        ]
+    else:
+        heights = shaped
+    region = replace_world_region(
+        assets,
+        config,
+        {
+            "m_range": m_range,
+            "n_range": n_range,
+            "heights": heights,
+            "edge_blend": spec.get("edge_blend", 2500.0),
+            "uv_repeat": spec.get("uv_repeat", 8.0),
+            "materials": spec.get("materials"),
+            "slope": spec.get("slope", 0.6),
+            "cut_walls": not spec.get("keep_walls", False),
+            "drape_waypoints": True,
+            "reseat_placements": True,
+            "snap_start_points": True,
+        },
+    )
+    archives = [{**a, "shipped": True} for a in region["archives"]]
+    cell_targets = tuple(cell_target(*parse_cell(c)) for c in block)
+    x0, z0 = GRID_SCALE * (n0 - GRID_BASE), GRID_SCALE * (m0 - GRID_BASE)
+    x1, z1 = x0 + GRID_SCALE * cells_n, z0 + GRID_SCALE * cells_m
+    overrides = {
+        a["target"]: assets.read(a["repacked_archive_id"], "asset_archive")[1]
+        for a in archives
+        if a["target"] in cell_targets
+    }
+    cache = {}
+
+    def ground(x, z, what):
+        found = (
+            ground_heights(config, 100, x, z, cache, overrides)["heights"]
+            if x0 <= x <= x1 and z0 <= z <= z1
+            else []
+        )
+        if not found:
+            invalid(f"{what} is not on the rebuilt ground.")
+        return max(found)
+
+    def ground_or_none(x, z):
+        found = ground_heights(config, 100, x, z, cache, overrides)["heights"]
+        return max(found) if found else None
+
+    region_models = lower_area_models(assets, config, (x0, z0, x1, z1), ground_or_none)
+    archives += region_models
+    report = {
+        "cells": block,
+        "region_models_lowered": [
+            {k: a[k] for k in ("target", "region_vertices_moved", "largest_drop")} for a in region_models
+        ],
+        "region": region["region"],
+        "edge_blend": region["edge_blend"],
+        "warnings": list(region["warnings"]),
+    }
+    if walked:
+        report["warnings"].append(
+            f"{', '.join(walked)} is used by the game (waypoints or layouts); its paths and placements were moved onto the new ground."
+        )
+    if spec.get("entrance"):
+        report["entrance"], archives = entrance_step(
+            assets,
+            config,
+            spec["entrance"],
+            [(x0 + x1) / 2, (z0 + z1) / 2],
+            ground,
+            set(),
+            archives,
+            also=cell_targets,
+            verified=VERIFIED,
+        )
+    if spec.get("guards"):
+        report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
+    if len(archives) > MAX_TRIAL_ARCHIVES:
+        invalid(
+            f"This area needs {len(archives)} archives; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
+        )
+    report["archives"] = archives
+    report["verified"] = VERIFIED
+    report["limitations"] = (
+        "The region models are only lowered under the new ground, never raised, so ground built higher than the "
+        "old is not seen from far away; where the new ground meets a much higher or lower neighbour the border "
+        "is a steep ramp. Saving on the area, "
+        "waypoints for its enemies and its minimap have not been tried."
+    )
+    report["next_step"] = (
+        "Save the archives as one candidate and check them together (scripts/stage_profile.py check)."
+    )
+    return report

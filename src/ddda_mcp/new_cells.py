@@ -1887,16 +1887,16 @@ def way_tiles_over(m0, n0, cells_m, cells_n):
     return tiles
 
 
+LAND_ENTRANCE_VERIFIED = (
+    "In game (11 December 2026, NC45, NC46): a walk-in door beside Gran Soren's west gate took the party "
+    "to a new entry point on new land in 51m60n, and a door on the new land took it back to shipped ground."
+)
+
+
 def _land_entrance(assets, config, spec, block, archives):
     """The entrance step of new_land: a door on shipped ground to a new entry point on the block, and a way back."""
-    from .entrances import add_entrance
     from .stage_scene import GRID_BASE, GRID_SCALE
 
-    entrance = spec["entrance"]
-    if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
-        invalid("entrance needs door: {stage, center, size, height, turn}.")
-    door = dict(entrance["door"])
-    door_stage = door.pop("stage", 100)
     m0, n0 = parse_cell(spec["cell"])
     surfaces = [new_cell_surface(assets, c["repacked_archive_id"]) for c in block["cells"]]
 
@@ -1908,11 +1908,29 @@ def _land_entrance(assets, config, spec, block, archives):
             invalid(f"{what} is not on the new land.")
         return max(found)
 
+    middle = [GRID_SCALE * (n0 - GRID_BASE) + 5000.0, GRID_SCALE * (m0 - GRID_BASE) + 5000.0]
     deep = set(block.get("deep_cells") or ())
-    arrive = entrance.get("arrive") or [
-        GRID_SCALE * (n0 - GRID_BASE) + 5000.0,
-        GRID_SCALE * (m0 - GRID_BASE) + 5000.0,
-    ]
+    return entrance_step(assets, config, spec["entrance"], middle, ground, deep, archives)
+
+
+def entrance_step(
+    assets, config, entrance, default_arrive, ground, deep, archives, also=(), verified=LAND_ENTRANCE_VERIFIED
+):
+    """A door in any stage to a new entry point on built ground, and optionally a door there leading back.
+
+    ground(x, z, what) gives the built ground's height or refuses; deep names cells an arrival must
+    avoid; archives is the build so far, continued for game_main.arc, the open world's master archive
+    and the targets in `also` (cell archives whose new ground the entrance check should read).
+    Returns (report, archives).
+    """
+    from .entrances import add_entrance
+    from .stage_scene import GRID_BASE, GRID_SCALE
+
+    if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
+        invalid("entrance needs door: {stage, center, size, height, turn}.")
+    door = dict(entrance["door"])
+    door_stage = door.pop("stage", 100)
+    arrive = entrance.get("arrive") or default_arrive
     if not (
         isinstance(arrive, list) and len(arrive) == 2 and all(isinstance(v, (int, float)) for v in arrive)
     ):
@@ -1924,7 +1942,7 @@ def _land_entrance(assets, config, spec, block, archives):
             f"The arrival is on {at}, more than one cell from shipped land: the game does not finish loading "
             "there. Arrive on a cell next to shipped land and walk in."
         )
-    targets = ("nativePC/rom/game_main.arc", "nativePC/rom/stage/stage100/stage100.arc")
+    targets = ("nativePC/rom/game_main.arc", "nativePC/rom/stage/stage100/stage100.arc", *also)
 
     def bases():
         return [(a["target"], a["repacked_archive_id"]) for a in archives if a["target"] in targets]
@@ -1975,15 +1993,14 @@ def _land_entrance(assets, config, spec, block, archives):
         )
         archives = merge(way_back["archives"])
         result["back"] = {"door": way_back["door"], "arrival": way_back["arrival"]}
-    result["verified"] = (
-        "In game (11 December 2026, NC45, NC46): a walk-in door beside Gran Soren's west gate took the party "
-        "to a new entry point on new land in 51m60n, and a door on the new land took it back to shipped ground."
-    )
+    result["verified"] = verified
     return result, archives
 
 
-def _land_guards(assets, config, guards, archives):
-    """The guards step of new_land: copies of stage-wide enemy sets on shipped ground beside the block."""
+def _land_guards(assets, config, guards, archives, also=()):
+    """The guards step of new_land: copies of stage-wide enemy sets on shipped ground beside the block.
+
+    `also` names cell archives of the build whose rebuilt ground the enemies stand on."""
     from .stage_enemies import add_stage_enemy_set
 
     if (
@@ -2007,7 +2024,7 @@ def _land_guards(assets, config, guards, archives):
             base_archives=[
                 (a["target"], a["repacked_archive_id"])
                 for a in archives
-                if a["target"] == FAR_TERRAIN_ARCHIVE
+                if a["target"] == FAR_TERRAIN_ARCHIVE or a["target"] in also
             ],
             cell=guard.get("cell"),
         )

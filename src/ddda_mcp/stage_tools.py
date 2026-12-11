@@ -83,6 +83,34 @@ class DoorArrival(Contract):
     snap_to_ground: bool = False
 
 
+class AreaDoor(DoorArea):
+    stage: Annotated[int, Field(ge=0, le=999)]
+
+
+class AreaBack(Contract):
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+    to_stage: Annotated[int, Field(ge=0, le=999)]
+    to_entry: Annotated[StrictInt, Field(ge=0, le=254)]
+    size: (
+        Annotated[list[Annotated[float, Field(ge=50, le=20000)]], Field(min_length=2, max_length=2)] | None
+    ) = None
+
+
+class AreaEntrance(Contract):
+    door: AreaDoor
+    arrive: Annotated[list[Coordinate], Field(min_length=2, max_length=2)] | None = None
+    angle: Annotated[float, Field(ge=-3.1415927, le=3.1415927)] = 0.0
+    back: AreaBack | None = None
+
+
+class AreaGuard(Contract):
+    set: Annotated[int, Field(ge=0, le=511)]
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+    radius: Annotated[float, Field(ge=50, le=5000)] = 600.0
+    any_hour: bool = False
+    cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")] | None = None
+
+
 class CollisionRegion(Contract):
     x: Coordinate
     z: Coordinate
@@ -842,6 +870,51 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("add_stage_enemy_set", run)
+
+    @mcp.tool(annotations=Write)
+    async def build_scenery_area(
+        cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")],
+        cells_m: Annotated[int, Field(ge=1, le=4)] = 1,
+        cells_n: Annotated[int, Field(ge=1, le=4)] = 1,
+        base_height: Coordinate | None = None,
+        hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
+        edge_blend: Annotated[float, Field(ge=0, le=10000)] = 2500.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 8.0,
+        auto_materials: bool = False,
+        slope: Annotated[float, Field(gt=0, le=20)] = 0.6,
+        entrance: AreaEntrance | None = None,
+        guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
+        allow_walked: bool = False,
+        keep_walls: bool = False,
+    ) -> Result:
+        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most four cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, and the way back returned the party. Not tried: saving there, waypoints for its enemies, its minimap."""
+
+        def run():
+            from .scenery_area import scenery_area
+
+            app.config.require_development()
+            spec = {
+                "cell": cell,
+                "cells_m": cells_m,
+                "cells_n": cells_n,
+                "hills": [h.model_dump() for h in hills or []],
+                "edge_blend": edge_blend,
+                "uv_repeat": uv_repeat,
+                "slope": slope,
+                "allow_walked": allow_walked,
+                "keep_walls": keep_walls,
+            }
+            if base_height is not None:
+                spec["base_height"] = base_height
+            if auto_materials:
+                spec["materials"] = "auto"
+            if entrance is not None:
+                spec["entrance"] = entrance.model_dump(exclude_none=True)
+            if guards:
+                spec["guards"] = [g.model_dump(exclude_none=True) for g in guards]
+            return scenery_area(app.assets, app.config, spec)
+
+        return await app.invoke("build_scenery_area", run)
 
     @mcp.tool(annotations=Read)
     async def inspect_place_areas(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:

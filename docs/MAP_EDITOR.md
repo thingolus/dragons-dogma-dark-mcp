@@ -47,6 +47,7 @@ or agent-driven work.
 | Say where a name applies | `inspect_place_areas`, `edit_place_areas` | Areas (position, radius, name) of the 23 stages that have them; not the Rift |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
+| Build a new area with enemies on a scenery cell | `list_world_cells` (`scenery_cells`), `build_scenery_area` | Ground, collision, region model, door, way back and enemy sets in one call; verified in game on 52m61n |
 | Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
 | Export geometry | `inspect_model`, `export_model` | MOD v212, positions + triangles as glTF |
@@ -764,12 +765,31 @@ game knows, and there enemies work. In game (NC64) cell 52m61n was rebuilt
 flat with a hill, a door beside Gran Soren's west gate led to a new entry
 point on it, and a copied goblin set placed on it fought the party there.
 
-The steps, each continuing from the archives of the one before
-(`base_archives`): `replace_world_region` for the ground,
-`add_entrance` for the way in, `add_stage_enemy_set` for enemies. The
-world's far-distance model still shows the old shape from far away, and
-where the new ground meets a much higher or lower neighbour the border is
-a steep ramp; choose a base height near the cell's old ground.
+`build_scenery_area` does it in one call: `cell` (with `cells_m`,
+`cells_n` for a block of up to four), `base_height` and `hills` for the
+ground, `auto_materials` for the cell's grass and rock, `entrance` (a
+door on shipped ground, `arrive` on the area, an optional way `back`) and
+`guards` (up to three enemy sets, as in `add_stage_enemy_set`). Two things
+it does that the single steps do not:
+
+- it cuts all of the cell's old collision, in both collision files. A
+  scenery cell's collision is a few huge triangles that reach across its
+  borders; left in, steep ones stand as unseen walls over the new ground
+  (`keep_walls` leaves them);
+- it lowers the region terrain model under the new ground. The six
+  `area/area_index<NN>` packs each hold one model of a whole region that
+  stays drawn over a loaded cell; over a cell rebuilt lower than before it
+  showed as a blurred slope through the new ground.
+
+In game (NC65) the area built this way was clean flat ground with its
+hill, the goblins fought on it and the way back returned the party.
+
+The same by hand, each step continuing from the archives of the one before
+(`base_archives`): `replace_world_region` for the ground, `add_entrance`
+for the way in, `add_stage_enemy_set` for enemies. Where the new ground
+meets a much higher or lower neighbour the border is a steep ramp; choose
+a base height near the cell's old ground. The region model is only ever
+lowered, so from far away ground built higher than the old is not seen.
 
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.

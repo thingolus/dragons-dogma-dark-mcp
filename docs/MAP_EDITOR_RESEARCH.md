@@ -1559,3 +1559,19 @@ are there and fight on the cell. The blurred slope seen from the arrival is the 
 the old mountain (up to 3,000 units of change over the 2,500 blend), not the far model: lowering
 the far model under the cell (NC64) changed nothing visible. Not tried there: saving and loading,
 waypoints for the enemies (they fought without any), the minimap.
+
+Corrected by NC65-NC67 (11 December 2026): the blurred slope is not the border ramp. It stood at
+the arrival itself, in the middle of the flat ground. Sinking all fifteen `fm/fm_index` models by
+200,000, high detail (NC66) or low detail (NC67), changed nothing. The six `area/area_index<NN>`
+packs (high and low) each hold one model `st100_area<NN>_h|l` in world coordinates covering a whole
+region (area30: x 10,000 to 140,043, z -80,000 to 40,000), and that model stays drawn where a cell
+is loaded. Lowering its vertices over the rebuilt cell to 150 under the new ground removed the
+slope (NC65, `scenery_area.lower_area_models`).
+
+The scenery cell's own collision is 18 triangles in `st100h_` and 17 in `st100e_`, reaching across
+the cell borders (box x 0 to 10,250, z -680 to 10,000). `replace_world_region` cut only floor
+triangles wholly inside the cell and rebuilt only `st100h_`, so old surfaces stayed 1,400 above
+the new ground. With `cut_walls` every triangle inside or reaching into the cell goes and both
+files get the new ground; the arrival then has one surface. NC65 was built by `scenery_area` in
+one call (materials auto, hill, door, way back to entry 9, set 25 with any_hour): clean ground,
+goblins fought on it, the way back worked.

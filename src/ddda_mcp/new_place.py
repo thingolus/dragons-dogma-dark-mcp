@@ -81,7 +81,7 @@ def _cutter(regions, touching, flags):
         return any(_in_region(point, region) for region in regions)
 
     def drop(_part, word, positions):
-        if word not in flags:
+        if flags is not None and word not in flags:
             return False
         hits = [inside(p) for p in positions]
         return any(hits) if touching else all(hits)
@@ -97,7 +97,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
     (indices in the model as it is now; may include template_mesh, since the
     new mesh has taken its material and format by then), collision (entry names or last
     parts), cut_regions ([{x, z, radius} or {x_min, x_max, z_min, z_max}, each
-    with optional min_y / max_y]), cut_touching,
+    with optional min_y / max_y]), cut_touching, cut_walls (bool: cut triangles of every surface
+    group in the regions, not only the walked-on floor; for ground whose old walls and cliffs go),
     floor_flag, navigation (bool; built from the first collision entry),
     edge_blend (distance: heights near the area's edge fade into the top of the
     removed meshes, or where those leave a hole into the floor of the first
@@ -327,7 +328,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         new_part = collision_summary(raw)["parts"][-1]
         cut_stats = None
         if cut_regions:
-            choose = _cutter(cut_regions, spec.get("cut_touching", False), {floor_flag})
+            choose = _cutter(
+                cut_regions, spec.get("cut_touching", False), None if spec.get("cut_walls") else {floor_flag}
+            )
 
             def drop(part, word, positions, choose=choose, keep=new_part_index):
                 if part != keep and choose(part, word, positions):
@@ -782,7 +785,9 @@ def replace_world_region(assets, config, spec):
     spec: m_range [first, last], n_range [first, last] (cells, inclusive; at most 4 by 4), heights
     (rows of absolute heights spanning the whole block, row 0 at the lowest z), edge_blend (distance
     over which the block's outer border fades into the surrounding ground), uv_repeat (per cell),
-    drape_waypoints, reseat_placements, snap_start_points. Every cell's terrain model meshes are
+    drape_waypoints, reseat_placements, snap_start_points, cut_walls (for cells that are scenery: every
+    old collision triangle inside or reaching into a cell is cut, walls and cliffs too, and the cell's
+    second collision file gets the new ground as well). Every cell's terrain model meshes are
     replaced by a 65 by 65 heightfield sampled from the grid (shared borders are sampled at the same
     points, so neighbouring new cells meet exactly), its walked-on floor collision is cut and the
     new terrain added, keeping walls; archives several cells touch (waypoint tiles, layout
@@ -853,9 +858,17 @@ def replace_world_region(assets, config, spec):
                     "slope": spec.get("slope", 0.6),
                     "template_mesh": next(mesh["mesh"] for mesh in model["meshes"] if mesh["writable"]),
                     "remove_meshes": [mesh["mesh"] for mesh in model["meshes"]],
-                    "collision": [f"st100h_{cell}_mrg00"],
+                    "collision": [f"st100h_{cell}_mrg00"]
+                    + (
+                        [f"st100e_{cell}_mrg00"]
+                        if spec.get("cut_walls")
+                        and any(cc["name"] == f"st100e_{cell}_mrg00" for cc in options["collision"])
+                        else []
+                    ),
                     # Exactly the cell: floor triangles of the collision file that lie outside it stay.
                     "cut_regions": [{"x_min": cx, "x_max": cx + GRID_SCALE, "z_min": cz, "z_max": cz + GRID_SCALE}],
+                    "cut_walls": bool(spec.get("cut_walls")),
+                    "cut_touching": bool(spec.get("cut_walls")),
                     "drape_waypoints": bool(spec.get("drape_waypoints")),
                     "reseat_placements": bool(spec.get("reseat_placements")),
                     "snap_start_points": bool(spec.get("snap_start_points")),

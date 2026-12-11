@@ -151,6 +151,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The same set placed on new land | No enemy | NC52, NC54, NC55, NC57 |
 | A cell's own enemy set copied as a stage-wide set | Works | NC62 |
 | A scenery cell (52m61n) rebuilt with `replace_world_region`, a door to it, enemies on it | Works: solid drawn ground, the entry point loads, goblins fight on it | NC63, NC64 |
+| The same area from `build_scenery_area` in one call, old collision cut, region model lowered, way back | Works: clean ground with no blurred slope, goblins fight on it, the way back returns the party | NC65 |
+| Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 
 Not yet tried in the game: the stage 220 candidates A, D2, D, DM, P, B, C,

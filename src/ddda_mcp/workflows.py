@@ -241,6 +241,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "add_entrance",
             "inspect_stage_enemy_sets",
             "add_stage_enemy_set",
+            "build_scenery_area",
             "replace_stage_ground",
             "replace_world_region",
             "list_world_cells",
