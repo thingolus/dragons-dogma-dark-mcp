@@ -161,7 +161,7 @@ PAGE = """<!doctype html>
  <div>shape copied from <input id="lshape" size="6" placeholder="flat"> <span class="k">(a cell with land; good with its objects)</span></div>
  <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
  <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell; the "new land:" choices there fill the door, arrival, way back and enemy fields below;
-  <label><input type="checkbox" id="lshow" checked> show empty cells on the map</label></div>
+  <label title="Orange dashes: empty cells beside land, for new land. Blue dots: scenery cells, for a scenery area"><input type="checkbox" id="lshow" checked> show empty and scenery cells on the map</label></div>
  <div>texture repeats <input id="luv" size="4" value="8"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
  <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
  <div><label title="Without grass and rock: use the donor cell's ground material instead of the neighbouring cell's"><input type="checkbox" id="lgdonor"> one material: the donor's</label></div>
@@ -737,11 +737,11 @@ document.getElementById('rbuild').onclick = async () => {
     '<div>private only — nothing deployed, not seen in the game</div>';
 };
 
-const land = {built: null};
+const land = {built: null, scenery: new Set()};
 async function loadLandCells(){
   const r = await fetch('/api/world_cells');
   const res = await r.json();
-  if (r.ok) land.built = new Set(res.built_cells);
+  if (r.ok){ land.built = new Set(res.built_cells); land.scenery = new Set(res.scenery_cells || []); }
   return [r, res];
 }
 function cellAt(x, z){ return [Math.floor(z / 10000) + 50, Math.floor(x / 10000) + 50]; }
@@ -764,6 +764,13 @@ function drawLand(){
       const [bx, bz] = worldToScreen(10000 * (n - 49), 10000 * (m - 49));
       ctx.strokeRect(ax, az, bx - ax, bz - az);
     }
+    ctx.strokeStyle = 'rgba(126,224,255,0.6)'; ctx.setLineDash([2, 5]);  // scenery cells: shipped ground nothing walks on
+    for (const name of land.scenery){
+      const m = +name.slice(0, 2), n = +name.slice(3, 5);
+      const [ax, az] = worldToScreen(10000 * (n - 50), 10000 * (m - 50));
+      const [bx, bz] = worldToScreen(10000 * (n - 49), 10000 * (m - 49));
+      ctx.strokeRect(ax + 2, az + 2, bx - ax - 4, bz - az - 4);
+    }
     ctx.restore();
   }
   const b = landBlock();
@@ -772,7 +779,7 @@ function drawLand(){
     const [bx, bz] = worldToScreen(10000 * (b.n - 50 + b.cn), 10000 * (b.m - 50 + b.cm));
     ctx.save(); ctx.fillStyle = 'rgba(126,231,135,0.18)'; ctx.fillRect(ax, az, bx - ax, bz - az);
     ctx.strokeStyle = '#7ee787'; ctx.lineWidth = 2; ctx.strokeRect(ax, az, bx - ax, bz - az); ctx.restore();
-    ctx.fillStyle = '#7ee787'; ctx.fillText('new land ' + b.cm + ' x ' + b.cn, ax + 4, az + 14);
+    ctx.fillStyle = '#7ee787'; ctx.fillText((land.scenery.has(cellName(b.m, b.n)) ? 'scenery area ' : 'new land ') + b.cm + ' x ' + b.cn, ax + 4, az + 14);
   }
 }
 const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies']};
@@ -811,7 +818,11 @@ function drawLandSpots(){
 function pickLandCell(x, z){
   const [m, n] = cellAt(x, z), name = cellName(m, n);
   const out = document.getElementById('lresult');
-  if (land.built && land.built.has(name)){ out.textContent = name + ' already has land; pick an empty cell'; return; }
+  if (land.scenery.has(name)){
+    document.getElementById('lcell').value = name;
+    out.textContent = 'first cell ' + name + ': a scenery cell, for "build scenery area"'; draw(); return;
+  }
+  if (land.built && land.built.has(name)){ out.textContent = name + ' already has land; pick an empty cell or a scenery cell (dotted blue)'; return; }
   document.getElementById('lcell').value = name;
   if (!document.getElementById('ldonor').value.trim() && land.built){
     const next = [[1,0],[0,1],[-1,0],[0,-1]].map(([a, b]) => cellName(m + a, n + b)).find(c => land.built.has(c));

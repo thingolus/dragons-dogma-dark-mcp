@@ -795,7 +795,10 @@ only place the game reads them from (NC70, NC71).
 In the viewer (`scripts/stage_viewer.py`) the New land panel has a
 "build scenery area" button. It uses the panel's first cell, block,
 height, hills, fit, texture repeats, grass and rock, way in, way back and
-enemy set fields; "list them" names the scenery cells.
+enemy set fields; "list them" names the scenery cells. On the map the
+scenery cells are outlined in dotted blue (empty cells beside land in
+dashed orange), and a map click in "pick the new-land cell" mode chooses
+one as the first cell.
 
 The same by hand, each step continuing from the archives of the one before
 (`base_archives`): `replace_world_region` for the ground, `add_entrance`
