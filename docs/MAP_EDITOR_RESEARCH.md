@@ -1335,3 +1335,18 @@ Objects on new land work (candidates NC25-NC27, 11 December 2026):
   20:00 to 04:00 and has a life area around its original place. Enemy
   groups on new land are still untested: 291 of 292 have conditions or
   life areas that must be cloned and moved.
+
+Enemies on new land (candidate NC28, 11 December 2026): not working yet.
+`gpl.clone_group` copies a group to a free number with its area shapes
+moved. Group 104 of `st100_e` cloned as 292 (life and kill areas moved onto
+51m60n, time-of-day condition cleared, layout id 100/292/60/50) loads
+without a fault, and the copied layout was added to the neighbour's detail
+archive as `st100_50m60n_e292`; no enemy appeared within 170 units of the
+first record. Open: whether enemy layouts are read from a detail archive at
+all (shipped ones sit in `lot` archives, and 50m60n has none), and whether
+the game uses a group slot it shipped empty.
+
+Also seen in NC28: with the ground shaped from another cell (`shape_from`)
+and one material, the copied trees and rocks partly hang over places where
+no ground is drawn, so part of the new cell's model is missing or culled at
+some distance. Not yet understood; the hill-only build (NC21) drew whole.

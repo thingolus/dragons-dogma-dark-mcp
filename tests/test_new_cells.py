@@ -1175,3 +1175,44 @@ def test_new_land_hosts_objects_in_a_shipped_neighbours_detail_archive(developme
             )  # host's record and the new cell's
     # the new cell's own detail archive is not deployed: the game never reads it
     assert cell_sub_target(50, 51) not in [a["target"] for a in land["archives"]]
+
+
+def test_gpl_group_can_be_cloned_to_a_free_number_with_its_areas_moved():
+    import struct
+
+    from ddda_mcp.gpl import SCALARS_A, SCALARS_B, clone_group, group_fields
+
+    sizes = {"i": 4, "I": 4, "f": 4, "B": 1, "b": 1, "h": 2, "H": 2}
+    shape = (
+        b"\0" + struct.pack("<3f", 0, 0, 0) + b"\0\0" + struct.pack("<i", 2) + struct.pack("<f", 1.0) + b"\0"
+    )
+    shape += struct.pack("<4f", 100.0, 200.0, 300.0, 50.0)  # type 2: one vector whose w is a radius
+    group = struct.pack("<iI", 0, 104 | (5 << 9)) + struct.pack("<i", 0)
+    group += struct.pack("<i4i", 1, 100, 104, 49, 50)
+    group += b"".join(bytes(sizes[storage]) for _name, storage in SCALARS_A)
+    group += struct.pack("<i", 0) + bytes(4 * len(SCALARS_B))
+    group += struct.pack("<ii", 1, 1) + shape  # one life area with one shape
+    group += struct.pack("<ii", 0, 0) + struct.pack("<BiBi", 0, 0, 0, 0)
+    slots = [0] * 295
+    slots[104] = 0x80000000
+    raw = b"gpl\0" + struct.pack("<ii", 158, 295) + struct.pack("<295I", *slots)
+    raw += struct.pack("<i", 0) + struct.pack("<ii", 0, 1) + group
+    group_fields(raw)
+    out, summary = clone_group(raw, 104, 292, [(100, 60, 50)], (1000.0, 10.0, -5.0))
+    meta, fields = group_fields(out)
+    values = {f.path: f.value for f in fields}
+    assert meta["groups"] == 2 and summary["shape_values_moved"] == 3
+    assert values["$/mGroupList/292"] == 0x80000000 and values["$/groups/1/bits"] == 292 | (5 << 9)
+    assert [
+        values[f"$/groups/1/mLayoutIDArray/0/{k}"] for k in ("mLayoutID", "mGroup", "mSplitX", "mSplitZ")
+    ] == [
+        100,
+        292,
+        60,
+        50,
+    ]
+    moved = [values[f"$/groups/1/mLifeAreaArray/0/0/mVertex/{axis}"] for axis in range(4)]
+    assert moved == [1100.0, 210.0, 295.0, 50.0]  # the radius in w stays
+    assert out[: len(raw) - len(group)].replace(struct.pack("<ii", 0, 2), b"") is not None
+    with pytest.raises(ToolFailure):
+        clone_group(raw, 104, 104, [(100, 60, 50)])

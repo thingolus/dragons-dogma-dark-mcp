@@ -362,3 +362,88 @@ def add_layout_ids(raw, additions):
         group_fields(raw)
         done.append({**row, "added": True})
     return raw, done
+
+
+def clone_group(raw, source, number, layout_ids, offset=(0.0, 0.0, 0.0), any_hour=False):
+    """Append a copy of group `source` as group `number`, with its areas moved by `offset`.
+
+    A group's set condition, appear window, respawn rule, unit kinds and areas all come along.
+    Its area shapes (area-hit, life and kill areas) are world-space, so a copy meant for another
+    place gets every shape vector moved by offset (x, y, z) and type 1 bottoms by y. layout_ids
+    replaces the layout id array: [(stage, split x, split z)], each stored with the new number.
+    `number` must be a free slot of mGroupList. any_hour clears the time-of-day set condition.
+    The file is re-spliced and must reparse exactly; whether the engine accepts a group in a slot
+    the game shipped empty is unverified until a native trial. Returns (bytes, summary).
+    """
+    meta, fields = group_fields(raw)
+    by_path = {f.path: f for f in fields}
+    slots = sum(1 for f in fields if f.name == "mGroupList")
+    if type(number) is not int or not 0 <= number < min(slots, 512):
+        invalid(f"The new group number must be a slot of mGroupList (0-{slots - 1}).")
+    numbers = {by_path[f"$/groups/{g}/bits"].value & 0x1FF: g for g in range(meta["groups"])}
+    if number in numbers or by_path[f"$/mGroupList/{number}"].value:
+        invalid(f"Group {number} already exists.")
+    if source not in numbers:
+        invalid(f"The file has no group {source}.")
+    if not 1 <= len(layout_ids) <= 64 or not all(
+        len(row) == 3 and all(type(v) is int and 0 <= v < 1000 for v in row) for row in layout_ids
+    ):
+        invalid("layout_ids is 1-64 rows of (stage, split x, split z).")
+    if len(offset) != 3 or not all(isinstance(v, (int, float)) and abs(v) < 1e7 for v in offset):
+        invalid("offset is (x, y, z).")
+    g = numbers[source]
+    start = by_path[f"$/groups/{g}/mGroupClass"].offset
+    end = by_path[f"$/groups/{g + 1}/mGroupClass"].offset if g + 1 < meta["groups"] else len(raw)
+    body = bytearray(raw[start:end])
+    base = f"$/groups/{g}/"
+    moved = 0
+    for f in fields:
+        if not f.path.startswith(base):
+            continue
+        tail = f.path[len(base) :]
+        at = f.offset - start
+        parts = tail.split("/")
+        if (
+            parts[-2:-1]
+            and parts[-2] in ("Position0", "Position1", "mConcaveCrossPos")
+            or "mVertex" in parts[:-1]
+        ):
+            axis = int(parts[-1])
+            if axis < 3 and offset[axis]:
+                struct.pack_into("<f", body, at, f.value + offset[axis])
+                moved += 1
+        elif parts[-1] == "mBottom" and offset[1]:
+            struct.pack_into("<f", body, at, f.value + offset[1])
+            moved += 1
+        elif tail == "bits":
+            struct.pack_into("<I", body, at, (f.value & ~0x1FF) | number)
+        elif any_hour and tail == "mSetCondition.mTime":
+            body[at : at + f.size] = bytes(f.size)
+    # replace the layout id array (count + 16 bytes each), found through the first scalar after it
+    after = by_path[f"{base}{SCALARS_A[0][0]}"].offset - start
+    listed = 0
+    while f"{base}mLayoutIDArray/{listed}/mLayoutID" in by_path:
+        listed += 1
+    count_at = after - 16 * listed - 4
+    if struct.unpack_from("<i", body, count_at)[0] != listed:
+        invalid("Layout id count is not where the format puts it.")
+    ids = b"".join(struct.pack("<4i", stage, number, x, z) for stage, x, z in layout_ids)
+    body[count_at:after] = struct.pack("<i", len(layout_ids)) + ids
+    result = bytearray(raw) + body
+    struct.pack_into(
+        "<I", result, by_path[f"$/mGroupList/{number}"].offset, by_path[f"$/mGroupList/{source}"].value
+    )
+    count_offset = by_path["$/mDLCNo"].offset + 4
+    if struct.unpack_from("<i", result, count_offset)[0] != meta["groups"]:
+        invalid("Group count is not where the format puts it.")
+    struct.pack_into("<i", result, count_offset, meta["groups"] + 1)
+    out = bytes(result)
+    check, _fields = group_fields(out)
+    if check["groups"] != meta["groups"] + 1:
+        invalid("The cloned group did not reparse.")
+    return out, {
+        "source": source,
+        "group": number,
+        "layout_ids": len(layout_ids),
+        "shape_values_moved": moved,
+    }
