@@ -1495,3 +1495,33 @@ donor's archive; it arrived through the area textures new_land deploys as loose 
   named candidate: 51m60n with grass and rock, the 161 objects of 50m46n, a door on the west-gate
   arrival, entry 57 on the land, a door back to entry 9. In game the party arrived among the trees
   (`private/native-trial/NC50_viewer_built_land.jpg`) and the way back worked.
+- Place name, one more try (NC51): a 2,000-radius area "The New Hills" on new land 51m59n, the
+  party arriving 800 outside it. Crossing its edge in 175-unit position steps showed no banner. A
+  walked crossing was not achieved (the scripted walk left the land twice), so the name is still
+  unseen and still not excluded.
+
+## Stage-wide enemy sets and new land (candidates NC52-NC56, 11 December 2026)
+
+Asset facts: the stage master archive `stage100.arc` holds 13 enemy layouts named for cell 00m00n
+(`st100_00m00n_e<group>`), whose groups list layout id (100, 0, 0). They are placed anywhere in the
+world. Records have a flag `mIsOnSplitAreaIgnore`; it is 1 in 10 of the 34 stage-wide enemy records
+and in none of 773 cell enemy records sampled.
+
+In game, co-op mod off, daytime, set 25 (16 goblins, out at all hours) copied as
+`st100_00m00n_e292` with group 25 cloned into free slot 292 and its areas moved:
+
+- NC53 (control): placed on shipped ground by the west gate of Gran Soren: goblins at once. So a
+  new group in a slot the game shipped empty, with a new stage-wide layout, works.
+- NC52: placed on new land 51m60n, 1,200-5,000 from the arrival: no enemy.
+- NC54: placed within 700 of the arrival on new land, with waypoint tiles built and linked: no enemy.
+- NC55: as NC54 without waypoints, `mIsOnSplitAreaIgnore` set to 1 on all 16 records: no enemy.
+- NC56: placed on the shipped neighbour 50m60n (a cell with no layout archive), 400-1,000 from the
+  border of the new land, heights from the shipped ground: goblins are there and the party fights
+  them at the border (seen twice). Whether they walk far onto new land was not seen; both fights
+  ended within seconds.
+
+So the enemy is not set when its own place is over a cell the game did not ship with, whatever
+archive or layout kind holds it; a place just across the border on shipped land works and needs no
+cell layout archive. With three free group slots, up to three such sets can guard the edge of new
+land.
+
