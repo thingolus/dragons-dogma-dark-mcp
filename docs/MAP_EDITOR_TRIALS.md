@@ -161,6 +161,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | Name 27 changed to "Soren Test" in both archives | Banner still "Gran Soren": the banner does not read the archives' tables | NC74 |
 | The new name also written to `rom/message/message.pck` | Banner "Ashen Flat" | NC75 |
 | New land on empty cell 51m60n with a named circle (radius 2,000) at its centre, name in the message pack | No banner in two runs, walking in from the arrival and across the circle for about 40 seconds | NC76 |
+| Shipped name 27 renamed with `rename_place` (archives and message pack), a place area on the scenery area pointing at it | Banner "Soren Test" | NC77 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

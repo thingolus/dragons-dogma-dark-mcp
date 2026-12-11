@@ -419,9 +419,9 @@ def rename_place(assets, config, slot, text, texts=None, base_archives=()):
         "before": before,
         "text": written,
         "archives": archives,
-        "limitations": "The banner on walking into a place reads the packed message file (seen in game for a new "
-        "name); a changed shipped name has not been looked at in game, nor has the map or the save list.",
-        "native_acceptance": "unverified",
+        "limitations": "Seen in game for one name (27, NC77): the banner on walking into its area reads the new "
+        "text. The map and the save list have not been looked at.",
+        "native_acceptance": "banner verified for one name on 11 December 2026",
     }
 
 

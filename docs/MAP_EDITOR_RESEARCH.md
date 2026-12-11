@@ -1627,5 +1627,9 @@ rebuilt scenery cell 52m61n and the party walked into it from the arrival 3,000 
   on a cell the game ships no files for. The walk helper also steered badly there (it overshot the
   target and circled), so the crossing was slower than on the scenery cell.
 
+- NC77: slot 27 renamed to "Soren Test" by `rename_place`, which writes the pack too, with a place
+  area on the scenery cell pointing at 27: the band reads "Soren Test". This is NC74 with the pack
+  written, so the pack alone decides the banner text.
+
 One run of NC74 closed by itself 84 seconds after the game started, before any input; the same
 candidate ran normally on the next start. Not explained.
