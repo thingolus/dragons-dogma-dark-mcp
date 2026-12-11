@@ -1491,7 +1491,7 @@ def new_land(assets, config, spec):
         spec.get("edge_blend", 3000.0),
         spec.get("uv_repeat", 8.0),
         ambience=spec.get("ambience", False) is True,
-        materials=spec.get("materials", "auto"),
+        materials=spec.get("materials"),  # "auto" (grass and rock) rendered dark with gaps in game
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
     )
