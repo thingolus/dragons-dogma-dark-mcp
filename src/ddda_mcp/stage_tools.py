@@ -111,6 +111,12 @@ class AreaGuard(Contract):
     cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")] | None = None
 
 
+class AreaProps(Contract):
+    cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
+    donor: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
+    entries: Annotated[list[Annotated[str, Field(pattern=r"^[pts][0-9]{1,3}$")]], Field(max_length=64)] | None = None
+
+
 class CollisionRegion(Contract):
     x: Coordinate
     z: Coordinate
@@ -888,8 +894,9 @@ def register_tools(mcp, app):
         keep_walls: bool = False,
         draw_on_map: bool = False,
         waypoints: bool = False,
+        props: Annotated[list[AreaProps], Field(max_length=4)] | None = None,
     ) -> Result:
-        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most four cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. draw_on_map draws the cells on the world map, which showed in game where the party had walked; waypoints adds a waypoint tile with a minimap texture for each tile name over the block that ships none, but in game the minimap stayed blank with them, so whether the game reads those tiles is not known."""
+        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most four cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. props copies a donor cell's objects (trees, rocks, buildings, lights; entries such as ["p10", "s00"] picks layouts) onto a cell of the area, set on the new ground and written into a shipped neighbour's detail archive, because the game reads no detail archive added for the cell itself; verified in game with the objects of 50m46n. draw_on_map draws the cells on the world map, which showed in game where the party had walked; waypoints adds a waypoint tile with a minimap texture for each tile name over the block that ships none, but in game the minimap stayed blank with them, so whether the game reads those tiles is not known."""
 
         def run():
             from .scenery_area import scenery_area
@@ -908,6 +915,8 @@ def register_tools(mcp, app):
                 "map": draw_on_map,
                 "waypoints": waypoints,
             }
+            if props:
+                spec["props"] = [p.model_dump(exclude_none=True) for p in props]
             if base_height is not None:
                 spec["base_height"] = base_height
             if auto_materials:

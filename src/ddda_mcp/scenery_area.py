@@ -7,7 +7,8 @@ are set, which is not so on cells the game shipped empty.
 
 Verified in game (11 December 2026, NC64, NC65): 52m61n rebuilt flat with a hill, a door beside
 Gran Soren's west gate leading to a new entry point on it, a copied goblin set on it that
-fought the party there, and a way back. Two things had to go for the ground to be clean: the
+fought the party there, and a way back. A donor cell's trees and objects appear on it when hosted
+in a neighbour's detail archive (NC71), not from a detail archive of the cell's own (NC70). Two things had to go for the ground to be clean: the
 cell's old collision (a few huge triangles reaching across its borders, in two files) and the
 region terrain model of `area/area_index<NN>`, which stays drawn over a loaded cell.
 """
@@ -159,7 +160,9 @@ def scenery_area(assets, config, spec):
     old floor so that nothing unseen stands on the new ground; map (default off) draws the cells on
     the world map (contour, default 500); waypoints (default off) adds a waypoint tile, with a
     minimap texture unless minimap is false, for every tile name over the block that ships none
-    (spacing, max_slope, walkable as in add_world_waypoints; the tiles are not joined to others).
+    (spacing, max_slope, walkable as in add_world_waypoints; the tiles are not joined to others);
+    props [{cell, donor, entries}] copies a donor cell's objects (placeables, target points, lights)
+    onto a cell of the area and hosts them in a shipped neighbour's detail archive.
     Returns the private archives of the whole build with their offline checks; nothing is deployed.
     """
     from .new_cells import (
@@ -178,7 +181,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable",
+        "max_slope", "walkable", "props",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -281,6 +284,51 @@ def scenery_area(assets, config, spec):
         report["warnings"].append(
             f"{', '.join(walked)} is used by the game (waypoints or layouts); its paths and placements were moved onto the new ground."
         )
+    if spec.get("props"):
+        from .new_cells import host_objects, new_cell_props
+
+        props = spec["props"]
+        if (
+            not isinstance(props, list)
+            or len(props) > MAX_CELLS
+            or not all(isinstance(p, dict) for p in props)
+        ):
+            invalid("props is a list of {cell, donor, entries}, one for a cell of the area.")
+        report["props"], report["object_hosts"] = [], []
+        for item in props:
+            if item.get("cell") not in block or any(done["cell"] == item["cell"] for done in report["props"]):
+                invalid("Each props entry names a different cell of the area.")
+            own = next(a for a in archives if a["target"] == cell_target(*parse_cell(item["cell"])))
+            built = new_cell_props(
+                assets,
+                config,
+                item["cell"],
+                item.get("donor"),
+                own["repacked_archive_id"],
+                ("p", "t", "s"),
+                only=item.get("entries"),
+                rebuilt=True,
+            )
+            # In game (NC70) a detail archive added for a scenery cell showed nothing, as for new
+            # cells: the objects go into a shipped neighbour's detail archive instead.
+            hosted = host_objects(
+                assets,
+                config,
+                built["repacked_archive_id"],
+                [(a["target"], a["repacked_archive_id"]) for a in archives],
+            )
+            if hosted is None:
+                invalid(f"No shipped cell next to {item['cell']} has a detail archive to host its objects.")
+            changed = [hosted, *hosted.pop("more"), *([hosted["stage"]] if hosted["stage"] else [])]
+            del hosted["stage"]
+            for row in changed:
+                archives = [a for a in archives if a["target"] != row["target"]] + [row]
+            report["props"].append(
+                {k: built[k] for k in ("cell", "layouts", "records", "resources", "left_out")}
+            )
+            report["object_hosts"].append(
+                {k: hosted[k] for k in ("cell", "target", "hosts", "resources_added")}
+            )
     if spec.get("entrance"):
         report["entrance"], archives = entrance_step(
             assets,

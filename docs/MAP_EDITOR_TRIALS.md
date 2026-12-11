@@ -154,6 +154,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The same area from `build_scenery_area` in one call, old collision cut, region model lowered, way back | Works: clean ground with no blurred slope, goblins fight on it, the way back returns the party | NC65 |
 | A two-cell scenery area with an enemy set on each cell; save on it, return to title, load | Works: no seam, both sets appear, the load puts the party back on the area. The map there is blank parchment | NC68 |
 | A scenery area drawn on the world map, with new waypoint tiles and minimap textures | The world map shows the drawing where the party has walked. The minimap stays blank | NC69 |
+| Objects of 50m46n on a scenery area, in a new detail archive of the cell's own | Nothing appears | NC70 |
+| The same objects hosted in shipped neighbour 51m61n's detail archive | Works: trees, crates and bushes stand on the area | NC71 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

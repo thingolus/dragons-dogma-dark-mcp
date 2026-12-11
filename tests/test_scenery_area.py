@@ -87,3 +87,53 @@ def test_a_scenery_area_can_get_waypoint_tiles_on_the_rebuilt_ground(development
         n["position"] for n in nodes if 20500 < n["position"][0] < 29500 and 10500 < n["position"][2] < 19500
     ]
     assert inside and all(abs(p[1] - 250.0) < 1.0 for p in inside)
+
+
+def test_objects_for_a_scenery_area_go_into_a_shipped_neighbours_detail_archive(development):
+    from test_stage_check import archive as plain_archive
+    from test_stage_layout import light_record, lot
+
+    from ddda_mcp.game_parameters import patch
+    from ddda_mcp.new_cells import cell_sub_target
+    from ddda_mcp.stage_layout import record_table
+
+    open_world(development)
+    layout, _ = patch(
+        lot([light_record(0)]),
+        [
+            {"path": f"$/0/mPosition/{a}", "expected": 0.0, "value": v}
+            for a, v in ((0, 22500.0), (1, 40.0), (2, 4000.0))
+        ],
+    )
+    sub = development.game / cell_sub_target(50, 52)
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_bytes(
+        plain_archive(
+            [
+                ("scr/st100/etc/st100_50m52n_s00", 0x15302EF4, layout),
+                ("scr/st100/etc/st100_50m52n_p07", 0x15302EF4, layout),
+                ("rom/om/f01/om0511", 0x73850D05, b"ARCS" + bytes(52)),
+            ]
+        )
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m52n",
+        "base_height": 250.0,
+        "edge_blend": 0,
+        "props": [{"cell": "51m52n", "donor": "50m52n"}],
+    }
+    report = scenery_area(assets, development, spec)
+    (host,) = report["object_hosts"]
+    assert host["target"] == cell_sub_target(50, 52) and host["hosts"] == "51m52n"
+    assert report["props"][0]["records"] == 2
+    targets = [a["target"] for a in report["archives"]]
+    assert cell_sub_target(50, 52) in targets and cell_sub_target(51, 52) not in targets
+    hosted = next(a for a in report["archives"] if a["target"] == cell_sub_target(50, 52))
+    raw = assets.read(hosted["repacked_archive_id"], "asset_archive")[1]
+    for row in arc_table(raw):
+        if row["type_hash"] == 0x15302EF4:
+            _meta, _fields, records = record_table(unpack_entry(raw, row))
+            assert len(records) == 2  # the host's own record and the area's
+    with pytest.raises(ToolFailure):
+        scenery_area(assets, development, {**spec, "props": [{"cell": "58m58n", "donor": "50m52n"}]})

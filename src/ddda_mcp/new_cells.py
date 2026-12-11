@@ -2716,8 +2716,12 @@ def new_cell_props(
     max_records=4096,
     used_sets=None,
     only=None,
+    rebuilt=False,
 ):
     """A detail archive for a new cell: a donor cell's object layouts and the resources they use.
+
+    With rebuilt, the cell is a shipped one whose ground was rebuilt (scenery_area) and the ground
+    archive is that repacked cell archive.
 
     Detail archives (split_sub) hold object layouts named st100_<cell>_<letter><number> (p
     placeables, t target-only records, s lights, e and n enemies and NPCs) together with the object
@@ -2750,7 +2754,7 @@ def new_cell_props(
             "letters are some of p (placeables), t (AI target points), s (lights), e (enemies), n (NPCs)."
         )
     ground, ground_raw = assets.read(ground_archive_id, "asset_archive")
-    if (
+    if not rebuilt and (
         ground.get("format") != NEW_ARCHIVE
         or ground.get("cell") != f"{m}m{n}n"
         or ground.get("kind", "terrain") != "terrain"

@@ -1589,3 +1589,9 @@ texture `mm100_<number>`). The pause-menu map shows the area's drawing, with con
 part the party has walked; the rest stays parchment until explored, as on shipped land. The
 minimap stayed blank everywhere on the area, so the game showed no sign of reading a waypoint
 tile added under a name it ships none for, on a scenery cell just as on new land.
+
+NC70, NC71 (11 December 2026): objects. Scenery cell 52m61n ships no detail archive (its scenery
+neighbour 52m62n does). A new `st100_52m61n_sub.arc` with the 161 object records of 50m46n moved
+onto the rebuilt ground showed nothing in game (NC70), as for new cells. The same records appended
+to the layouts of shipped neighbour 51m61n's detail archive (`host_objects`, 566 resources added)
+put the trees, crates and bushes on the area, with the goblin set fighting among them (NC71).

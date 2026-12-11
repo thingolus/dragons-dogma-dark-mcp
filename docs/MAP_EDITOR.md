@@ -787,7 +787,10 @@ block of two cells with an enemy set on each also works, and so does
 saving on the area and loading that save (NC68). `draw_on_map` draws the
 area on the world map, which shows where the party has walked (NC69).
 The minimap is blank there; `waypoints` adds waypoint tiles with minimap
-textures, but the game showed no sign of reading them.
+textures, but the game showed no sign of reading them. `props` copies a
+donor cell's trees, rocks, buildings and lights onto a cell of the area;
+they are written into a shipped neighbour's detail archive, which is the
+only place the game reads them from (NC70, NC71).
 
 In the viewer (`scripts/stage_viewer.py`) the New land panel has a
 "build scenery area" button. It uses the panel's first cell, block,
