@@ -479,7 +479,7 @@ def register_tools(mcp, app):
         base_height: Annotated[float, Field(ge=-1000000, le=1000000)] | None = None,
         hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
         edge_blend: Annotated[float, Field(ge=0, le=5000)] = 3000.0,
-        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 1.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 8.0,
         ambience: bool = False,
         two_materials: bool = True,
         slope: Annotated[float, Field(gt=0, le=20)] = 0.6,

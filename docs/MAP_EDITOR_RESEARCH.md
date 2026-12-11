@@ -1276,3 +1276,22 @@ Other facts from these runs:
   from loaded ground does not get its collision loaded, and leaving valid
   ground puts the player back at the last one. Position writes are a
   debugging aid, not a test of collision.
+
+More from 11 December 2026 (candidates NC16-NC21):
+
+- Hosted collision needs the host loaded. A new cell two cells (NC16) or
+  three (NC17) from its host leaves the player held at the arrival point
+  with no ground. New land is therefore one cell deep along shipped land,
+  diagonals included; the builder lists deeper cells as
+  `cells_without_ground`.
+- `stage100.arc` holds `st100_all00`, a coarse model of the whole world
+  that stays drawn under the detailed cells and runs through the empty
+  ones. New ground lower than it was hidden under a dark surface. The
+  builder now lowers the far vertices of every triangle over the block to
+  just under the new ground (`lower_far_terrain`); raising them drew huge
+  slabs, so it only lowers.
+- Shipped playable terrain repeats its texture about 8 times per cell
+  (backdrop cells once); the default for new land is now 8.
+- A backdrop neighbour's visible model does not match its collision
+  exactly, so new land fitted to the collision can show a step or gap at
+  that border.

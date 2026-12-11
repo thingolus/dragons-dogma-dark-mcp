@@ -40,7 +40,7 @@ EXAMPLE = {
         {"x": -26000.0, "z": -24000.0, "height": 1500.0, "radius": 5000.0},
     ],
     "edge_blend": 5000.0,
-    "uv_repeat": 1.0,
+    "uv_repeat": 8.0,
     "layouts": [{"cell": "48m48n", "donor": "51m49n", "entries": ["st100_51m49n_e104"], "keep_set_numbers": False}],
     "waypoints": True,
     "spacing": 540.0,

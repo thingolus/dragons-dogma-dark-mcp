@@ -483,13 +483,14 @@ def new_world_cells(
     base_height=None,
     hills=(),
     edge_blend=3000.0,
-    uv_repeat=1.0,
+    uv_repeat=8.0,
     template_mesh=None,
     ambience=False,
     materials=None,
     slope=0.6,
     shape_from=None,
     host=True,
+    far_terrain=True,
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -666,9 +667,20 @@ def new_world_cells(
             }
         )
     hosts = host_collision(assets, config, hosted) if host else []
+    far_model = lower_far_terrain(assets, config, m0, n0, cells_m, cells_n, grid) if far_terrain else None
+    far = sorted(cell for h in hosts if h["cells_away"] > 1 for cell in h["far_cells"])
     return {
         "cells": reports,
         "collision_hosts": hosts,
+        "far_terrain": far_model,
+        "cells_without_ground": far,
+        "warnings": [
+            f"{len(far)} new cell(s) are more than one cell from shipped land ({', '.join(far)}): in game their "
+            "collision host is not loaded when the player is there, so there is no ground to stand on. Only cells "
+            "next to shipped land (diagonals included) are walkable."
+        ]
+        if far
+        else [],
         "block": {"first": f"{m0}m{n0}n", "cells_m": cells_m, "cells_n": cells_n},
         "donor": donor_id,
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
@@ -688,6 +700,112 @@ def new_world_cells(
 
 
 AREA_TEXTURE_PACKS = tuple(f"nativePC/rom/stage/stage100/area/area_index{n:02d}_high.arc" for n in range(6))
+FAR_TERRAIN_ARCHIVE = "nativePC/rom/stage/stage100/stage100.arc"
+FAR_TERRAIN_MODEL = "st100_all00"
+
+
+def lower_far_terrain(assets, config, m0, n0, cells_m, cells_n, grid, margin=150.0, reach=2600.0):
+    """Put the open world's far-terrain model just under a block of new land.
+
+    stage100.arc holds st100_all00, a coarse model of the whole world that stays drawn under the
+    detailed cells. It runs through the empty cells too: in game (11 December 2026) new ground
+    lower than it was hidden under a dark surface, with the party's name tags showing through.
+    The vertices of every far triangle that reaches over the block (on a grid of 2,500 to 5,000
+    here) move down to the lowest new ground within `reach` of them, less `margin`, so the far
+    surface stays below the new ground between its sparse vertices. That includes vertices just
+    outside the block, which leaves a dip in the far terrain around the new land. Vertices are only ever lowered: raising them (tried in game) drew
+    huge sloped slabs between the raised vertices and the far terrain outside the block. Returns
+    a repacked stage100.arc, or None when nothing had to move.
+    """
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .mod_write import deform_heights
+    from .sbc import model_triangles
+    from .stage_check import validate
+
+    path = config.game / FAR_TERRAIN_ARCHIVE
+    if not path.is_file():
+        return None
+    opened = assets.open(FAR_TERRAIN_ARCHIVE)
+    _data, installed = assets.read(opened["artifact_id"], "asset_archive")
+    row = next(
+        (
+            r
+            for r in arc_table(installed)
+            if r["type_hash"] == MOD_TYPE and r["name"].split(chr(92))[-1] == FAR_TERRAIN_MODEL
+        ),
+        None,
+    )
+    if row is None:
+        return None
+    x0, z0 = CELL * (n0 - 50), CELL * (m0 - 50)
+    x1, z1 = x0 + CELL * cells_n, z0 + CELL * cells_m
+    step = CELL / STEPS
+    rows, cols = len(grid), len(grid[0])
+    span = int(reach // step)
+
+    def lowest(x, z):
+        # lowest new ground within reach of the nearest point of the block
+        r = round((min(max(z, z0), z1) - z0) / step)
+        c = round((min(max(x, x0), x1) - x0) / step)
+        values = [
+            grid[i][j]
+            for i in range(max(0, r - span), min(rows, r + span + 1))
+            for j in range(max(0, c - span), min(cols, c + span + 1))
+        ]
+        return min(values)
+
+    original = unpack_entry(installed, row)
+    # Every vertex of a far triangle that reaches over the block goes down, the ones outside it
+    # too: a triangle from a high vertex outside to a lowered one inside still cuts through the
+    # air over the new land (seen in game as tilted slabs overhead).
+    positions, triangles, _stats = model_triangles(original)
+    targets = {}
+    for triangle in triangles:
+        corners = [positions[i] for i in triangle]
+        if (
+            min(p[0] for p in corners) > x1
+            or max(p[0] for p in corners) < x0
+            or min(p[2] for p in corners) > z1
+            or max(p[2] for p in corners) < z0
+        ):
+            continue
+        for x, _y, z in corners:
+            targets[(round(x, 1), round(z, 1))] = lowest(x, z) - margin
+
+    def delta(x, y, z):
+        goal = targets.get((round(x, 1), round(z, 1)))
+        return 0.0 if goal is None else min(0.0, goal - y)
+
+    model, stats = deform_heights(original, delta)
+    if not stats.get("moved"):
+        return None
+    blob = assets.blob(model, {"format": "ddda_far_terrain_v1"})
+    packed = assets.repack(
+        opened["artifact_id"],
+        [
+            {
+                "index": row["index"],
+                "artifact_id": blob["artifact_id"],
+                "expected_sha256": hashlib.sha256(original).hexdigest(),
+            }
+        ],
+    )
+    _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+    check = validate(raw, installed, cell_local=False)
+    return {
+        "target": FAR_TERRAIN_ARCHIVE,
+        "repacked_archive_id": packed["artifact_id"],
+        "shipped": True,
+        "far_vertices_moved": stats["moved"],
+        "largest_raise": stats.get("largest_raise"),
+        "largest_drop": stats.get("largest_drop"),
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+    }
+
+
 LOOSE_TEXTURE = "ddda_loose_texture_v1"
 LOOSE_TEXTURE_ROOT = "nativePC/scr/st100/model/textures/"
 
@@ -736,8 +854,9 @@ def host_collision(assets, config, cells):
     stall the load, and the player falls through a valid one), but collision is cell-local without
     bounds and an appended part is accepted. So each new cell's triangles go into its nearest
     shipped cell's files as one part, offset by whole cells, in that file's plain-ground surface
-    group. Returns one repacked archive per host. The host must be loaded for the ground to hold,
-    which is established for a direct neighbour only.
+    group. Returns one repacked archive per host. The host must be loaded for the ground to hold:
+    in game that is so for a neighbour (51m60n hosted by 50m60n), and not from two or three cells
+    away, where the player is held at the arrival point with no ground (far_cells).
     """
     import hashlib
     import struct
@@ -833,6 +952,7 @@ def host_collision(assets, config, cells):
                 "shipped": True,
                 "hosts": [f"{m}m{n}n" for m, n, *_ in items],
                 "cells_away": max(max(abs(m - hm), abs(n - hn)) for m, n, *_ in items),
+                "far_cells": [f"{m}m{n}n" for m, n, *_ in items if max(abs(m - hm), abs(n - hn)) > 1],
                 "triangles_added": counts,
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
@@ -855,7 +975,7 @@ def new_world_cell(
     base_height=None,
     hills=(),
     edge_blend=3000.0,
-    uv_repeat=1.0,
+    uv_repeat=8.0,
     template_mesh=None,
     ambience=False,
     materials=None,
@@ -1369,13 +1489,16 @@ def new_land(assets, config, spec):
         spec.get("base_height"),
         spec.get("hills") or (),
         spec.get("edge_blend", 3000.0),
-        spec.get("uv_repeat", 1.0),
+        spec.get("uv_repeat", 8.0),
         ambience=spec.get("ambience", False) is True,
         materials=spec.get("materials", "auto"),
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
     )
     archives = list(block["cells"]) + list(block["collision_hosts"])
+    far_model = block.get("far_terrain")
+    if far_model:
+        archives.append(far_model)
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}
     layouts = list(spec.get("layouts") or [])
     if spec.get("layout_donor"):
@@ -1460,8 +1583,11 @@ def new_land(assets, config, spec):
             centre,
             naming.get("radius") or 0.55 * max(size_x, size_z),
             texts=naming.get("texts"),
+            # the far-terrain step changed the same stage archive: continue from it
+            base_archives=[(far_model["target"], far_model["repacked_archive_id"])] if far_model else (),
         )
-        archives += report["name"]["archives"]
+        named = {a["target"] for a in report["name"]["archives"]}
+        archives = [a for a in archives if a["target"] not in named] + report["name"]["archives"]
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]
