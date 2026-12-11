@@ -156,7 +156,10 @@ def scenery_area(assets, config, spec):
     enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have
     waypoints or layouts, whose paths and placements are then moved onto the new ground; keep_walls
     (default off) keeps the old cliffs and walls in the collision, which are otherwise cut with the
-    old floor so that nothing unseen stands on the new ground.
+    old floor so that nothing unseen stands on the new ground; map (default off) draws the cells on
+    the world map (contour, default 500); waypoints (default off) adds a waypoint tile, with a
+    minimap texture unless minimap is false, for every tile name over the block that ships none
+    (spacing, max_slope, walkable as in add_world_waypoints; the tiles are not joined to others).
     Returns the private archives of the whole build with their offline checks; nothing is deployed.
     """
     from .new_cells import (
@@ -174,7 +177,8 @@ def scenery_area(assets, config, spec):
         invalid("Give cell, the block's lowest cell, such as 52m61n.")
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
-        "entrance", "guards", "allow_walked", "keep_walls",
+        "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
+        "max_slope", "walkable",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -291,6 +295,60 @@ def scenery_area(assets, config, spec):
         )
     if spec.get("guards"):
         report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
+    if spec.get("waypoints"):
+        from .new_cells import cell_way_target, new_cell_waypoints, way_tiles_over
+
+        report["waypoints"], report["left_out"] = [], []
+        for m, n in way_tiles_over(m0, n0, cells_m, cells_n):
+            if (config.game / cell_way_target(m, n)).exists():
+                report["left_out"].append(
+                    {"tile": f"{m}m{n}n", "reason": "the game ships this waypoint tile"}
+                )
+                continue
+            try:
+                tile = new_cell_waypoints(
+                    assets,
+                    config,
+                    f"{m}m{n}n",
+                    (),
+                    spec.get("spacing", 540.0),
+                    spec.get("max_slope", 1.0),
+                    spec.get("minimap", True) is not False,
+                    spec.get("walkable", 0.45),
+                    overrides=overrides,
+                )
+            except ToolFailure as exc:
+                report["left_out"].append({"tile": f"{m}m{n}n", "reason": str(exc)})
+                continue
+            report["waypoints"].append(tile)
+        archives += report["waypoints"]
+    if spec.get("map"):
+        from .map_tiles import redraw_map_tiles
+        from .new_cells import CELL, _model_meshes
+        from .stage_check import candidate_bases
+
+        drawn = {}
+        for cell in block:
+            cm, cn = parse_cell(cell)
+            own = next(a for a in archives if a["target"] == cell_target(cm, cn))
+            bases = candidate_bases(
+                config, assets, [(t, a["repacked_archive_id"]) for t, a in drawn.items()], 64
+            )
+            result = redraw_map_tiles(
+                config,
+                assets,
+                100,
+                own["repacked_archive_id"],
+                f"st100_{cell}",
+                _model_meshes(assets, own["repacked_archive_id"], cell),
+                contour=spec.get("contour", 500.0),
+                bases=bases,
+                offset=(CELL * (cn - 50), CELL * (cm - 50)),
+            )
+            for tile in result["tiles"]:
+                drawn[tile["target"]] = tile
+        report["map_tiles"] = list(drawn.values())
+        archives += report["map_tiles"]
     if len(archives) > MAX_TRIAL_ARCHIVES:
         invalid(
             f"This area needs {len(archives)} archives; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
@@ -300,8 +358,9 @@ def scenery_area(assets, config, spec):
     report["limitations"] = (
         "The region models are only lowered under the new ground, never raised, so ground built higher than the "
         "old is not seen from far away; where the new ground meets a much higher or lower neighbour the border "
-        "is a steep ramp. Saving and loading on the area works (NC68). Its map and minimap are blank; "
-        "waypoints for its enemies have not been tried."
+        "is a steep ramp. Saving and loading on the area works (NC68). With map, the world map shows the "
+        "area where the party has walked (NC69). The minimap stays blank, also with waypoints, so whether the game "
+        "reads waypoint tiles added for a scenery cell is not known."
     )
     report["next_step"] = (
         "Save the archives as one candidate and check them together (scripts/stage_profile.py check)."

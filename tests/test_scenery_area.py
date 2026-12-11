@@ -68,3 +68,22 @@ def test_region_models_over_the_area_are_lowered_under_the_new_ground(developmen
     lowered, _t, _s = model_triangles(unpack_entry(raw, arc_table(raw)[0]))
     assert max(p[1] for p in lowered) <= top - 600.0 + 0.5
     assert lower_area_models(assets, development, rect, lambda x, z: top + 5000.0) == []
+
+
+def test_a_scenery_area_can_get_waypoint_tiles_on_the_rebuilt_ground(development):
+    from ddda_mcp.way import parse_way
+
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "51m52n", "base_height": 250.0, "edge_blend": 0, "waypoints": True, "minimap": False}
+    report = scenery_area(assets, development, spec)
+    assert report["waypoints"] and all(t["verdict"] == "clean" for t in report["waypoints"])
+    targets = [a["target"] for a in report["archives"]]
+    assert all(t["target"] in targets and t["target"].endswith("_way.arc") for t in report["waypoints"])
+    tile = max(report["waypoints"], key=lambda t: t["nodes"])
+    raw = assets.read(tile["repacked_archive_id"], "asset_archive")[1]
+    nodes = parse_way(unpack_entry(raw, arc_table(raw)[0]))["nodes"]
+    inside = [
+        n["position"] for n in nodes if 20500 < n["position"][0] < 29500 and 10500 < n["position"][2] < 19500
+    ]
+    assert inside and all(abs(p[1] - 250.0) < 1.0 for p in inside)

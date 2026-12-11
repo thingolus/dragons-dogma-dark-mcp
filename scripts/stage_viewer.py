@@ -184,7 +184,7 @@ PAGE = """<!doctype html>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div title="For a scenery cell: a shipped cell with terrain that nothing walks on. Its ground is rebuilt, and enemies placed on it are set by the game."><button id="sbuild">build scenery area</button>
-  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, way in, way back and the enemy set, which here stands on the area itself</span></div>
+  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
  <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
@@ -847,7 +847,8 @@ document.getElementById('sbuild').onclick = async () => {
   const text = id => document.getElementById(id).value.trim();
   const body = {cell: text('lcell'), cells_m: parseInt(text('lcm')) || 1, cells_n: parseInt(text('lcn')) || 1,
     base_height: gnum('lbase'), hills: ground.hills, edge_blend: gnum('lblend') ?? 2500, uv_repeat: gnum('luv') ?? 8,
-    materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, name: text('lname') || null};
+    materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, name: text('lname') || null,
+    map: document.getElementById('lmap').checked};
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -870,6 +871,7 @@ document.getElementById('sbuild').onclick = async () => {
     (res.entrance ? `<div>way in: door ${res.entrance.door.record} of stage ${res.entrance.door.stage} to new entry point ${res.entrance.arrival.record} at ${res.entrance.arrival.position.map(Math.round).join(', ')}` +
       (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
     (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
+    ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
     (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
     (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
     `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0])}&candidate=${esc(own.map(a => a.repacked_archive_id).join(','))}">view in 3D</a></div>` +
@@ -1430,6 +1432,7 @@ def scenery_area_request(body):
         spec["base_height"] = body["base_height"]
     if body.get("materials") == "auto":
         spec["materials"] = "auto"
+    spec["map"] = body.get("map") is True
     for key, default in (("edge_blend", 2500.0), ("uv_repeat", 8.0), ("slope", 0.6)):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):

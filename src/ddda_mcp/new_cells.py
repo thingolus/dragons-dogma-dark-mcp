@@ -1749,7 +1749,15 @@ def render_minimap(ground, rect, walkable=0.45, samples=128, size=256):
 
 
 def new_cell_waypoints(
-    assets, config, cell, ground_archive_ids=(), spacing=540.0, max_slope=1.0, minimap=True, walkable=0.45
+    assets,
+    config,
+    cell,
+    ground_archive_ids=(),
+    spacing=540.0,
+    max_slope=1.0,
+    minimap=True,
+    walkable=0.45,
+    overrides=None,
 ):
     """A waypoint tile for a registered tile name that has none: a node grid on the ground, linked to neighbours.
 
@@ -1758,6 +1766,8 @@ def new_cell_waypoints(
     its eight neighbours where both exist and the rise over the run is at most max_slope. With
     minimap, the archive also gets the tile's minimap texture drawn from the ground's slope
     (render_minimap; it covers the terrain cell of the same name). The tile has no links into neighbouring tiles (see link_waypoint_tiles).
+    overrides ({cell archive target: bytes}) stands in for installed cell archives whose ground was
+    rebuilt in the same build: nodes then stand on the rebuilt ground, not the installed one.
     """
     from .assets import arc_table, unpack_entry
     from .stage_check import validate
@@ -1787,7 +1797,7 @@ def new_cell_waypoints(
             if 0.0 <= x - ox <= CELL and 0.0 <= z - oz <= CELL:
                 found += query(x - ox, z - oz)
         try:
-            found += ground_heights(config, 100, x, z, cache)["heights"]
+            found += ground_heights(config, 100, x, z, cache, overrides)["heights"]
         except ToolFailure:
             pass
         return max(found) if found else None

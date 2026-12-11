@@ -1582,3 +1582,10 @@ solid drawn ground with no seam, and the second set (a giant spider) is on the s
 from the pause menu at (124531, 36200, 25013), returned to the title and loaded: the party stands
 at the same place on the rebuilt ground. The pause-menu map shows blank parchment there with the
 player marker; the minimap is blank.
+
+NC69 (11 December 2026): the one-cell area with `map` (world map tile `map100_0207` redrawn from
+the rebuilt cell) and `waypoints` (new tiles 52m61n, 52m62n, 53m61n, 53m62n, each with a minimap
+texture `mm100_<number>`). The pause-menu map shows the area's drawing, with contour lines, in the
+part the party has walked; the rest stays parchment until explored, as on shipped land. The
+minimap stayed blank everywhere on the area, so the game showed no sign of reading a waypoint
+tile added under a name it ships none for, on a scenery cell just as on new land.

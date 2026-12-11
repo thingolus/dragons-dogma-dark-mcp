@@ -784,8 +784,10 @@ it does that the single steps do not:
 In game (NC65) the area built this way was clean flat ground with its
 hill, the goblins fought on it and the way back returned the party. A
 block of two cells with an enemy set on each also works, and so does
-saving on the area and loading that save (NC68). The map and minimap are
-blank there.
+saving on the area and loading that save (NC68). `draw_on_map` draws the
+area on the world map, which shows where the party has walked (NC69).
+The minimap is blank there; `waypoints` adds waypoint tiles with minimap
+textures, but the game showed no sign of reading them.
 
 In the viewer (`scripts/stage_viewer.py`) the New land panel has a
 "build scenery area" button. It uses the panel's first cell, block,

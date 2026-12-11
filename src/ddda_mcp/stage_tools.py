@@ -886,8 +886,10 @@ def register_tools(mcp, app):
         guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
         allow_walked: bool = False,
         keep_walls: bool = False,
+        draw_on_map: bool = False,
+        waypoints: bool = False,
     ) -> Result:
-        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most four cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. Its map and minimap are blank; waypoints for its enemies have not been tried."""
+        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most four cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. draw_on_map draws the cells on the world map, which showed in game where the party had walked; waypoints adds a waypoint tile with a minimap texture for each tile name over the block that ships none, but in game the minimap stayed blank with them, so whether the game reads those tiles is not known."""
 
         def run():
             from .scenery_area import scenery_area
@@ -903,6 +905,8 @@ def register_tools(mcp, app):
                 "slope": slope,
                 "allow_walked": allow_walked,
                 "keep_walls": keep_walls,
+                "map": draw_on_map,
+                "waypoints": waypoints,
             }
             if base_height is not None:
                 spec["base_height"] = base_height
