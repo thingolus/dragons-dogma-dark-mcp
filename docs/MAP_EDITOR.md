@@ -814,6 +814,18 @@ scenery cells are outlined in dotted blue (empty cells beside land in
 dashed orange), and a map click in "pick the new-land cell" mode chooses
 one as the first cell.
 
+`scripts/scenery_area.py` builds an area from a JSON file with the same
+settings and saves it as a trial candidate. Its `--example` is the setup
+seen working in the game on 45m51n (NC84): joined to the walked ground
+east of it, a door from Gran Soren's west gate and one back, goblins, a
+forest copied from 50m46n and the place name "Highmoor".
+
+```powershell
+uv run python scripts/scenery_area.py --example > myarea.json
+uv run python scripts/scenery_area.py myarea.json --name MYAREA
+uv run python scripts/native_stage_trial.py --candidate MYAREA
+```
+
 The same by hand, each step continuing from the archives of the one before
 (`base_archives`): `replace_world_region` for the ground, `add_entrance`
 for the way in, `add_stage_enemy_set` for enemies. Where the new ground
