@@ -4,6 +4,7 @@ Copyright (c) 2026 Thingolus. MIT.
 
     python scripts/scenery_area.py spec.json --name MYAREA
     python scripts/scenery_area.py --example > spec.json
+    python scripts/scenery_area.py --example island > spec.json
 
 The spec is scenery_area's (src/ddda_mcp/scenery_area.py): a block of up to four scenery cells
 (list_world_cells: scenery_cells), a height or "border", hills, a way in and back, enemy sets, a
@@ -55,15 +56,51 @@ EXAMPLE = {
     "map": True,
 }
 
+# The island walked in the game on 11 December 2026 (NC87, NC90): two open-sea cells built a little
+# above the water in the grass and rock of forest cell 50m46n, with that cell's objects on the
+# first cell, goblins on the hill and a name. The arrival point is on the cell nearer the mainland;
+# arriving on the outer cell did not finish loading.
+ISLAND = {
+    "cell": "60m53n",
+    "cells_n": 2,
+    "base_height": 30300.0,
+    "ground_from": "50m46n",
+    "hills": [
+        {"x": 40000.0, "z": 105000.0, "height": 1500.0, "radius": 4500.0},
+        {"x": 34500.0, "z": 105000.0, "height": 600.0, "radius": 2500.0},
+        {"x": 46000.0, "z": 104000.0, "height": 500.0, "radius": 2500.0},
+    ],
+    "entrance": {
+        "door": {
+            "stage": 100,
+            "center": [26268.0, 32100.0, 59347.0],
+            "size": [800.0, 800.0],
+            "height": 600.0,
+        },
+        "arrive": [35500.0, 103000.0],
+        "back": {"at": [36500.0, 102000.0], "to_stage": 100, "to_entry": 9},
+    },
+    "guards": [{"set": 25, "at": [41000.0, 104000.0], "any_hour": True}],
+    "props": [{"cell": "60m53n", "donor": "50m46n"}],
+    "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
+    "map": True,
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("spec", nargs="?", help="JSON file with the scenery_area spec")
     parser.add_argument("--name", help="save the result as candidate_<name>.json in private/native-trial")
-    parser.add_argument("--example", action="store_true", help="print an example spec and stop")
+    parser.add_argument(
+        "--example",
+        nargs="?",
+        const="area",
+        choices=("area", "island"),
+        help="print an example spec and stop: area (joined to walked ground, the default) or island",
+    )
     args = parser.parse_args()
     if args.example:
-        print(json.dumps(EXAMPLE, indent=1))
+        print(json.dumps(ISLAND if args.example == "island" else EXAMPLE, indent=1))
         return
     if not args.spec:
         parser.error("give a spec file, or --example")

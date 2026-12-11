@@ -818,10 +818,12 @@ one as the first cell.
 settings and saves it as a trial candidate. Its `--example` is the setup
 seen working in the game on 45m51n (NC84): joined to the walked ground
 east of it, a door from Gran Soren's west gate and one back, goblins, a
-forest copied from 50m46n and the place name "Highmoor".
+forest copied from 50m46n and the place name "Highmoor"; `--example island`
+is the two-cell island of NC87 and NC90.
 
 ```powershell
 uv run python scripts/scenery_area.py --example > myarea.json
+uv run python scripts/scenery_area.py --example island > myisland.json
 uv run python scripts/scenery_area.py myarea.json --name MYAREA
 uv run python scripts/native_stage_trial.py --candidate MYAREA
 ```
