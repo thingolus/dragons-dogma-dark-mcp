@@ -784,6 +784,11 @@ it does that the single steps do not:
 In game (NC65) the area built this way was clean flat ground with its
 hill, the goblins fought on it and the way back returned the party.
 
+In the viewer (`scripts/stage_viewer.py`) the New land panel has a
+"build scenery area" button. It uses the panel's first cell, block,
+height, hills, fit, texture repeats, grass and rock, way in, way back and
+enemy set fields; "list them" names the scenery cells.
+
 The same by hand, each step continuing from the archives of the one before
 (`base_archives`): `replace_world_region` for the ground, `add_entrance`
 for the way in, `add_stage_enemy_set` for enemies. Where the new ground

@@ -38,6 +38,7 @@ from ddda_mcp.new_place import (  # noqa: E402
     save_candidate_record,
 )
 from ddda_mcp.preview import candidate_points, stage_triangles  # noqa: E402
+from ddda_mcp.scenery_area import scenery_area  # noqa: E402
 from ddda_mcp.stage_edit import build_move_candidate  # noqa: E402
 from ddda_mcp.stage_scene import (  # noqa: E402
     build_scene,
@@ -182,6 +183,8 @@ PAGE = """<!doctype html>
  <div title="A copy of a stage-wide enemy set, placed on shipped ground next to the new land; the game sets no enemy on the new land itself">enemies at the border: set <input id="lgset" size="3" placeholder="none"> of cell <input id="lgcell" size="6" placeholder="stage-wide" title="Leave empty for a stage-wide set (25 is goblins); or a cell and one of its enemy set numbers, as list groups shows them"> at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <label><input type="checkbox" id="lghour" checked> any hour</label> <span class="k">(shipped ground; set 25 is goblins)</span></div>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
+ <div title="For a scenery cell: a shipped cell with terrain that nothing walks on. Its ground is rebuilt, and enemies placed on it are set by the game."><button id="sbuild">build scenery area</button>
+  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, way in, way back and the enemy set, which here stands on the area itself</span></div>
  <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
@@ -835,7 +838,42 @@ document.getElementById('lcells').onclick = async () => {
   draw();
   out.innerHTML = `<div>${res.built} of ${res.registered.cells} registered cells have land; empty cells beside land:</div>` +
     '<div>' + res.empty_next_to_land.map(c => `${esc(c.cell)} (${c.land_on.map(esc).join(', ')})`).join(', ') + '</div>' +
+    `<div>scenery cells (terrain, nothing walks there; "build scenery area"): ${(res.scenery_cells || []).map(esc).join(', ')}</div>` +
     '<pre style="font-size:8px;line-height:8px">' + res.grid.map(esc).join('\\n') + '</pre>';
+};
+
+document.getElementById('sbuild').onclick = async () => {
+  const out = document.getElementById('lresult');
+  const text = id => document.getElementById(id).value.trim();
+  const body = {cell: text('lcell'), cells_m: parseInt(text('lcm')) || 1, cells_n: parseInt(text('lcn')) || 1,
+    base_height: gnum('lbase'), hills: ground.hills, edge_blend: gnum('lblend') ?? 2500, uv_repeat: gnum('luv') ?? 8,
+    materials: document.getElementById('lmat').checked ? 'auto' : null, slope: gnum('lrock') ?? 0.6, name: text('lname') || null};
+  if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
+  if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
+  if (text('ldx')){
+    const size = gnum('ldsize') ?? 600;
+    const door = {stage: parseInt(text('ldstage')) || 100, center: [gnum('ldx'), gnum('ldy'), gnum('ldz')], size: [size, size], height: 600};
+    if (door.center.some(v => v === null || v === undefined)){ out.textContent = 'the way in needs x, y and z of the door (y is the floor there)'; return; }
+    body.entrance = {door};
+    if (text('lax') && text('laz')) body.entrance.arrive = [gnum('lax'), gnum('laz')];
+    if (text('lbx') && text('lbz')) body.entrance.back = {at: [gnum('lbx'), gnum('lbz')], to_stage: parseInt(text('lbstage')) || 100, to_entry: parseInt(text('lbentry')) || 0};
+  }
+  out.textContent = 'building… (can take a minute)';
+  const r = await fetch('/api/scenery_area', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  const res = await r.json();
+  if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+  const own = res.archives.filter(a => res.cells.some(c => a.target.endsWith('st100_' + c + '.arc')));
+  out.innerHTML = `<div>scenery area on ${res.cells.map(esc).join(', ')}</div>` +
+    res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}</div>`).join('') +
+    (res.region_models_lowered.length ? `<div>region models lowered under the new ground: ${res.region_models_lowered.map(a => esc(a.target.split('/').pop())).join(', ')}</div>` : '') +
+    (res.entrance ? `<div>way in: door ${res.entrance.door.record} of stage ${res.entrance.door.stage} to new entry point ${res.entrance.arrival.record} at ${res.entrance.arrival.position.map(Math.round).join(', ')}` +
+      (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
+    (res.guards || []).map(g => `<div>enemy set ${g.source} copied as set ${g.set}: ${g.records} placed (${g.units.map(esc).join(', ')})</div>` + g.warnings.map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('')).join('') +
+    (res.warnings || []).map(w => `<div style="color:#ff9f1c">${esc(w)}</div>`).join('') +
+    (res.record ? `<div>saved as candidate <b>${esc(res.record)}</b>: scripts/stage_profile.py check --candidate ${esc(res.record)}</div>` : '') +
+    `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0])}&candidate=${esc(own.map(a => a.repacked_archive_id).join(','))}">view in 3D</a></div>` +
+    `<div>private only — nothing deployed. ${esc(res.verified)}</div>`;
 };
 
 document.getElementById('lbuild').onclick = async () => {
@@ -1375,6 +1413,53 @@ def new_land_request(body):
     return result
 
 
+def scenery_area_request(body):
+    """Rebuild scenery cells as a new area from the page's form and hills."""
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    hills = body.get("hills") or []
+    if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills) or len(hills) > 32:
+        raise ToolFailure("invalid_parameters", "Hills are up to 32 objects.")
+    spec = {
+        "cell": body.get("cell"),
+        "cells_m": body.get("cells_m", 1),
+        "cells_n": body.get("cells_n", 1),
+        "hills": [{k: h.get(k) for k in ("x", "z", "height", "radius")} for h in hills],
+    }
+    if body.get("base_height") is not None:
+        spec["base_height"] = body["base_height"]
+    if body.get("materials") == "auto":
+        spec["materials"] = "auto"
+    for key, default in (("edge_blend", 2500.0), ("uv_repeat", 8.0), ("slope", 0.6)):
+        value = body.get(key, default)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            raise ToolFailure("invalid_parameters", f"{key} is a finite number.")
+        spec[key] = float(value)
+    entrance = body.get("entrance")
+    if entrance is not None:
+        if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
+            raise ToolFailure("invalid_parameters", "entrance needs a door.")
+        spec["entrance"] = {k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None}
+    guards = body.get("guards")
+    if guards is not None:
+        if not isinstance(guards, list) or not all(isinstance(g, dict) for g in guards):
+            raise ToolFailure("invalid_parameters", "guards is a list of {set, at}.")
+        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None} for g in guards]
+    name = body.get("name")
+    with LOCK:
+        CONFIG.require_development()
+        if name is not None:
+            candidate_record_path(RECORDS, name)
+        assets = Assets(CONFIG, Artifacts(CONFIG))
+        result = scenery_area(assets, CONFIG, spec)
+        result["record"] = None
+        if name:
+            save_candidate_record(RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"Scenery area on {', '.join(result['cells'])} (viewer).")
+            result["record"] = name
+    print(f"scenery area built: {len(result['archives'])} archives")
+    return result
+
+
 def new_region(body):
     """Build a world-region candidate from the page's cell block and hills over the current ground."""
     if not isinstance(body, dict):
@@ -1566,7 +1651,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/scenery_area") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -1581,6 +1666,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(new_ground(body)).encode())
             if self.path == "/api/new_region":
                 return self.send(200, json.dumps(new_region(body)).encode())
+            if self.path == "/api/scenery_area":
+                return self.send(200, json.dumps(scenery_area_request(body)).encode())
             if self.path == "/api/new_land":
                 return self.send(200, json.dumps(new_land_request(body)).encode())
             moves, copies = body.get("moves"), body.get("copies", [])
