@@ -1545,3 +1545,17 @@ tied to its own id and schedule).
   em9000) copied as stage-wide layout `st100_00m00n_e292` with its group cloned to 292 listing
   (100, 0, 0), placed on 50m60n at the border of new land: the party fights there and gains
   experience. So a cell's enemy set works as a stage-wide copy.
+
+## A rebuilt scenery cell takes enemies (candidates NC63, NC64, 11 December 2026)
+
+78 shipped cells have a terrain archive but no waypoint tile and no layout archive (for example
+52m61n, 52m62n, 53m62n, 48m61n and the west and north rims). 52m61n was rebuilt with
+`replace_world_region` (flat at its median height 36,200 with a 900 hill, edge blend 2,500), a door
+at Gran Soren's west gate leading to a new entry point at (114000, 24000), and stage-wide set 25
+copied to 1,500 east of the arrival, its heights read from the rebuilt ground.
+
+In game: the entry point loads, the party stands on the drawn new ground, and the sixteen goblins
+are there and fight on the cell. The blurred slope seen from the arrival is the border ramp up to
+the old mountain (up to 3,000 units of change over the 2,500 blend), not the far model: lowering
+the far model under the cell (NC64) changed nothing visible. Not tried there: saving and loading,
+waypoints for the enemies (they fought without any), the minimap.

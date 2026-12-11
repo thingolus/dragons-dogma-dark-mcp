@@ -1435,6 +1435,12 @@ def world_cells(config):
         ]
         if sides:
             touching.append({"cell": name((m, n)), "land_on": sides})
+    scenery = sorted(
+        name((m, n))
+        for m, n in built & registered
+        if not (config.game / cell_lot_target(m, n)).is_file()
+        and not (config.game / cell_way_target(m, n)).is_file()
+    )
     rows = []
     for m in reversed(REGISTERED_M):
         rows.append(f"{m} " + "".join("#" if (m, n) in built else "." for n in REGISTERED_N))
@@ -1448,6 +1454,12 @@ def world_cells(config):
         "built_cells": sorted(name(c) for c in built & registered),
         "unregistered_files": sorted(name(c) for c in built - registered),
         "empty_next_to_land": touching,
+        "scenery_cells": scenery,
+        "scenery_note": (
+            "Cells with terrain but no waypoint tile and no layout archive of their own: backdrop the game's "
+            "characters never walk. Rebuilding one (replace_world_region) gives a new area on a cell the game "
+            "shipped with, where enemies are set and an entry point works; seen in game on 52m61n (NC64)."
+        ),
         "grid": rows,
         "grid_key": "# terrain archive, . registered and empty; rows are m from 72 down to 40, columns n from 30 to 69",
         "source": "The registered grid comes from the executable's cell archive path strings (docs/MAP_EDITOR_RESEARCH.md, New cells).",

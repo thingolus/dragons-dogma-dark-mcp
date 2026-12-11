@@ -57,7 +57,7 @@ def _master(config, assets, base_archives, base_limit):
     else:
         base_id = assets.open(target)["artifact_id"]
     meta, raw = assets.read(base_id, "asset_archive")
-    return target, base_id, meta, raw, target in bases
+    return target, base_id, meta, raw, bases
 
 
 def _sets(raw):
@@ -107,7 +107,7 @@ def stage_enemy_sets(config, assets, base_archives=(), base_limit=16):
     from .new_cells import record_positions
     from .stage_layout import record_table
 
-    _target, _id, _meta, raw, _continued = _master(config, assets, base_archives, base_limit)
+    _target, _id, _meta, raw, _bases = _master(config, assets, base_archives, base_limit)
     _rows, sets, group_row = _sets(raw)
     gpl = unpack_entry(raw, group_row)
     _gmeta, fields = group_fields(gpl)
@@ -178,7 +178,9 @@ def add_stage_enemy_set(
     of `at`, and stand on the installed ground there. The source group is cloned into the lowest free
     slot with its areas moved along; any_hour lets the copy be out at all hours. The group's other
     conditions (story progress, flags) come along and are reported. Every place must be over shipped
-    ground: over new land the game does not set the enemy. Returns a private repacked master
+    ground: over new land the game does not set the enemy. base_archives continues the master archive
+    from an earlier candidate; cell archives among them are read for the ground instead of the
+    installed ones (ground replaced in the same build). Returns a private repacked master
     archive; nothing is deployed.
     """
     from .assets import arc_table, unpack_entry
@@ -199,7 +201,10 @@ def add_stage_enemy_set(
         invalid("at is [x, z] in world units.")
     if not (isinstance(radius, (int, float)) and 50 <= radius <= 5000):
         invalid("radius is 50-5000 units.")
-    target, base_id, meta, raw, continued = _master(config, assets, base_archives, base_limit)
+    target, base_id, meta, raw, bases = _master(config, assets, base_archives, base_limit)
+    continued = target in bases
+    # ground that earlier candidates of the same build replaced counts as the ground there
+    overrides = {name: data for name, (_id, data) in bases.items() if name != target}
     rows, sets, group_row = _sets(raw)
     if cell is not None:
         payload = _cell_set(config, cell, source)
@@ -230,7 +235,7 @@ def add_stage_enemy_set(
         for stem, (x, y, z) in stems:
             nx, nz = at[0] + (x - cx) * scale, at[1] + (z - cz) * scale
             try:
-                heights = ground_heights(config, 100, nx, nz, cache)["heights"]
+                heights = ground_heights(config, 100, nx, nz, cache, overrides)["heights"]
             except ToolFailure:
                 heights = []
             if not heights:

@@ -754,6 +754,26 @@ Verified in game (NC53, NC56, NC58, NC62): set 25, sixteen goblins, copied
 beside Gran Soren and to the border of new land in 51m60n; set 147 of
 cell 50m61n copied to the same border.
 
+### A new area on a scenery cell
+
+78 of the cells the game ships with are scenery only: they have terrain
+but no waypoint tile and no layout archive, so nothing ever walks there
+(`list_world_cells` lists them as `scenery_cells`). Rebuilding the ground
+of such a cell with `replace_world_region` gives a new area on a cell the
+game knows, and there enemies work. In game (NC64) cell 52m61n was rebuilt
+flat with a hill, a door beside Gran Soren's west gate led to a new entry
+point on it, and a copied goblin set placed on it fought the party there.
+
+The steps, each continuing from the archives of the one before
+(`base_archives`): `replace_world_region` for the ground,
+`add_entrance` for the way in, `add_stage_enemy_set` for enemies. The
+world's far-distance model still shows the old shape from far away, and
+where the new ground meets a much higher or lower neighbour the border is
+a steep ramp; choose a base height near the cell's old ground.
+
+Use a scenery cell when the area needs enemies, and empty cells
+(`new_land`) to add land where the world has none.
+
 ### What new land does not have yet
 
 - enemies and NPCs standing on the new land itself (see above for its border);

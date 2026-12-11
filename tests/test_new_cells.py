@@ -51,6 +51,17 @@ def donor_world(config):
     return texture
 
 
+def test_world_cells_lists_scenery_cells_without_waypoints_or_layouts(development):
+    from ddda_mcp.new_cells import cell_lot_target
+
+    donor_world(development)
+    assert world_cells(development)["scenery_cells"] == ["51m52n", "58m58n"]
+    lot = development.game / cell_lot_target(51, 52)
+    lot.parent.mkdir(parents=True, exist_ok=True)
+    lot.write_bytes(b"ARC")
+    assert world_cells(development)["scenery_cells"] == ["58m58n"]
+
+
 def test_world_cells_lists_the_registered_grid_and_empty_cells_beside_land(development):
     open_world(development)  # terrain archives at 51m52n and 58m58n
     report = world_cells(development)
@@ -1297,7 +1308,9 @@ def test_enemy_sets_copied_to_new_land_get_a_cloned_group_and_the_hosts_layout_a
         "donor_cell": "51m52n",
         "base_height": 10.0,
         "edge_blend": 0,
-        "props": [{"cell": "50m51n", "donor": "50m50n", "letters": ["e"], "entries": ["e104"], "any_hour": True}],
+        "props": [
+            {"cell": "50m51n", "donor": "50m50n", "letters": ["e"], "entries": ["e104"], "any_hour": True}
+        ],
     }
     land = new_land(assets, development, spec)
     by_target = {a["target"]: a for a in land["archives"]}
@@ -1312,7 +1325,11 @@ def test_enemy_sets_copied_to_new_land_get_a_cloned_group_and_the_hosts_layout_a
     meta, fields = group_fields(gpl)
     values = {f.path: f.value for f in fields}
     assert meta["groups"] == 2 and values["$/groups/1/bits"] & 0x1FF == 0
-    assert [values[f"$/groups/1/mLayoutIDArray/0/{k}"] for k in ("mGroup", "mSplitX", "mSplitZ")] == [0, 50, 50]
+    assert [values[f"$/groups/1/mLayoutIDArray/0/{k}"] for k in ("mGroup", "mSplitX", "mSplitZ")] == [
+        0,
+        50,
+        50,
+    ]
     # any hour: the condition is cleared and the hours cover the day
     assert [
         values[f"$/groups/1/{k}"]
@@ -1337,7 +1354,9 @@ def test_hosted_ground_can_take_the_donors_material_into_the_hosts_model_and_mat
     _, raw = assets.read(host["repacked_archive_id"], "asset_archive")
     rows = arc_table(raw)
     model = model_summary(
-        unpack_entry(raw, next(r for r in rows if r["type_hash"] == MOD and r["name"].endswith("st100_51m52n")))
+        unpack_entry(
+            raw, next(r for r in rows if r["type_hash"] == MOD and r["name"].endswith("st100_51m52n"))
+        )
     )
     mrl = unpack_entry(raw, next(r for r in rows if r["type_hash"] == MRL))
     (ground,) = host["ground_meshes"]
@@ -1345,7 +1364,10 @@ def test_hosted_ground_can_take_the_donors_material_into_the_hosts_model_and_mat
     assert ground["material"].endswith("_n") and ground["from"] == "51m52n"
     assert model["materials"][-1] == ground["material"]
     assert model["meshes"][ground["mesh"]]["material"] == ground["material"]
-    bound = {m["name"]: [t["path"] for t in m["textures"]] for m in material_summary(mrl, model["materials"])["materials"]}
+    bound = {
+        m["name"]: [t["path"] for t in m["textures"]]
+        for m in material_summary(mrl, model["materials"])["materials"]
+    }
     assert bound[ground["material"]] == [texture]
     assert sum(1 for r in rows if r["type_hash"] == TEX and r["name"] == texture) == 1  # not duplicated
 
@@ -1412,7 +1434,10 @@ def test_an_entrance_does_not_arrive_on_a_deep_cell(development):
     kept = [(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)]
     square = [(0.0, 400.0), (400.0, 400.0), (400.0, 0.0), (0.0, 0.0)]
     master.write_bytes(
-        archive(kept + [("scr/st100/etc/st100_door", 0x65B275E5, door_file([door_record(200, 0, square, 0.0, 300.0)]))])
+        archive(
+            kept
+            + [("scr/st100/etc/st100_door", 0x65B275E5, door_file([door_record(200, 0, square, 0.0, 300.0)]))]
+        )
     )
     (rom / "game_main.arc").write_bytes(
         archive([("scr/st100/etc/st100", 0x671F21DA, entry_file([(20001.0, 0.5, 10001.0, 0.0, 50.0)]))])

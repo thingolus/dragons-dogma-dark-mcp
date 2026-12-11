@@ -149,6 +149,9 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | New land more than one cell out | Walkable; the game cannot start or load a save there | NC47-NC49 |
 | A copied stage-wide enemy set on shipped ground, also at the border of new land | Works | NC53, NC56, NC58 |
 | The same set placed on new land | No enemy | NC52, NC54, NC55, NC57 |
+| A cell's own enemy set copied as a stage-wide set | Works | NC62 |
+| A scenery cell (52m61n) rebuilt with `replace_world_region`, a door to it, enemies on it | Works: solid drawn ground, the entry point loads, goblins fight on it | NC63, NC64 |
+| A copied stage-wide NPC set | No NPC | NC60, NC61 |
 
 Not yet tried in the game: the stage 220 candidates A, D2, D, DM, P, B, C,
 the Rift candidates R1-R3 and N, the name edit G, L1, W1, and AI on
