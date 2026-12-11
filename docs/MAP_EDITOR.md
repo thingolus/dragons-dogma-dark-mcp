@@ -850,6 +850,17 @@ height field of "build scenery area") builds the area at the height of
 the level walked ground beside it, so it joins the world on foot;
 `entrance` can then be left out.
 
+A scenery cell of open sea makes an island. Such a cell has a flat
+seabed (about 28,660), a water sheet in its collision at 30,000 and the
+shared sea model. Built with a `base_height` a few hundred above 30,000
+and the default `edge_blend`, the ground runs down to the water line at
+the cell's edge. In game (NC85, cell 60m53n at 30,350 with two hills) the
+party stood on a sand island with the coast of Gransys across the water,
+the edge was a clean beach, and wading out past it the Brine took the
+party and washed it ashore on the mainland, as on the game's own coast.
+The ground takes the seabed's sand; an island is reached by a door
+(`entrance`).
+
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 

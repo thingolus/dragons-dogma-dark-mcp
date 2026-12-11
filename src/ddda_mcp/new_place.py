@@ -320,6 +320,23 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         ground_part_id = model_info["parts"][0]["group"]
         new_part_index = model_info["part_count"]
         words = [struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0] for g in range(model_info["group_count"])]
+        if floor_flag not in words and spec.get("cut_walls"):
+            # A sea cell's file has a water sheet and no floor group. With every old triangle of the
+            # cell going anyway, the file is written fresh: the new ground alone, as floor.
+            from .sbc import build_sbc
+
+            raw = build_sbc(vertices, triangles, group_flags=floor_flag, group_id=ground_part_id)
+            replaced[collisions[name]["index"]] = (raw, "ddda_collision_new_ground_v1")
+            physics = raw if physics is None else physics
+            collision_report.append(
+                {
+                    "entry": name,
+                    "cut": {"removed_triangles": sum(p["triangles"] for p in collision_summary(unpack_entry(base, collisions[name]))["parts"])},
+                    "new_part": collision_summary(raw)["parts"][-1],
+                    "rewritten": "the file had no floor group; it now holds the new ground only",
+                }
+            )
+            continue
         if floor_flag not in words:
             invalid(f"Collision {name} has no surface group with flag word {floor_flag:#x}.")
         raw = append_collision_part(

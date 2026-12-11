@@ -1663,6 +1663,14 @@ engine's origin shifts (world z 20,000 is the border):
 - NC84: the same with the objects hosted in 46m51n's detail archive, which holds layouts: the
   trees, bushes and rocks stand on the area. The host is now the nearest cell, the rebuilt one
   included, whose detail archive already holds layouts.
+- NC85, an island: sea cell 60m53n has a seabed model at 28,660, a main collision file holding
+  only a water sheet (two triangles, group flag word 0x600, at 30,000) and a second file with the
+  seabed as floor. The rebuild needs a floor group to add ground to; for a file without one, when
+  all old triangles of the cell go anyway, the file is now written fresh with the new ground alone
+  (`build_sbc`). The edge blend takes the old layer nearest the new height, here the water sheet,
+  so the ground ends at the water line. In game the party arrived on sand at 30,532, walked over
+  the 900-high hill, down to the edge at 30,040 where sand meets water in a straight beach, and
+  on into the sea of the next cell, where the Brine took it and it woke on the mainland.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

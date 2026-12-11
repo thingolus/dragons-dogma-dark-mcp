@@ -195,3 +195,40 @@ def test_border_height_takes_the_level_walked_side():
     assert border_height([52, 52], [61, 61], {(51, 61)}, height) == (1200.0, "south", 7)
     assert border_height([52, 52], [61, 61], {(51, 61), (52, 60)}, height) == (900.0, "west", 19)
     assert border_height([52, 52], [61, 61], {(53, 61)}, height) is None
+
+
+def test_a_sea_cell_whose_collision_has_no_floor_group_becomes_an_island(development):
+    from test_stage_check import archive as plain_archive
+
+    from ddda_mcp.sbc import build_sbc, parse_sbc
+
+    open_world(development)
+    path = development.game / CELL
+    shipped = path.read_bytes()
+    entries = []
+    for row in arc_table(shipped):
+        data = unpack_entry(shipped, row)
+        if row["type_hash"] == 0x51FC779F and "st100h_" in row["name"]:
+            # the main collision file of a sea cell: a water sheet (flag word 0x600) and nothing else
+            sheet = [
+                (0.0, 300.0, 0.0),
+                (10000.0, 300.0, 0.0),
+                (10000.0, 300.0, 10000.0),
+                (0.0, 300.0, 10000.0),
+            ]
+            data = build_sbc(sheet, [(0, 2, 1), (0, 3, 2)], group_flags=0x600)
+        entries.append((row["name"], row["type_hash"], data))
+    path.write_bytes(plain_archive(entries))
+    assets = Assets(development, Artifacts(development))
+    report = scenery_area(assets, development, {"cell": "51m52n", "base_height": 400.0, "edge_blend": 0})
+    made = {a["target"]: a for a in report["archives"]}
+    raw = assets.read(made[CELL]["repacked_archive_id"], "asset_archive")[1]
+    for row in arc_table(raw):
+        if row["type_hash"] == 0x51FC779F and "st100h_" in row["name"]:
+            data = unpack_entry(raw, row)
+            model = parse_sbc(data)
+            assert collision_summary(data)["triangle_count"] == 8192 and model["part_count"] == 1
+            assert [g["flags"] for g in collision_summary(data)["groups"]] in (["0x1"], [1])
+    assert ground_heights(development, 100, 25000.0, 15000.0, {}, {CELL: raw})["heights"] == [
+        pytest.approx(400.0, abs=0.5)
+    ]
