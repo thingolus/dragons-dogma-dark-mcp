@@ -1441,3 +1441,34 @@ donor's archive; it arrived through the area textures new_land deploys as loose 
 - The pause menu is driven with W/S and Return; the map is its middle entry. A key left held by a
   stopped helper pins the selection and makes the title menu automation time out.
 
+## Doors and a real entrance to new land (candidates D1, NC45, NC46; 11 December 2026)
+
+- **Where doors are.** A stage's doors are the records of the scenario file `stNNN_door` in its
+  master archive (XFS, class array `mArray/mpArray`). Each record has `Param` (task and boot type,
+  `mGsfNo`, `mStatus`), `Shape` (a name, facing checks, an area `mpZone`: a prism of `mVertex`
+  corners with `mBottom` and `mHeight`, or a box or cylinder, and `mZoneBoundingBox`) and `Arg`:
+  `mStageNo`, `mPosNo`, `mFadeType`, `mTouchType`, `mFlagNo`. `mStageNo` and `mPosNo` are the
+  destination stage and the record number in that stage's entry file (`stNNN` in `game_main.arc`):
+  Gran Soren's (stage 220 and 230) record 0 leads to stage 100 entry 7, the west-gate exit used in
+  all earlier trials. The open world has 27 door records, 57 entry points.
+- **Touch types seen:** 27, 28, 29, 31 and 33. Records with 33 have no facing check
+  (`AngleFlag` false) and `mBootType` 4; one of them (record 5, to stage 300 entry 0) is a large
+  area. Used here as the walk-in kind.
+- **Appending records works.** `xfs_array.append_element` copies one element of an object array,
+  gives its objects the next instance numbers (the header's count is the number of objects, numbered
+  in file order), and grows the array count and the enclosing lengths. D1: door record 27 added to
+  `st100_door` (a copy of record 5 with a 800 by 800 area on the west-gate arrival point) leading to
+  stage 100 entry 57, a new record appended to `st100` at shipped entry 9's position. In game the
+  party arrived outside the gate, the screen loaded at once, and the party stood at the new entry
+  point (local 9365, 36453, 8376: the control position of GATE9). So a longer door array, a longer
+  entry array and a door to the same stage are all accepted.
+- **Onto new land and back.** NC45: the same door, entry 57 on new land in 51m60n at
+  (104000, 38405, 14000): the party arrived on the new land with both pawns
+  (`private/native-trial/NC45_door_arrival.jpg`). NC46 adds door record 28, an area on the new land
+  1,500 units north of the arrival, leading to shipped entry 9: stepping into it loaded and put the
+  party at entry 9. A door area on new land therefore works like one on shipped ground.
+- **Debug note.** The local `tp` helper pins the position for four seconds; the fall speed builds
+  up meanwhile and the player drops through the ground afterwards. `jump` (one write) does not.
+- Not tried: a door with a prompt (touch 29) and facing check, door models, doors from other
+  stages onto new land (the file side is the same), entry numbers above 57 in other stages.
+

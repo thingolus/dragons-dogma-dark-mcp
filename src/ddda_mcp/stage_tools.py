@@ -66,6 +66,20 @@ class StartPointEdit(Contract):
     snap_to_ground: bool = False
 
 
+class DoorArea(Contract):
+    center: Annotated[list[Coordinate], Field(min_length=3, max_length=3)]
+    size: Annotated[list[Annotated[float, Field(ge=50, le=20000)]], Field(min_length=2, max_length=2)] = [400.0, 400.0]
+    height: Annotated[float, Field(ge=50, le=20000)] = 400.0
+    turn: Annotated[float, Field(ge=-3.1415927, le=3.1415927)] = 0.0
+
+
+class DoorArrival(Contract):
+    record: Annotated[StrictInt, Field(ge=0, le=254)] | None = None
+    position: Annotated[list[Coordinate], Field(min_length=3, max_length=3)] | None = None
+    angle: Annotated[float, Field(ge=-3.1415927, le=3.1415927)] = 0.0
+    snap_to_ground: bool = False
+
+
 class CollisionRegion(Contract):
     x: Coordinate
     z: Coordinate
@@ -716,6 +730,49 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("edit_start_points", run)
+
+    @mcp.tool(annotations=Read)
+    async def inspect_doors(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:
+        """List a stage's doors (records of stNNN_door in its master archive): the stage and entry point number each leads to, its touch type, area name, number of corners and bounds. Entry point numbers are the entry records export_stage_scene lists for the destination stage."""
+
+        def run():
+            from .entrances import stage_doors
+
+            return stage_doors(app.config, stage)
+
+        return await app.invoke("inspect_doors", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_entrance(
+        door_stage: Annotated[int, Field(ge=0, le=999)],
+        area: DoorArea,
+        to_stage: Annotated[int, Field(ge=0, le=999)],
+        arrival: DoorArrival,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Add an entrance: a walk-in door area in door_stage (a box of size [along x, along z] and height standing on center, turned by turn radians) that takes the party to an entry point of to_stage. arrival is either record (an existing entry point) or position [x, y, z] with angle, which adds a new entry point with the next record number (snap_to_ground puts it on the nearest collision surface). One door record is appended to the stage's door file and, for a new arrival, one entry record to the destination's entry file in the shared game_main.arc; both are copies of an existing record with these fields set, and nothing else changes. No door model or prompt is added: the party is taken as soon as the player stands in the area, so keep it clear of any entry point that leads to it. Returns private repacked archives with an offline check verdict; base_archives continues from earlier candidates of the same archives. Verified in game on the open world (11 December 2026): an added door beside Gran Soren's west gate led to an added entry point, on shipped ground and on new land, and an added door on new land led back."""
+
+        def run():
+            from .common import ToolFailure
+            from .entrances import add_entrance as build
+
+            app.config.require_development()
+            choice = arrival.model_dump(exclude_none=True)
+            if ("record" in choice) == ("position" in choice):
+                raise ToolFailure("invalid_parameters", "arrival is either record or position.")
+            if "record" in choice:
+                choice = {"record": choice["record"]}
+            return build(
+                app.assets,
+                app.config,
+                door_stage,
+                area.model_dump(),
+                to_stage,
+                choice,
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+
+        return await app.invoke("add_entrance", run)
 
     @mcp.tool(annotations=Read)
     async def inspect_place_areas(stage: Annotated[int, Field(ge=0, le=999)]) -> Result:

@@ -1866,6 +1866,80 @@ def way_tiles_over(m0, n0, cells_m, cells_n):
     return tiles
 
 
+def _land_entrance(assets, config, spec, block, archives):
+    """The entrance step of new_land: a door on shipped ground to a new entry point on the block, and a way back."""
+    from .entrances import add_entrance
+    from .stage_scene import GRID_BASE, GRID_SCALE
+
+    entrance = spec["entrance"]
+    if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
+        invalid("entrance needs door: {stage, center, size, height, turn}.")
+    door = dict(entrance["door"])
+    door_stage = door.pop("stage", 100)
+    m0, n0 = parse_cell(spec["cell"])
+    surfaces = [new_cell_surface(assets, c["repacked_archive_id"]) for c in block["cells"]]
+
+    def ground(x, z, what):
+        found = []
+        for (ox, oz), surface in surfaces:
+            found += surface(x - ox, z - oz)
+        if not found:
+            invalid(f"{what} is not on the new land.")
+        return max(found)
+
+    arrive = entrance.get("arrive") or [GRID_SCALE * (n0 - GRID_BASE) + 5000.0, GRID_SCALE * (m0 - GRID_BASE) + 5000.0]
+    if not (isinstance(arrive, list) and len(arrive) == 2 and all(isinstance(v, (int, float)) for v in arrive)):
+        invalid("entrance.arrive is [x, z] on the new land.")
+    ax, az = float(arrive[0]), float(arrive[1])
+    targets = ("nativePC/rom/game_main.arc", "nativePC/rom/stage/stage100/stage100.arc")
+
+    def bases():
+        return [(a["target"], a["repacked_archive_id"]) for a in archives if a["target"] in targets]
+
+    def merge(rows):
+        named = {a["target"] for a in rows}
+        return [a for a in archives if a["target"] not in named] + [{**a, "shipped": True} for a in rows]
+
+    way_in = add_entrance(
+        assets,
+        config,
+        door_stage,
+        door,
+        100,
+        {"position": [ax, ground(ax, az, "The arrival") + 5.0, az], "angle": entrance.get("angle", 0.0)},
+        base_archives=[b for b in bases() if door_stage == 100 or b[0] == targets[0]],
+    )
+    archives = merge(way_in["archives"])
+    result = {"door": way_in["door"], "arrival": way_in["arrival"]}
+    back = entrance.get("back")
+    if back is not None:
+        if not isinstance(back, dict) or not isinstance(back.get("at"), list) or len(back["at"]) != 2:
+            invalid("entrance.back needs at: [x, z] on the new land, and to_stage and to_entry.")
+        bx, bz = float(back["at"][0]), float(back["at"][1])
+        size = back.get("size", [500.0, 500.0])
+        if not isinstance(size, list) or len(size) != 2:
+            invalid("entrance.back.size is [along x, along z].")
+        if math.hypot(bx - ax, bz - az) < max(size) + 200:
+            invalid("The way back is too close to the arrival: the party would walk straight back out.")
+        corners = [ground(bx + u * size[0] / 2, bz + v * size[1] / 2, "The way back") for u in (-1, 0, 1) for v in (-1, 0, 1)]
+        way_back = add_entrance(
+            assets,
+            config,
+            100,
+            {"center": [bx, min(corners) - 100.0, bz], "size": size, "height": max(corners) - min(corners) + 700.0, "turn": back.get("turn", 0.0)},
+            back.get("to_stage", 100),
+            {"record": back.get("to_entry")},
+            base_archives=bases(),
+        )
+        archives = merge(way_back["archives"])
+        result["back"] = {"door": way_back["door"], "arrival": way_back["arrival"]}
+    result["verified"] = (
+        "In game (11 December 2026, NC45, NC46): a walk-in door beside Gran Soren's west gate took the party "
+        "to a new entry point on new land in 51m60n, and a door on the new land took it back to shipped ground."
+    )
+    return result, archives
+
+
 def new_land(assets, config, spec):
     """New land in one go: a block of new cells, optionally a copied layout, and waypoint tiles over it.
 
@@ -1877,6 +1951,9 @@ def new_land(assets, config, spec):
     group be out at all hours). Enemy and NPC sets are written the way shipped cells hold them, but in
     game none appeared on new land (11 December 2026, NC36-NC39): the report carries a warning;
     name: a place name (or {text, texts, radius}) shown over the block (place_areas.name_place);
+    entrance: {door: {stage, center [x, y, z], size, height, turn}, arrive [x, z], angle, back: {at [x, z],
+    to_stage, to_entry, size}}: a walk-in door area in any stage that leads to a new entry point on the
+    block, and optionally a door area on the block leading back to an existing entry point (entrances.py);
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
@@ -1890,6 +1967,7 @@ def new_land(assets, config, spec):
     )
     planned += len(spec.get("layouts") or []) + bool(spec.get("layout_donor")) + len(spec.get("props") or [])
     planned += 3 if spec.get("name") else 0
+    planned += 2 if spec.get("entrance") else 0
     if planned > MAX_TRIAL_ARCHIVES:
         invalid(
             f"This new land would need {planned} archives before waypoints; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
@@ -2053,6 +2131,9 @@ def new_land(assets, config, spec):
         )
         named = {a["target"] for a in report["name"]["archives"]}
         archives = [a for a in archives if a["target"] not in named] + report["name"]["archives"]
+    if spec.get("entrance"):
+        report["entrance"], archives = _land_entrance(assets, config, spec, block, archives)
+        within_budget(len(archives), "The cells, layouts, objects, name and entrance")
     if spec.get("waypoints"):
         m0, n0 = parse_cell(spec["cell"])
         ground = [c["repacked_archive_id"] for c in block["cells"]]

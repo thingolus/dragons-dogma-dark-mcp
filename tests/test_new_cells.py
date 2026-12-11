@@ -1348,3 +1348,51 @@ def test_hosted_ground_can_take_the_donors_material_into_the_hosts_model_and_mat
     bound = {m["name"]: [t["path"] for t in m["textures"]] for m in material_summary(mrl, model["materials"])["materials"]}
     assert bound[ground["material"]] == [texture]
     assert sum(1 for r in rows if r["type_hash"] == TEX and r["name"] == texture) == 1  # not duplicated
+
+
+def test_new_land_gets_a_door_in_and_a_door_back(development):
+    from test_stage_check import archive
+    from xfs_fixture import door_file, door_record, entry_file
+
+    from ddda_mcp.assets import arc_table, unpack_entry
+    from ddda_mcp.game_parameters import parse
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    rom = development.game / "nativePC/rom"
+    master = rom / "stage/stage100/stage100.arc"
+    raw = master.read_bytes()
+    kept = [(r["name"], r["type_hash"], unpack_entry(raw, r)) for r in arc_table(raw)]
+    square = [(0.0, 400.0), (400.0, 400.0), (400.0, 0.0), (0.0, 0.0)]
+    doors = door_file([door_record(200, 0, square, 0.0, 300.0)])
+    master.write_bytes(archive(kept + [("scr/st100/etc/st100_door", 0x65B275E5, doors)]))
+    (rom / "game_main.arc").write_bytes(
+        archive([("scr/st100/etc/st100", 0x671F21DA, entry_file([(20001.0, 0.5, 10001.0, 0.0, 50.0)]))])
+    )
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "50m51n", "donor_cell": "51m52n", "base_height": 10.0, "edge_blend": 0}
+    entrance = {
+        "door": {"center": [20001.0, 0.0, 10600.0]},
+        "arrive": [13000.0, 4000.0],
+        "back": {"at": [15000.0, 4000.0], "to_entry": 0},
+    }
+    report = new_land(assets, development, {**spec, "entrance": entrance})
+    made = report["entrance"]
+    assert made["arrival"]["record"] == 1 and made["arrival"]["position"] == [13000.0, 15.0, 4000.0]
+    assert made["door"]["to_entry"] == 1 and made["back"]["door"]["to_entry"] == 0
+    by_target = {a["target"]: a["repacked_archive_id"] for a in report["archives"]}
+    assert len(by_target) == len(report["archives"])
+    _, stage = assets.read(by_target["nativePC/rom/stage/stage100/stage100.arc"], "asset_archive")
+    row = next(r for r in arc_table(stage) if r["name"].endswith("st100_door"))
+    fields = {f.path: f.value for f in parse(unpack_entry(stage, row))[1]}
+    assert [fields[f"$/1:mArray/1:mpArray/{i}/2:Arg/1:mPosNo"] for i in range(3)] == [0, 1, 0]
+    # the far terrain and any other step's changes to the stage archive are still there
+    assert {r["name"] for r in arc_table(stage)} >= {name for name, _kind, _payload in kept}
+    assert "nativePC/rom/game_main.arc" in by_target
+    for bad in (
+        {**entrance, "arrive": [90000.0, 90000.0]},
+        {**entrance, "back": {"at": [13100.0, 4000.0], "to_entry": 0}},
+        {"arrive": [13000.0, 4000.0]},
+    ):
+        with pytest.raises(ToolFailure):
+            new_land(assets, development, {**spec, "entrance": bad})
