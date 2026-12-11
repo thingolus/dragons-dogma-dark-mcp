@@ -910,6 +910,13 @@ grass and a goblin pack on its hill. Objects need a shipped cell
 nearby whose detail archive holds layouts: 60m53n found one (61m52n),
 60m54n did not and is refused for `props`.
 
+`far_view` (off unless set) adds a coarse copy of the new ground, 17 by
+17 points a cell and 150 lower, to the region models and to the world
+far model `st100_all00`, which are what the game draws of cells that
+are not loaded. Areas built with it loaded and played as before (NC93,
+NC98). Whether the area is then seen from far away is not established:
+no steady viewpoint three cells away could be reached in the trials.
+
 Put the arrival point on the cell nearest shipped land. Arriving
 directly on 60m54n, the island's outer cell, left the game on its
 loading screen (NC88, NC91, NC92), while arriving on 60m53n and walking

@@ -30,6 +30,7 @@ def invalid(message):
 
 
 AREA_FOLDER = "nativePC/rom/stage/stage100/area"
+STAGE_ARCHIVE = "nativePC/rom/stage/stage100/stage100.arc"
 
 
 def lower_area_models(assets, config, rect, ground, margin=150.0, reach=2600.0, step=312.5):
@@ -138,6 +139,119 @@ def lower_area_models(assets, config, rect, ground, margin=150.0, reach=2600.0, 
                 "shipped": True,
                 "region_vertices_moved": moved,
                 "largest_drop": drop,
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+            }
+        )
+    return made
+
+
+def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.0, points=17, uv_repeat=4.0):
+    """Add a coarse copy of rebuilt cells' ground to the region models and the world far model.
+
+    The region models (see lower_area_models) are what the game draws of land whose cells are not
+    loaded. For each region model whose box holds a rebuilt cell, one mesh per cell is appended:
+    `points` by `points` heights of the new ground, `margin` lower so the cell's own ground covers
+    it once loaded, in the material of the region mesh that binds a grass texture, or else of its
+    largest writable mesh. cells is [(m, n)]; ground(x, z) gives the new height or None.
+    base_archives [(target, archive id)] continues from region archives already changed.
+    Returns one archive per region model changed.
+    """
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE, refit_static_bounds
+    from .mrl import material_summary
+    from .new_cells import FAR_TERRAIN_MODEL, MOD_TYPE, MRL_TYPE
+    from .stage_check import validate
+    from .terrain import append_ground
+
+    bases = dict(base_archives)
+    grids = {}
+    for m, n in cells:
+        cx, cz = 10000.0 * (n - 50), 10000.0 * (m - 50)
+        step = 10000.0 / (points - 1)
+        rows = [[ground(cx + c * step, cz + r * step) for c in range(points)] for r in range(points)]
+        if all(v is not None for row in rows for v in row):
+            grids[(m, n)] = ((cx, cz), [[v - margin for v in row] for row in rows])
+    folder = config.game / AREA_FOLDER
+    made = []
+    # The region models are drawn for the region the player is in; the world far model in
+    # stage100.arc is what shows of everything else (in game, NC96: with the region models alone
+    # an island was not seen from a coast three cells away).
+    world = config.game / STAGE_ARCHIVE
+    paths = (
+        [(f"{AREA_FOLDER}/{p.name}", p) for p in sorted(folder.glob("area_index*.arc"))]
+        if folder.is_dir()
+        else []
+    )
+    if world.is_file():
+        paths.append((STAGE_ARCHIVE, world))
+    for target, path in paths if grids else ():
+        installed = path.read_bytes()
+        opened = {"artifact_id": bases[target]} if target in bases else None
+        current = assets.read(bases[target], "asset_archive")[1] if target in bases else installed
+        rows = arc_table(current)
+        replacements, added = [], []
+        for row in rows:
+            if row["type_hash"] != MOD_TYPE:
+                continue
+            if target == STAGE_ARCHIVE and not row["name"].endswith(FAR_TERRAIN_MODEL):
+                continue
+            original = unpack_entry(current, row)
+            summary = model_summary(original)
+            inside = [
+                key
+                for key, ((cx, cz), _grid) in grids.items()
+                if summary["box_min"][0] <= cx
+                and cx + 10000.0 <= summary["box_max"][0]
+                and summary["box_min"][2] <= cz
+                and cz + 10000.0 <= summary["box_max"][2]
+            ]
+            writable = [
+                mesh for mesh in summary["meshes"] if WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]
+            ]
+            if not inside or not writable:
+                continue
+            template = max(writable, key=lambda mesh: mesh.get("vertices", 0))
+            mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"] == row["name"]), None)
+            if mrl_row is not None:
+                bound = {
+                    entry["name"]: " ".join((b["path"] or "").lower() for b in entry["textures"])
+                    for entry in material_summary(unpack_entry(current, mrl_row), summary["materials"])[
+                        "materials"
+                    ]
+                }
+                grassy = [mesh for mesh in writable if "grass" in bound.get(mesh.get("material"), "")]
+                if grassy:
+                    template = max(grassy, key=lambda mesh: mesh.get("vertices", 0))
+            model = original
+            for key in sorted(inside):
+                origin, grid = grids[key]
+                model, _parts = append_ground(model, grid, origin, uv_repeat, {"template": template["mesh"]})
+                added.append(f"{key[0]}m{key[1]}n")
+            model = refit_static_bounds(model)
+            blob = assets.blob(model, {"format": "ddda_far_terrain_v1"})
+            replacements.append(
+                {
+                    "index": row["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": hashlib.sha256(original).hexdigest(),
+                }
+            )
+        if not replacements:
+            continue
+        opened = opened or assets.open(target)
+        packed = assets.repack(opened["artifact_id"], replacements)
+        _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+        check = validate(raw, installed)
+        made.append(
+            {
+                "target": target,
+                "repacked_archive_id": packed["artifact_id"],
+                "shipped": True,
+                "far_view_cells": sorted(set(added)),
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
             }
@@ -276,7 +390,9 @@ def scenery_area(assets, config, spec):
     [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
     uv_repeat (default 8), materials ("auto" for the cell's grass and rock by `slope`);
     ground_from (a shipped cell such as "50m46n": the ground is drawn in that cell's grass and
-    rock instead of the area's own material, with the textures they need);
+    rock instead of the area's own material, with the textures they need); far_view (default
+    off) adds a coarse copy of the new ground to the region models and the world far model, so
+    that it may be seen from a distance (builds and loads in game; not confirmed at a distance);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
     to_entry, size}} and guards [{set, at, radius, any_hour, cell}] as in new_land, except that here
     enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have
@@ -308,7 +424,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props", "name", "ground_from",
+        "max_slope", "walkable", "props", "name", "ground_from", "far_view",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -362,7 +478,11 @@ def scenery_area(assets, config, spec):
             found = ground_heights(config, 100, x, z, height_cache)["heights"]
             return max(found) if found else None
 
-        around = {parse_cell(c) for c in listing["built_cells"] if c not in listing["scenery_cells"] and c not in block}
+        around = {
+            parse_cell(c)
+            for c in listing["built_cells"]
+            if c not in listing["scenery_cells"] and c not in block
+        }
         joined = border_height(m_range, n_range, around, installed)
         if joined is None:
             invalid(
@@ -430,11 +550,22 @@ def scenery_area(assets, config, spec):
 
     region_models = lower_area_models(assets, config, (x0, z0, x1, z1), ground_or_none)
     archives += region_models
+    far_view = []
+    if spec.get("far_view"):
+        far_view = far_view_models(
+            assets,
+            config,
+            [parse_cell(c) for c in block],
+            ground_or_none,
+            [(a["target"], a["repacked_archive_id"]) for a in archives],
+        )
+        archives = [a for a in archives if a["target"] not in {f["target"] for f in far_view}] + far_view
     report = {
         "cells": block,
         "region_models_lowered": [
             {k: a[k] for k in ("target", "region_vertices_moved", "largest_drop")} for a in region_models
         ],
+        "far_view": [{k: a[k] for k in ("target", "far_view_cells")} for a in far_view],
         "region": region["region"],
         "edge_blend": region["edge_blend"],
         "warnings": list(region["warnings"]),
@@ -443,7 +574,11 @@ def scenery_area(assets, config, spec):
         parse_cell(c) for c in listing["built_cells"] if c not in listing["scenery_cells"] and c not in block
     }
     if joined:
-        report["base_height"] = {"height": round(joined[0], 1), "from_side": joined[1], "level_places": joined[2]}
+        report["base_height"] = {
+            "height": round(joined[0], 1),
+            "from_side": joined[1],
+            "level_places": joined[2],
+        }
     report["borders"] = walked_borders(
         [m0, m0 + cells_m - 1], [n0, n0 + cells_n - 1], walked_cells, ground_or_none
     )

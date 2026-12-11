@@ -1687,6 +1687,17 @@ engine's origin shifts (world z 20,000 is the border):
   the cell (tried with a temporary option, not kept) showed nothing on the cell. (3) Arriving
   by door directly on 60m54n never finished loading: with objects, without, and with all 73
   area textures loose. Arriving on 60m53n and walking onto 60m54n works. Cause not found.
+- NC93-NC98, far view. No region model has geometry over the sea cells and the world far
+  model `st100_all00` (stage100.arc, eight meshes, all in a writable format) has none within
+  20,000 of the island, so an island is not drawn from a distance. `far_view_models` appends a
+  17 by 17 copy of each rebuilt cell's ground, 150 lower, to every region model whose box holds
+  the cell and to `st100_all00`. With the region models alone (NC96) the sea towards the island
+  was empty from entry point 39 at 21,955 / 132,344. With the far model too (NC98) the game
+  loads and the island plays as before; the view from the coast could not be repeated (the walk
+  helper ends between rocks facing inland, mouse turns of the camera jump), so whether the
+  island shows is open. Entry points for doors are the records of `st100` in game_main.arc
+  (entry 82 of the start-point listing), not those of the restart file, which has its own
+  numbering: to_entry 39 is 21,955 / 32,314 / 132,344.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

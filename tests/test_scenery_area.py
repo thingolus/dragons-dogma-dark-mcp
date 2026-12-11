@@ -297,3 +297,44 @@ def test_ground_from_draws_the_area_in_another_cells_grass_and_rock(development)
     assert report["ground_from"] == "51m53n" and report["loose_textures"] == []  # no area packs in this world
     with pytest.raises(ToolFailure, match="no terrain archive"):
         scenery_area(assets, development, {"cell": "51m52n", "base_height": 250.0, "ground_from": "40m40n"})
+
+
+def test_far_view_adds_a_coarse_copy_of_the_ground_to_models_that_span_the_cell(development):
+    from test_stage_check import archive as plain_archive
+
+    from ddda_mcp.mod_write import refit_static_bounds
+    from ddda_mcp.scenery_area import STAGE_ARCHIVE, far_view_models
+    from ddda_mcp.terrain import append_ground
+
+    open_world(development)
+    shipped = (development.game / CELL).read_bytes()
+    row = next(r for r in arc_table(shipped) if r["type_hash"] == MOD_TYPE)
+    # a model spanning cell 50m50n stands in for the world far model
+    model, _parts = append_ground(
+        unpack_entry(shipped, row), [[0.0, 0.0], [0.0, 0.0]], (0.0, 0.0), 1.0, {"template": 0}
+    )
+    model = refit_static_bounds(model)
+    back = chr(92)
+    master = development.game / STAGE_ARCHIVE
+    kept = [
+        (r["name"], r["type_hash"], unpack_entry(master.read_bytes(), r))
+        for r in arc_table(master.read_bytes())
+    ]
+    kept = [e for e in kept if not e[0].endswith("st100_all00")]
+    master.write_bytes(
+        plain_archive(kept + [(back.join(["scr", "st100", "model", "st100_all00"]), MOD_TYPE, model)])
+    )
+    assets = Assets(development, Artifacts(development))
+    before = model_summary(model)
+    made = far_view_models(assets, development, [(50, 50)], lambda x, z: 400.0)
+    (entry,) = [a for a in made if a["target"] == STAGE_ARCHIVE]
+    assert entry["far_view_cells"] == ["50m50n"]
+    raw = assets.read(entry["repacked_archive_id"], "asset_archive")[1]
+    after = model_summary(
+        unpack_entry(raw, next(r for r in arc_table(raw) if r["name"].endswith("st100_all00")))
+    )
+    assert len(after["meshes"]) == len(before["meshes"]) + 1
+    assert after["meshes"][-1]["vertices"] == 17 * 17 and after["box_max"][1] >= 250.0
+    # a cell the model does not span, or ground that is missing, adds nothing
+    assert far_view_models(assets, development, [(60, 60)], lambda x, z: 400.0) == []
+    assert far_view_models(assets, development, [(50, 50)], lambda x, z: None) == []

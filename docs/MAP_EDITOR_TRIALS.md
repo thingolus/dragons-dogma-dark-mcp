@@ -173,6 +173,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The same island, arrival point on the outer cell 60m54n (with objects; without; with all 73 loose area textures) | The loading screen never ends, three times | NC88, NC91, NC92 |
 | Objects of 60m54n hosted two cells away in 61m52n | None on the cell when standing on it | NC89 |
 | Island edge beside an empty cell, after the border fix | Grass runs down into the water; before, the border row stood up as a rock rim | NC89, NC90 |
+| Island with `far_view` (region models only, NC96; with the world far model too, NC98), looked for from entry point 39, three cells north | NC96: open sea where the island lies. NC98: loads and plays; no usable view towards the island was reached, so not established | NC93-NC98 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 
