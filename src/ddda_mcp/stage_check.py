@@ -408,11 +408,40 @@ def preflight(config, assets, pairs):
 
     # 32: a new area joined to the world (cells, layout, new and extended waypoint tiles) needs more
     # than the 16 an edit of existing archives does; the journaled profile itself takes 128 files.
-    if not 1 <= len(pairs) <= 32 or len({target for target, _ in pairs}) != len(pairs):
-        raise ToolFailure("invalid_parameters", "Give 1-32 distinct target archives.")
+    loose = [pair for pair in pairs if str(pair[0]).lower().endswith(".tex")]
+    archives = len(pairs) - len(loose)
+    if not 1 <= archives <= 32 or len(loose) > 96 or len({target for target, _ in pairs}) != len(pairs):
+        raise ToolFailure("invalid_parameters", "Give 1-32 distinct target archives (and up to 96 loose textures).")
     reports, ok = [], True
     for target, asset_id in pairs:
         name = relative_name(target)
+        if name.lower().endswith(".tex"):
+            # A loose copy of an area-pack texture (new_cells.area_texture_files): a new file whose
+            # bytes must be the installed pack's entry of that name.
+            from .assets import arc_table, unpack_entry
+            from .new_cells import LOOSE_TEXTURE, LOOSE_TEXTURE_ROOT
+
+            data, raw = assets.read(asset_id)
+            problems = []
+            if data.get("format") != LOOSE_TEXTURE or data.get("game_path") != name:
+                problems.append("not a loose area texture built for this path")
+            if not name.startswith(LOOSE_TEXTURE_ROOT) or ".." in name:
+                problems.append("loose textures go under " + LOOSE_TEXTURE_ROOT)
+            if contained(config.game, config.game / name).exists():
+                problems.append("a file already exists at this path")
+            pack = config.game / str(data.get("pack") or "")
+            source = None
+            if not problems and pack.is_file():
+                packed = pack.read_bytes()
+                row = next((r for r in arc_table(packed) if r["name"] == data.get("entry")), None)
+                source = unpack_entry(packed, row) if row else None
+            if not problems and source != raw:
+                problems.append("the bytes are not the installed area pack's entry")
+            ok = ok and not problems
+            reports.append(
+                {"target": name, "asset": asset_id, "problems": problems, "verdict": "clean", "new_file": True, "loose": True}
+            )
+            continue
         data, raw = assets.read(asset_id, "asset_archive")
         path = contained(config.game, config.game / name)
         if data.get("format") == "ddda_new_archive_v1":

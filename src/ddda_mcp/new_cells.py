@@ -489,6 +489,7 @@ def new_world_cells(
     materials=None,
     slope=0.6,
     shape_from=None,
+    host=True,
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -590,7 +591,7 @@ def new_world_cells(
         config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend, shape_from
     )
 
-    reports = []
+    reports, hosted = [], []
     for m, n in block:
         new_id = f"{m}m{n}n"
         r0, c0 = STEPS * (m - m0), STEPS * (n - n0)
@@ -630,8 +631,10 @@ def new_world_cells(
             entries.append((rename(mrl_row["name"]), MRL_TYPE, mrl, mrl_row["quality"]))
         entries.append((rename(model_row["name"]), MOD_TYPE, model, model_row["quality"]))
         entries.append((rename(h_row["name"]), SBC_TYPE, h_new, h_row["quality"]))
+        e_new = generated(e_row)[0] if e_row else None
         if e_row:
-            entries.append((rename(e_row["name"]), SBC_TYPE, generated(e_row)[0], e_row["quality"]))
+            entries.append((rename(e_row["name"]), SBC_TYPE, e_new, e_row["quality"]))
+        hosted.append((m, n, h_new, e_new))
         raw = build_archive(entries)
         table = arc_table(raw)
         for (name, kind, payload, *_rest), row in zip(entries, table, strict=True):
@@ -662,8 +665,10 @@ def new_world_cells(
                 "collision_triangles": h_stats.get("triangles"),
             }
         )
+    hosts = host_collision(assets, config, hosted) if host else []
     return {
         "cells": reports,
+        "collision_hosts": hosts,
         "block": {"first": f"{m0}m{n0}n", "cells_m": cells_m, "cells_n": cells_n},
         "donor": donor_id,
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
@@ -673,11 +678,173 @@ def new_world_cells(
         "donor_parts_missing": [
             name for name, row in (("material", mrl_row), ("second collision", e_row)) if row is None
         ],
-        "limitations": "New paths: the game must load terrain archives for cells it registers but had no file for, "
-        "which is untested. No placements, waypoints, effects, sounds, far-distance model or map tile; textures come "
-        "from the donor's own archive, base colours from the shared area archives.",
+        "limitations": "In-game (11 December 2026): the game draws a new cell's model but never reads its "
+        "collision files, so each new cell's collision is also appended to the nearest shipped cell's collision "
+        "(collision_hosts), which is what the player stands on. Arriving inside a new cell needs the area "
+        "textures as loose files (area_texture_files). No placements, waypoints, effects, sounds, far-distance "
+        "model or map tile unless added by the other new-land steps.",
         "native_acceptance": "unverified",
     }
+
+
+AREA_TEXTURE_PACKS = tuple(f"nativePC/rom/stage/stage100/area/area_index{n:02d}_high.arc" for n in range(6))
+LOOSE_TEXTURE = "ddda_loose_texture_v1"
+LOOSE_TEXTURE_ROOT = "nativePC/scr/st100/model/textures/"
+
+
+def area_texture_files(assets, config):
+    """The open world's area-pack textures as loose files: [{target, repacked_archive_id, loose}].
+
+    Terrain base colours stream from area_index*_high.arc, chosen by the region the player is
+    in. Arriving inside a new cell, the game finds no pack loaded for a neighbour's Highest
+    texture, falls back to nativePC/<resource path>.tex and stops with a fatal "Failed open
+    file" when that is missing. In-game (11 December 2026) the 73 textures of the six packs
+    supplied this way let the game arrive and run on new land. The files are copies of the
+    installed packs' entries (about 52 MB), private like every other candidate.
+    """
+    from .assets import arc_table, unpack_entry
+
+    rows, seen = [], set()
+    for relative in AREA_TEXTURE_PACKS:
+        path = config.game / relative
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        for row in arc_table(raw):
+            name = row["name"].replace(chr(92), "/")
+            target = f"nativePC/{name}.tex"
+            if (
+                row["type_hash"] != TEX_TYPE
+                or not target.startswith(LOOSE_TEXTURE_ROOT)
+                or target.lower() in seen
+            ):
+                continue
+            seen.add(target.lower())
+            blob = assets.blob(
+                unpack_entry(raw, row),
+                {"format": LOOSE_TEXTURE, "game_path": target, "pack": relative, "entry": row["name"]},
+            )
+            rows.append({"target": target, "repacked_archive_id": blob["artifact_id"], "loose": True})
+    return rows  # empty when the installation has no area packs
+
+
+def host_collision(assets, config, cells):
+    """Append new cells' collision to the nearest shipped cells' collision files.
+
+    cells is [(m, n, walked-on sbc bytes, detailed sbc bytes or None)]. The game reads collision
+    only for cells it shipped with (in-game: an invalid collision file in a new cell does not even
+    stall the load, and the player falls through a valid one), but collision is cell-local without
+    bounds and an appended part is accepted. So each new cell's triangles go into its nearest
+    shipped cell's files as one part, offset by whole cells, in that file's plain-ground surface
+    group. Returns one repacked archive per host. The host must be loaded for the ground to hold,
+    which is established for a direct neighbour only.
+    """
+    import hashlib
+    import struct
+
+    from .assets import arc_table, unpack_entry
+    from .sbc import append_collision_part, collision_triangles, collision_vertices, parse_sbc
+    from .stage_check import validate
+
+    built = {
+        (int(match.group(1)), int(match.group(2)))
+        for path in (config.game / "nativePC/rom/stage/stage100/split").glob("m*/n*/st100_*.arc")
+        if (match := re.fullmatch(r"st100_(\d{2})m(\d{2})n\.arc", path.name))
+    }
+    if not built:
+        invalid("No shipped open-world cell was found to host the new collision.")
+    usable = {}
+
+    def can_host(cell):
+        if cell not in usable:
+            path = config.game / cell_target(*cell)
+            usable[cell] = any(
+                r["type_hash"] == SBC_TYPE and f"st100h_{cell[0]}m{cell[1]}n" in r["name"]
+                for r in arc_table(path.read_bytes())
+            )
+        return usable[cell]
+
+    by_host = {}
+    for m, n, h_raw, e_raw in cells:
+        nearest = sorted(
+            built, key=lambda c: (max(abs(c[0] - m), abs(c[1] - n)), abs(c[0] - m) + abs(c[1] - n), c)
+        )
+        host = next((c for c in nearest if can_host(c)), None)
+        if host is None:
+            invalid(
+                "No shipped open-world cell with walked-on collision was found to host the new collision."
+            )
+        by_host.setdefault(host, []).append((m, n, h_raw, e_raw))
+    reports = []
+    for (hm, hn), items in sorted(by_host.items()):
+        target = cell_target(hm, hn)
+        opened = assets.open(target)
+        _data, installed = assets.read(opened["artifact_id"], "asset_archive")
+        replacements, counts = [], {}
+        for letter, pick in (("h", 2), ("e", 3)):
+            row = next(
+                (
+                    r
+                    for r in arc_table(installed)
+                    if r["type_hash"] == SBC_TYPE and f"st100{letter}_{hm}m{hn}n" in r["name"]
+                ),
+                None,
+            )
+            sources = [(m, n, item) for m, n, *rest in items if (item := (rest[pick - 2])) is not None]
+            if row is None or not sources:
+                continue
+            original = unpack_entry(installed, row)
+            out = original
+            for m, n, source in sources:
+                model = parse_sbc(out)
+                words = [
+                    struct.unpack_from("<I", out, model["groups_off"] + 32 * g)[0]
+                    for g in range(model["group_count"])
+                ]
+                if 1 in words:
+                    group = words.index(1)  # plain ground, the group the new cell's own file uses
+                else:
+                    used = Counter(f["group"] for f in collision_faces_of(out, model))
+                    group = used.most_common(1)[0][0] if used else 0
+                parsed = parse_sbc(source)
+                dx, dz = CELL * (n - hn), CELL * (m - hm)
+                vertices = [(x + dx, y, z + dz) for x, y, z in collision_vertices(source, parsed)]
+                triangles = [tri["indices"] for tri in collision_triangles(source, parsed)]
+                out = append_collision_part(out, vertices, triangles, group_index=group)
+                counts[letter] = counts.get(letter, 0) + len(triangles)
+            blob = assets.blob(out, {"format": "ddda_hosted_collision_v1", "host": f"{hm}m{hn}n"})
+            replacements.append(
+                {
+                    "index": row["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": hashlib.sha256(original).hexdigest(),
+                }
+            )
+        if not replacements:
+            invalid(f"The shipped cell {hm}m{hn}n has no collision file to host new ground.")
+        packed = assets.repack(opened["artifact_id"], replacements)
+        _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
+        check = validate(raw, installed, cell_local=True)
+        reports.append(
+            {
+                "cell": f"{hm}m{hn}n",
+                "target": target,
+                "repacked_archive_id": packed["artifact_id"],
+                "shipped": True,
+                "hosts": [f"{m}m{n}n" for m, n, *_ in items],
+                "cells_away": max(max(abs(m - hm), abs(n - hn)) for m, n, *_ in items),
+                "triangles_added": counts,
+                "verdict": check["verdict"],
+                "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+            }
+        )
+    return reports
+
+
+def collision_faces_of(raw, model):
+    from .sbc import collision_faces
+
+    return collision_faces(raw, model)
 
 
 def new_world_cell(
@@ -1208,7 +1375,7 @@ def new_land(assets, config, spec):
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
     )
-    archives = list(block["cells"])
+    archives = list(block["cells"]) + list(block["collision_hosts"])
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}
     layouts = list(spec.get("layouts") or [])
     if spec.get("layout_donor"):
@@ -1404,6 +1571,10 @@ def new_land(assets, config, spec):
         report["map_tiles"] = list(drawn.values())
         archives += report["map_tiles"]
     within_budget(len(archives), "The new land")
+    if spec.get("loose_textures", True) is True:
+        # Arriving inside new land asks for the area packs' textures as loose files (see the function).
+        report["loose_textures"] = area_texture_files(assets, config)
+        archives = archives + report["loose_textures"]
     report["archives"] = archives
     return report
 

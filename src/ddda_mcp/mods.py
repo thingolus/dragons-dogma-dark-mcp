@@ -20,8 +20,13 @@ def target_name(value):
     if not (
         (name.startswith("nativePC/") and name.lower().endswith(".arc"))
         or ("/" not in name and name.lower().endswith((".dll", ".ini")))
+        # loose copies of the open world's area textures, which new land needs (new_cells.area_texture_files)
+        or (name.startswith("nativePC/scr/st100/model/textures/") and name.lower().endswith(".tex"))
     ):
-        raise ToolFailure("mod_target", "Profiles support nativePC ARC files and root DLL/INI files.")
+        raise ToolFailure(
+            "mod_target",
+            "Profiles support nativePC ARC files, root DLL/INI files and loose open-world terrain textures.",
+        )
     return name
 
 

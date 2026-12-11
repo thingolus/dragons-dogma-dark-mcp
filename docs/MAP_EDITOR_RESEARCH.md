@@ -1233,3 +1233,46 @@ New cells:
   m. Non-zero values follow the map of cells with walked-on collision
   closely but not one to one (361 of 418). If the game takes the set of
   cells with collision from this table, a new cell needs an entry here.
+
+## New land works in game (11 December 2026)
+
+Candidates NC14 and NC15: new land in empty cell 51m60n, the Gran Soren west
+gate exit moved inside it. The party arrives, stands and walks across it,
+over a generated hill, with the player's height within a few units of the
+generated ground at every sample.
+
+What it took, each step found by an in-game test:
+
+- The game never reads a new cell's collision files. A valid one gives no
+  ground, and an invalid one (which hangs a shipped cell's load) does not
+  even stall. No data file lists cells with collision (`stage100.arc` and
+  `game_main.arc` were searched), so the list is in the executable.
+- Collision is cell-local without bounds, and an appended part is accepted.
+  The new cell's triangles appended to the shipped neighbour's two
+  collision files, offset by one cell, hold the player (`host_collision`).
+  The same generated heightfield (8,192 triangles in one part) also held
+  the player when placed in shipped 49m47n. Hosting from two or more cells
+  away is not tested.
+- Arriving inside a new cell stopped the game on a neighbour's Highest
+  base-colour texture. The game falls back to a loose file under
+  `nativePC\<resource path>.tex`; the 73 textures of the six area packs
+  supplied that way (`area_texture_files`) let it arrive and run.
+- Waypoint tiles on the new land make no difference to standing on it.
+
+Not working yet on new land: the minimap stays blank, the place name does
+not show (the map screen names the nearest shipped place) and the world-map
+drawing is not visible in an unexplored area.
+
+Other facts from these runs:
+
+- `scr\st100\etc\st100h_` in `stage100.arc` (magic `BBS`) indexes the
+  waypoint tiles, not collision: a 36 by 33 grid on the waypoint tile
+  geometry (origin -200000, -100000; 9,722 by 9,697 units), one u16 per
+  tile, smaller than the tile's node count.
+- No empty cell borders detailed playable ground: every one lies behind
+  backdrop terrain or sea, whose collision is a few dozen large triangles.
+  New land is reached by arriving on it (a start point), not by walking in.
+- Writing the player's position moves the player, but a destination far
+  from loaded ground does not get its collision loaded, and leaving valid
+  ground puts the player back at the last one. Position writes are a
+  debugging aid, not a test of collision.

@@ -420,7 +420,7 @@ def test_new_land_builds_cells_layout_and_waypoints_within_the_trial_limit(devel
     tiles = way_tiles_over(50, 51, 1, 1)
     assert (50, 51) in tiles and len(tiles) <= 4
     assert report["layout"]["verdict"] == "clean" and report["waypoints"]
-    assert len(report["archives"]) == 1 + 1 + len(report["waypoints"]) <= 16
+    assert len(report["archives"]) == 1 + 1 + len(report["collision_hosts"]) + len(report["waypoints"]) <= 16
     assert {t["cell"] for t in report["waypoints"]} | {t["tile"] for t in report["left_out"]} == {
         f"{m}m{n}n" for m, n in tiles
     }
@@ -609,7 +609,9 @@ def test_a_new_cell_gets_a_donor_cells_objects_moved_onto_its_ground(development
             "props": [{"cell": "50m51n", "donor": "50m50n"}],
         },
     )
-    assert land["props"][0]["target"] == cell_sub_target(50, 51) and len(land["archives"]) == 2
+    assert (
+        land["props"][0]["target"] == cell_sub_target(50, 51) and len(land["archives"]) == 3
+    )  # cell, host, props
 
 
 def test_linked_tiles_are_not_linked_twice_and_reach_follows_spacing(development):
@@ -1063,3 +1065,27 @@ def test_repack_keeps_streams_contiguous_in_table_order(development):
     assert rows[0]["offset"] == arc_table(raw)[0]["offset"]
     assert all(b["offset"] == a["offset"] + a["packed_size"] for a, b in zip(rows, rows[1:], strict=False))
     assert len(packed) == rows[-1]["offset"] + rows[-1]["packed_size"]
+
+
+def test_a_new_cells_collision_is_hosted_by_the_nearest_shipped_cell_with_collision(development):
+    from ddda_mcp.new_cells import new_world_cell
+    from ddda_mcp.sbc import collision_vertices, parse_sbc
+
+    config = development
+    open_world(development)  # terrain archives at 51m52n (with collision) and 58m58n (without)
+    assets = Assets(config, Artifacts(config))
+    report = new_world_cell(assets, config, "50m52n", "51m52n", base_height=10.0, edge_blend=0)
+    (host,) = report["collision_hosts"]
+    assert host["cell"] == "51m52n" and host["hosts"] == ["50m52n"] and host["cells_away"] == 1
+    installed = (config.game / host["target"]).read_bytes()
+    _, raw = assets.read(host["repacked_archive_id"], "asset_archive")
+    for before, after in zip(arc_table(installed), arc_table(raw), strict=True):
+        if before["type_hash"] != SBC:
+            assert unpack_entry(installed, before) == unpack_entry(raw, after)
+            continue
+        old, new = parse_sbc(unpack_entry(installed, before)), parse_sbc(unpack_entry(raw, after))
+        assert new["part_count"] == old["part_count"] + 1
+        added = collision_vertices(unpack_entry(raw, after), new)[old["vertex_count"] :]
+        # the new cell lies one cell south of its host: z from -10000 to 0 in the host's coordinates
+        assert min(v[2] for v in added) == -10000.0 and max(v[2] for v in added) == 0.0
+        assert min(v[0] for v in added) == 0.0 and max(v[0] for v in added) == 10000.0
