@@ -1655,6 +1655,14 @@ engine's origin shifts (world z 20,000 is the border):
   back to (17,608, -46,987). `walked_borders` (the `borders` of a scenery area's result) scores
   each such side offline; it gives this stretch as passable and the place on 52m61n where the
   party slid back as not.
+- NC83: 45m51n again with `base_height: "border"` (45,563 chosen from the east side), a place
+  name, enemy set 25 and the objects of 50m46n. Banner "Highmoor" on walking into the circle and
+  the goblins on the hill: both work on a second cell. The objects did not show. 45m51n is one of
+  22 scenery cells that ship a detail archive; its archive has textures and no layouts, and
+  records added to it are not read.
+- NC84: the same with the objects hosted in 46m51n's detail archive, which holds layouts: the
+  trees, bushes and rocks stand on the area. The host is now the nearest cell, the rebuilt one
+  included, whose detail archive already holds layouts.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

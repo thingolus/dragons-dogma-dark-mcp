@@ -116,6 +116,11 @@ def test_objects_for_a_scenery_area_go_into_a_shipped_neighbours_detail_archive(
             ]
         )
     )
+    # The scenery cell ships a detail archive of its own with no layouts in it (22 cells do): in
+    # game (NC83) records added there showed nothing, so it is passed over as a host.
+    own = development.game / cell_sub_target(51, 52)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_bytes(plain_archive([("rom/om/f01/om0511", 0x73850D05, b"ARCS" + bytes(52))]))
     assets = Assets(development, Artifacts(development))
     spec = {
         "cell": "51m52n",

@@ -801,8 +801,10 @@ walks into its circle (NC75).
 The minimap is blank there; `waypoints` adds waypoint tiles with minimap
 textures, but the game showed no sign of reading them. `props` copies a
 donor cell's trees, rocks, buildings and lights onto a cell of the area;
-they are written into a shipped neighbour's detail archive, which is the
-only place the game reads them from (NC70, NC71).
+they are written into the detail archive of the nearest shipped cell that
+already holds object layouts, the only place the game reads them from
+(NC70, NC71; a detail archive with textures only is not read for them
+either, NC83, NC84).
 
 In the viewer (`scripts/stage_viewer.py`) the New land panel has a
 "build scenery area" button. It uses the panel's first cell, block,

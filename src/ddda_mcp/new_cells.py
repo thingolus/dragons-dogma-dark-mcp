@@ -1141,7 +1141,13 @@ def host_objects(assets, config, detail_archive_id, base_archives=(), any_hour=F
         ((m + a, n + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)),
         key=lambda c: (abs(c[0] - m) + abs(c[1] - n), c),
     )
-    host = next((c for c in near if (config.game / cell_sub_target(*c)).is_file()), None)
+    # The host must already hold object layouts. In game (NC83) records added to a rebuilt scenery
+    # cell's own detail archive, which shipped with textures only, showed nothing.
+    def holds_layouts(c):
+        path = config.game / cell_sub_target(*c)
+        return path.is_file() and any(r["type_hash"] == LOT_TYPE for r in arc_table(path.read_bytes()))
+
+    host = next((c for c in [(m, n), *near] if holds_layouts(c)), None)
     if host is None:
         return None
     hm, hn = host
@@ -2761,7 +2767,7 @@ def new_cell_props(
     target = cell_sub_target(m, n)
     if m not in REGISTERED_M or n not in REGISTERED_N:
         invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
-    if (config.game / target).exists():
+    if (config.game / target).exists() and not rebuilt:
         invalid(f"Cell {cell} already has a detail archive.")
     if not set(letters) <= {"p", "t", "s", "e", "n"} or not letters:
         invalid(
