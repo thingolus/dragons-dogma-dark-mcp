@@ -1621,5 +1621,11 @@ rebuilt scenery cell 52m61n and the party walked into it from the arrival 3,000 
   "Ashen Flat". `name_place` now writes the pack (`message_pack.py`), the offline check compares a
   pack candidate table by table with the installed pack, and profiles accept that one loose path.
 
+- NC76: the same on new land (empty cell 51m60n, circle of radius 2,000 at the block's centre,
+  arrival 3,600 away): no band and no text in two runs, the party walking in and across the circle
+  for about 40 seconds. Place areas join enemies and the minimap among the things that do not work
+  on a cell the game ships no files for. The walk helper also steered badly there (it overshot the
+  target and circled), so the crossing was slower than on the scenery cell.
+
 One run of NC74 closed by itself 84 seconds after the game started, before any input; the same
 candidate ran normally on the next start. Not explained.

@@ -441,6 +441,7 @@ def name_place(
         "archives": archives + area["archives"],
         "limitations": "The name goes into a slot the shipped list leaves blank, in the two archives' tables and in "
         "the packed message file, which is where the banner reads it from. Which of two overlapping areas the game "
-        "shows is not known. The banner shows when the party walks into the area, not on arriving inside it.",
+        "shows is not known. The banner shows when the party walks into the area, not on arriving inside it; it showed on a "
+        "rebuilt scenery cell and not on new land over an empty cell.",
         "native_acceptance": "unverified",
     }

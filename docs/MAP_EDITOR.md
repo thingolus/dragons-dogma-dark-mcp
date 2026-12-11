@@ -514,7 +514,7 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | World map drawing | Works; it shows once the player has been there, as everywhere |
 | Enemies and NPCs | Do not appear when placed on new land, whichever files hold them. A copied enemy set on shipped ground at the border works (`guards`) and fights the party on the new land's edge |
 | Minimap | Stays blank |
-| Place name | The banner shows on walking into the place area, seen on a rebuilt scenery cell (NC75); not yet tried on new land itself. Arriving inside the area or being moved into it shows nothing |
+| Place name | No banner on new land: walking into a named circle there showed nothing in two runs (NC76). The same name on a rebuilt scenery cell shows its banner (NC75), so name a place on a scenery area or on shipped ground |
 
 Arriving on new land also needs the area's base-colour textures as loose
 files; `new_land` adds them to the candidate.
@@ -651,8 +651,8 @@ paths, which a drawn one does not).
 
 In game the minimap stays blank on new land, whichever file carries the
 tile (the new cell's waypoint archive, the host cell's, or a loose file),
-and a new place name shows its banner when the party walks into its
-area (seen on a scenery area, NC75). The world-map
+and a place name shows no banner there (NC76), though the same name
+on a scenery area does (NC75). The world-map
 drawing does show: the map's fog opens where the player has walked, on
 new land as elsewhere.
 
