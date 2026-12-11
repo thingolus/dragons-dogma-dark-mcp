@@ -50,9 +50,21 @@ TRIANGLES = [(0, 2, 1), (1, 2, 3)]
 
 
 def test_strip_keeps_triangles_and_winding():
-    assert strip_triangles(triangles_to_strip(TRIANGLES)) == TRIANGLES
+    from ddda_mcp.mod_write import same_triangles
+
+    assert same_triangles(strip_triangles(triangles_to_strip(TRIANGLES)), TRIANGLES)
+    assert len(triangles_to_strip(TRIANGLES)) == 4  # a quad chains into one run
     many = [(i, i + 1, i + 2) for i in range(0, 30, 3)]
     assert strip_triangles(triangles_to_strip(many)) == many
+    grid = []
+    for row in range(3):
+        for col in range(4):
+            a = row * 5 + col
+            grid += [(a, a + 5, a + 1), (a + 1, a + 5, a + 6)]
+    strip = triangles_to_strip(grid)
+    assert same_triangles(strip_triangles(strip), grid)
+    assert len(strip) <= 3 * (2 * 5 + 3)  # two indices per quad plus the joins between rows
+    assert not same_triangles([(0, 1, 2)], [(0, 2, 1)])
 
 
 def test_static_mod_reads_back_geometry_and_keeps_donor_blocks():

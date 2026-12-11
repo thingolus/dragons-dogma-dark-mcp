@@ -178,7 +178,7 @@ def strip_triangles(strip):
         a, b, c = strip[i], strip[i + 1], strip[i + 2]
         if a == b or b == c or a == c:
             continue
-        triangles.append((a, c, b) if i % 2 else (a, b, c))
+        triangles.append((b, a, c) if i % 2 else (a, b, c))
     return triangles
 
 

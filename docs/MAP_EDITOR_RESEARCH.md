@@ -1350,3 +1350,36 @@ Also seen in NC28: with the ground shaped from another cell (`shape_from`)
 and one material, the copied trees and rocks partly hang over places where
 no ground is drawn, so part of the new cell's model is missing or culled at
 some distance. Not yet understood; the hill-only build (NC21) drew whole.
+
+A new cell's model is not drawn either (candidates NC29-NC35, 11 December
+2026). This corrects the notes above that say the game draws it.
+
+- With the new ground at 47,000, well above everything else, the player
+  stood on the hosted collision with nothing drawn under them (NC31). What
+  had looked like new ground in earlier runs was the far model
+  `st100_all00`, lowered to 150 under it: blurry, dark, in large straight
+  slabs. "Ground missing under the trees" and "dark two-material ground"
+  were this too.
+- The same heightfield added as one more mesh to the shipped neighbour's
+  terrain model (50m60n, offset by one cell, in that model's own ground
+  material, bounds refitted) is drawn, sharp and lit, with object shadows
+  on it (NC32, NC35). `host_collision` now adds this mesh with the
+  collision part.
+- The new cell's own archive is not needed: without it the land loads,
+  draws and holds the player the same (NC34). The game never reads it.
+  `new_land` still writes it as the editor's record of the cell (heights,
+  later edits, the cell showing as taken).
+- The loose area textures are still needed: without them the load into the
+  empty cell does not finish (NC33).
+- Not the cause, but changed on the way: strips are now written with two
+  indices per grid quad instead of six per triangle (8,448 instead of
+  49,152 for a cell), and new ground takes the template mesh's usual
+  fourth normal byte (51-63 on shipped ground, meaning unknown) instead of
+  255.
+- Height for scale: the sea is at y 30,000 (its models are in world
+  coordinates); ground around Gran Soren is at 35,700 and up.
+- Test pitfall: holding the player in the air with position writes while
+  the engine re-bases its origin moves them by whole cells; the hover has
+  to follow the read-back jumps. Landing after a long hold kills the
+  character.
+

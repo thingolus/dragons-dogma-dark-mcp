@@ -635,7 +635,7 @@ def new_world_cells(
         e_new = generated(e_row)[0] if e_row else None
         if e_row:
             entries.append((rename(e_row["name"]), SBC_TYPE, e_new, e_row["quality"]))
-        hosted.append((m, n, h_new, e_new))
+        hosted.append((m, n, h_new, e_new, heights))
         raw = build_archive(entries)
         table = arc_table(raw)
         for (name, kind, payload, *_rest), row in zip(entries, table, strict=True):
@@ -666,7 +666,7 @@ def new_world_cells(
                 "collision_triangles": h_stats.get("triangles"),
             }
         )
-    hosts = host_collision(assets, config, hosted) if host else []
+    hosts = host_collision(assets, config, hosted, uv_repeat) if host else []
     far_model = lower_far_terrain(assets, config, m0, n0, cells_m, cells_n, grid) if far_terrain else None
     far = sorted(cell for h in hosts if h["cells_away"] > 1 for cell in h["far_cells"])
     return {
@@ -690,11 +690,12 @@ def new_world_cells(
         "donor_parts_missing": [
             name for name, row in (("material", mrl_row), ("second collision", e_row)) if row is None
         ],
-        "limitations": "In-game (11 December 2026): the game draws a new cell's model but never reads its "
-        "collision files, so each new cell's collision is also appended to the nearest shipped cell's collision "
-        "(collision_hosts), which is what the player stands on. Arriving inside a new cell needs the area "
-        "textures as loose files (area_texture_files). No placements, waypoints, effects, sounds, far-distance "
-        "model or map tile unless added by the other new-land steps.",
+        "limitations": "In-game (11 December 2026): the game does not read a new cell's own archive at all "
+        "(no model drawn, no collision), so each new cell's ground mesh and collision are added to the nearest "
+        "shipped cell's model and collision files (collision_hosts); that is what the player sees and stands "
+        "on, in the host's ground material. The new cell's archive is kept as the editor's record of the cell. "
+        "Arriving on new land needs the area textures as loose files (area_texture_files). No placements, "
+        "waypoints, effects, sounds or map tile unless added by the other new-land steps.",
         "native_acceptance": "unverified",
     }
 
@@ -846,10 +847,14 @@ def area_texture_files(assets, config):
     return rows  # empty when the installation has no area packs
 
 
-def host_collision(assets, config, cells):
-    """Append new cells' collision to the nearest shipped cells' collision files.
+def host_collision(assets, config, cells, uv_repeat=8.0):
+    """Append new cells' collision and ground mesh to the nearest shipped cells' files.
 
-    cells is [(m, n, walked-on sbc bytes, detailed sbc bytes or None)]. The game reads collision
+    cells is [(m, n, walked-on sbc bytes, detailed sbc bytes or None, heights grid or None)].
+    With a heights grid the ground is also added to the host's terrain model as one more mesh in
+    the host's main ground material, offset by whole cells: in game a new cell's own model is not
+    drawn (a player stood on hosted collision at 47,000 with nothing under them), while a mesh
+    added to a shipped cell's model is. The game reads collision
     only for cells it shipped with (in-game: an invalid collision file in a new cell does not even
     stall the load, and the player falls through a valid one), but collision is cell-local without
     bounds and an appended part is accepted. So each new cell's triangles go into its nearest
@@ -884,7 +889,8 @@ def host_collision(assets, config, cells):
         return usable[cell]
 
     by_host = {}
-    for m, n, h_raw, e_raw in cells:
+    for m, n, h_raw, e_raw, *more in cells:
+        heights = more[0] if more else None
         nearest = sorted(
             built, key=lambda c: (max(abs(c[0] - m), abs(c[1] - n)), abs(c[0] - m) + abs(c[1] - n), c)
         )
@@ -893,7 +899,7 @@ def host_collision(assets, config, cells):
             invalid(
                 "No shipped open-world cell with walked-on collision was found to host the new collision."
             )
-        by_host.setdefault(host, []).append((m, n, h_raw, e_raw))
+        by_host.setdefault(host, []).append((m, n, h_raw, e_raw, heights))
     reports = []
     for (hm, hn), items in sorted(by_host.items()):
         target = cell_target(hm, hn)
@@ -941,6 +947,7 @@ def host_collision(assets, config, cells):
             )
         if not replacements:
             invalid(f"The shipped cell {hm}m{hn}n has no collision file to host new ground.")
+        drawn = _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements)
         packed = assets.repack(opened["artifact_id"], replacements)
         _meta, raw = assets.read(packed["artifact_id"], "asset_archive")
         check = validate(raw, installed, cell_local=True)
@@ -954,11 +961,67 @@ def host_collision(assets, config, cells):
                 "cells_away": max(max(abs(m - hm), abs(n - hn)) for m, n, *_ in items),
                 "far_cells": [f"{m}m{n}n" for m, n, *_ in items if max(abs(m - hm), abs(n - hn)) > 1],
                 "triangles_added": counts,
+                "ground_meshes": drawn,
                 "verdict": check["verdict"],
                 "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
             }
         )
     return reports
+
+
+def _host_ground_mesh(assets, installed, hm, hn, items, uv_repeat, replacements):
+    """Add each hosted cell's ground to the host's terrain model; returns what was added."""
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE, refit_static_bounds
+    from .terrain import terrain_model
+
+    grids = [(m, n, heights) for m, n, _h, _e, heights in items if heights is not None]
+    row = next(
+        (
+            r
+            for r in arc_table(installed)
+            if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{hm}m{hn}n")
+        ),
+        None,
+    )
+    if not grids or row is None:
+        return []
+    original = unpack_entry(installed, row)
+    writable = [
+        mesh
+        for mesh in model_summary(original)["meshes"]
+        if WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]
+    ]
+    if not writable:
+        return []
+    # The host's largest writable mesh is its main ground; its material is already loaded with the host.
+    template = max(writable, key=lambda mesh: mesh.get("vertices", 0))["mesh"]
+    out, added = original, []
+    for m, n, heights in grids:
+        out, stats = terrain_model(
+            out,
+            heights,
+            CELL,
+            CELL,
+            (CELL * (n - hn), CELL * (m - hm)),
+            uv_repeat,
+            template,
+            keep_meshes=True,
+        )
+        added.append({"cell": f"{m}m{n}n", "mesh": stats["mesh"], "triangles": stats["triangles"]})
+    out = refit_static_bounds(out)
+    blob = assets.blob(out, {"format": "ddda_hosted_ground_v1", "host": f"{hm}m{hn}n"})
+    replacements.append(
+        {
+            "index": row["index"],
+            "artifact_id": blob["artifact_id"],
+            "expected_sha256": hashlib.sha256(original).hexdigest(),
+        }
+    )
+    return added
 
 
 GPL_TYPE = 0x2A37242D

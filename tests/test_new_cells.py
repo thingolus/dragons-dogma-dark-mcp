@@ -1079,7 +1079,18 @@ def test_a_new_cells_collision_is_hosted_by_the_nearest_shipped_cell_with_collis
     assert host["cell"] == "51m52n" and host["hosts"] == ["50m52n"] and host["cells_away"] == 1
     installed = (config.game / host["target"]).read_bytes()
     _, raw = assets.read(host["repacked_archive_id"], "asset_archive")
+    assert host["ground_meshes"] == [{"cell": "50m52n", "mesh": 1, "triangles": 8192}]
     for before, after in zip(arc_table(installed), arc_table(raw), strict=True):
+        if before["type_hash"] == 0x58A15856 and before["name"].endswith("st100_51m52n"):
+            # the new cell's ground is one more mesh of the host's model, one cell south of it
+            from ddda_mcp.mod_mesh import mesh_positions, parse_mod
+
+            was, model = parse_mod(unpack_entry(installed, before)), parse_mod(unpack_entry(raw, after))
+            assert model["mesh_count"] == was["mesh_count"] + 1
+            points = list(mesh_positions(unpack_entry(raw, after), model, model["meshes"][-1]).values())
+            assert min(p[2] for p in points) == -10000.0 and max(p[2] for p in points) == 0.0
+            assert model["box_min"][2] == -10000.0
+            continue
         if before["type_hash"] != SBC:
             assert unpack_entry(installed, before) == unpack_entry(raw, after)
             continue

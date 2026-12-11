@@ -73,7 +73,7 @@ def test_f32_round_trip_and_strip_expansion():
     positions = mesh_positions(raw, model, mesh)
     assert positions[0] == (0.0, 0.0, 0.0) and positions[3] == (10.0, 20.0, 30.0)
     triangles = strip_triangles(mesh_strip(raw, model, mesh))
-    assert triangles == [(0, 1, 2), (1, 3, 2)]
+    assert triangles == [(0, 1, 2), (2, 1, 3)]
     assert model["materials"] == ["fixture_material"]
 
 

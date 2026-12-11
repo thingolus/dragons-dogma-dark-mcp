@@ -88,6 +88,22 @@ def writable_format(donor_raw, template_mesh=None, fallback=True):
     return _template(parse_mod(donor_raw), template_mesh, fallback)[1]
 
 
+def template_extra(donor_raw, template_mesh=None, fallback=True):
+    """The usual fourth normal byte of the template mesh's vertices (its median), or 0xFF.
+
+    Shipped ground stores a per-vertex value there (mostly 51 to 63 on walked-on terrain); its
+    meaning is unknown, so new ground takes the template's usual value rather than 0xFF.
+    """
+    donor = parse_mod(donor_raw)
+    source, vertex_format = _template(donor, template_mesh, fallback)
+    if source is None or source.get("format") != vertex_format or vertex_format not in WRITABLE:
+        return 0xFF
+    stride = WRITABLE[vertex_format]
+    base = donor["vbuf_off"] + source["vertex_start"] + source["min_vertex"] * stride
+    values = sorted(donor_raw[base + i * stride + 15] for i in range(source["vertex_count"]))
+    return values[len(values) // 2] if values else 0xFF
+
+
 def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF, vertex_format=FORMAT):
     """One vertex record in a writable format. `extra` is the fourth normal byte, whose meaning is unknown."""
     if vertex_format not in WRITABLE:
@@ -122,14 +138,52 @@ def smooth_normals(positions, triangles):
     return [_unit(n) for n in accum]
 
 
+def _rotations(tri):
+    a, b, c = tri
+    return ((a, b, c), (b, c, a), (c, a, b))
+
+
+def same_triangles(left, right):
+    """Whether two triangle lists hold the same triangles in the same order and winding."""
+    return len(left) == len(right) and all(
+        tuple(a) in _rotations(tuple(b)) for a, b in zip(left, right, strict=True)
+    )
+
+
 def triangles_to_strip(triangles):
-    """Degenerate-stitched strip that keeps every triangle at an even position."""
-    strip = []
-    for index, (a, b, c) in enumerate(triangles):
-        strip += [a, b, c]
-        if index + 1 < len(triangles):
-            nxt = triangles[index + 1][0]
-            strip += [c, nxt, nxt]
+    """One triangle strip for the triangles, in their order and winding.
+
+    A triangle that shares the right edge with the one before continues the
+    strip with one index (a regular grid row takes two indices per quad);
+    otherwise two or three joining indices start a new run on an even slot.
+    strip_triangles reads the triangles back, each possibly rotated.
+    """
+    strip, k, count = [], 0, len(triangles)
+    while k < count:
+        start = tuple(triangles[k])
+        if k + 1 < count:
+            for r in _rotations(start):
+                if any(q[0] == r[1] and q[2] == r[2] for q in _rotations(tuple(triangles[k + 1]))):
+                    start = r
+                    break
+        if strip:
+            strip += [strip[-1], start[0]]
+            if len(strip) % 2:
+                strip.append(start[0])
+        strip += start
+        k += 1
+        while k < count:
+            slot = len(strip) - 2
+            u, v = strip[-2], strip[-1]
+            w = None
+            for q in _rotations(tuple(triangles[k])):
+                if (q[0] == u and q[1] == v) if slot % 2 == 0 else (q[0] == u and q[2] == v):
+                    w = q[2] if slot % 2 == 0 else q[1]
+                    break
+            if w is None:
+                break
+            strip.append(w)
+            k += 1
     return strip
 
 
@@ -235,7 +289,7 @@ def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
     mesh = verified["meshes"][0]
     decoded = mesh_positions(raw, verified, mesh)
     rebuilt = strip_triangles(mesh_strip(raw, verified, mesh))
-    if len(decoded) != len(vertex_records) or rebuilt != [tuple(t) for t in triangles]:
+    if len(decoded) != len(vertex_records) or not same_triangles(rebuilt, triangles):
         invalid("Written model does not read back to the same geometry.")
     return raw
 
@@ -563,7 +617,7 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None)
         if mesh_strip(donor_raw, donor, before) != mesh_strip(raw, verified, after) or before["format"] != after["format"]:
             invalid("An existing mesh changed while appending.")
     added = verified["meshes"][-1]
-    if strip_triangles(mesh_strip(raw, verified, added)) != [tuple(t) for t in triangles]:
+    if not same_triangles(strip_triangles(mesh_strip(raw, verified, added)), triangles):
         invalid("Appended mesh does not read back to the same triangles.")
     if len(mesh_positions(raw, verified, added)) != len(vertex_records):
         invalid("Appended mesh does not read back to the same vertices.")

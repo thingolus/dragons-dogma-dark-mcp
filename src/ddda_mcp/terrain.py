@@ -23,7 +23,14 @@ import struct
 
 from .common import ToolFailure
 from .mod_mesh import parse_mod
-from .mod_write import append_static_mesh, build_static_mod, encode_vertex, smooth_normals, writable_format
+from .mod_write import (
+    append_static_mesh,
+    build_static_mod,
+    encode_vertex,
+    smooth_normals,
+    template_extra,
+    writable_format,
+)
 
 CELL_SIZE = 10000.0
 MAX_SIDE = 255  # 255 x 255 = 65,025 vertices, inside the 16-bit index range
@@ -137,8 +144,9 @@ def terrain_model(
     if any(n[1] <= 0 for n in normals):
         invalid("Terrain normals do not face upward; the grid is degenerate.")
     vertex_format = writable_format(donor_raw, template_mesh, fallback=not keep_meshes)
+    extra = template_extra(donor_raw, template_mesh, fallback=not keep_meshes)
     records = [
-        encode_vertex(p, n, uv, vertex_format=vertex_format)
+        encode_vertex(p, n, uv, extra=extra, vertex_format=vertex_format)
         for p, n, uv in zip(positions, normals, uvs, strict=True)
     ]
     if keep_meshes:
@@ -791,7 +799,10 @@ def terrain_model_layers(
         used = sorted({i for tri in tris for i in tri})
         local = {old: new for new, old in enumerate(used)}
         vertex_format = writable_format(donor_raw, template, fallback=False)
-        records = [encode_vertex(positions[i], normals[i], uvs[i], vertex_format=vertex_format) for i in used]
+        extra = template_extra(donor_raw, template, fallback=False)
+        records = [
+            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format) for i in used
+        ]
         raw = append_static_mesh(raw, records, [tuple(local[i] for i in tri) for tri in tris], template)
         counts[template] = len(tris)
     for _ in range(0 if keep_original else original):
