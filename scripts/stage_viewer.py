@@ -176,7 +176,7 @@ PAGE = """<!doctype html>
  <div><label><input type="checkbox" id="lmini" checked> minimap</label> walkable up to slope <input id="lwalk" size="4" value="0.45"></div>
  <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
   <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
- <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label> <label><input type="checkbox" id="lfar"> seen from afar</label></div>
+ <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label> <label><input type="checkbox" id="lfar"> seen from afar</label> <label><input type="checkbox" id="lgrass"> grass</label> above <input id="lgrassmin" size="6" placeholder="any height"></div>
  <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
  <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
  <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
@@ -184,7 +184,7 @@ PAGE = """<!doctype html>
  <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
  <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
  <div title="For a scenery cell: a shipped cell with terrain that nothing walks on. Its ground is rebuilt, and enemies placed on it are set by the game."><button id="sbuild">build scenery area</button>
-  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "material from" (that cell's grass and rock instead of the area's own), "seen from afar" (a coarse copy of the ground in the distant-terrain models), "objects from", "call it", "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
+  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "material from" (that cell's grass and rock instead of the area's own), "seen from afar" (a coarse copy of the ground in the distant-terrain models), "grass" (grass tufts on the new ground, above the given height), "objects from", "call it", "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
  <div id="lresult" class="k"></div>
  <p class="k">Structural view of serialized LOT layouts; runtime loading and
  set selection are not verified. Positions are serialized values.</p>
@@ -864,6 +864,7 @@ document.getElementById('sbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   if (text('ldonor')) body.ground_from = text('ldonor');
   if (document.getElementById('lfar').checked) body.far_view = true;
+  if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -1454,6 +1455,8 @@ def scenery_area_request(body):
         spec["materials"] = "auto"
     spec["map"] = body.get("map") is True
     spec["far_view"] = body.get("far_view") is True
+    if body.get("grass") is True or isinstance(body.get("grass"), dict):
+        spec["grass"] = body["grass"]
     if isinstance(body.get("ground_from"), str) and body["ground_from"].strip():
         spec["ground_from"] = body["ground_from"].strip()
     if isinstance(body.get("place_name"), str) and body["place_name"].strip():

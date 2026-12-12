@@ -258,6 +258,100 @@ def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.
     return made
 
 
+def grass_step(
+    assets, config, cells, ground, archives, density=None, max_slope=0.6, min_height=None, like=None, seed=1
+):
+    """Plant grass on rebuilt cells, in the grass file of a shipped cell beside each.
+
+    The game reads no detail archive it does not ship for a cell, so the tufts of a rebuilt cell go
+    into the grass file of the nearest cell (the cell itself or one of the eight around it) whose
+    detail archive holds one; in game (NC113) grass placed there beside the file's own cell was
+    drawn, while grass in a file two cells away was not (NC115). cells is [(m, n)]; ground(x, z) gives the new height or None; archives is the build so
+    far. `like` names a shipped cell whose tufts' looks are copied when the host has no grass of
+    its own (the kinds' textures stay the host's). Returns (rows, archives): one row per cell with
+    its host, tufts and blocks, or host None where there is none.
+    """
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .grass import build_grass, parse_grass, plant_grass
+    from .new_cells import GRASS_TYPE, cell_sub_target
+    from .stage_check import validate
+
+    def grass_file(target):
+        current = next((a for a in archives if a["target"] == target), None)
+        path = config.game / target
+        if current is None and not path.is_file():
+            return None
+        raw = assets.read(current["repacked_archive_id"], "asset_archive")[1] if current else path.read_bytes()
+        row = next((r for r in arc_table(raw) if r["type_hash"] == GRASS_TYPE), None)
+        return None if row is None else (current, raw, row, unpack_entry(raw, row))
+
+    looks = None
+    if like is not None:
+        from .new_cells import parse_cell
+
+        held = grass_file(cell_sub_target(*parse_cell(like)))
+        looks = parse_grass(held[3]) if held else None
+    rows = []
+    for m, n in cells:
+        around = sorted(
+            ((a, b) for a in (-1, 0, 1) for b in (-1, 0, 1)), key=lambda d: (abs(d[0]) + abs(d[1]), d)
+        )
+        host = next(
+            (
+                (m + dm, n + dn, held)
+                for dm, dn in around
+                if (held := grass_file(cell_sub_target(m + dm, n + dn))) is not None
+            ),
+            None,
+        )
+        name = f"{m}m{n}n"
+        if host is None:
+            rows.append({"cell": name, "host": None, "tufts": 0, "blocks": 0})
+            continue
+        hm, hn, (current, raw, row, original) = host
+        target = cell_sub_target(hm, hn)
+        grass = parse_grass(original)
+        # the file's coordinates are the host cell's own
+        dx, dz = 10000.0 * (n - hn), 10000.0 * (m - hm)
+        wx, wz = 10000.0 * (hn - 50), 10000.0 * (hm - 50)
+        planted = plant_grass(
+            grass,
+            (dx, dz, dx + 10000.0, dz + 10000.0),
+            lambda x, z, wx=wx, wz=wz: ground(wx + x, wz + z),
+            looks=None if grass["blocks"] else looks,
+            density=density,
+            max_slope=max_slope,
+            min_height=min_height,
+            seed=seed + 1000 * m + n,
+        )
+        rows.append({"cell": name, "host": f"{hm}m{hn}n", **planted})
+        if not planted["tufts"]:
+            continue
+        blob = assets.blob(build_grass(grass), {"format": "ddda_grass_v1"})
+        opened = current["repacked_archive_id"] if current else assets.open(target)["artifact_id"]
+        packed = assets.repack(
+            opened,
+            [
+                {
+                    "index": row["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": hashlib.sha256(original).hexdigest(),
+                }
+            ],
+        )
+        check = validate(assets.read(packed["artifact_id"], "asset_archive")[1], (config.game / target).read_bytes())
+        made = {
+            **(current or {"target": target, "shipped": True}),
+            "repacked_archive_id": packed["artifact_id"],
+            "verdict": check["verdict"],
+            "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        }
+        archives = [a for a in archives if a["target"] != target] + [made]
+    return rows, archives
+
+
 WALK_GRADIENT = 0.55  # rise over run the party still climbs; in game 0.35 was walked and 0.84 was not
 
 
@@ -389,7 +483,10 @@ def scenery_area(assets, config, spec):
     [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
     uv_repeat (default 8), materials ("auto" for the cell's grass and rock by `slope`);
     ground_from (a shipped cell such as "50m46n": the ground is drawn in that cell's grass and
-    rock instead of the area's own material, with the textures they need); far_view (default
+    rock instead of the area's own material, with the textures they need); grass (default off;
+    true or {density, max_slope, min_height, like, seed}) plants grass tufts on the new ground, in
+    the grass file of a shipped cell beside each rebuilt cell, leaving out steep and low ground
+    (seen in game, NC114; a cell with no such neighbour stays bare); far_view (default
     off) adds a coarse copy of the new ground to the region models and the world far model, so
     that it is seen from more than about three cells away (in game, NC109; nearer, the cell itself shows);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
@@ -423,7 +520,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props", "name", "ground_from", "far_view",
+        "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -630,6 +727,27 @@ def scenery_area(assets, config, spec):
             report["object_hosts"].append(
                 {k: hosted[k] for k in ("cell", "target", "hosts", "resources_added")}
             )
+    if spec.get("grass"):
+        options = spec["grass"] if isinstance(spec["grass"], dict) else {}
+        if set(options) - {"density", "max_slope", "min_height", "like", "seed"}:
+            invalid("grass is true or {density, max_slope, min_height, like, seed}.")
+        report["grass"], archives = grass_step(
+            assets,
+            config,
+            sorted(parse_cell(c) for c in block),
+            ground_or_none,
+            archives,
+            density=options.get("density"),
+            max_slope=options.get("max_slope", spec.get("slope", 0.6)),
+            min_height=options.get("min_height"),
+            like=options.get("like") or spec.get("ground_from"),
+            seed=options.get("seed", 1),
+        )
+        for row in report["grass"]:
+            if row.get("host") is None:
+                report["warnings"].append(
+                    f"No grass on {row['cell']}: no shipped cell beside it has a detail archive with a grass file."
+                )
     if spec.get("name"):
         from .place_areas import name_place
 

@@ -1715,6 +1715,20 @@ engine's origin shifts (world z 20,000 is the border):
   70m51n, with nothing else changed, stayed on the loading screen like 60m54n did. So the stall
   is the game's and not the rebuilt cell's; which file of the detail archive the loading waits
   for was not looked into. `entrance_step` refuses such an arrival and `add_entrance` warns.
+- NC113-NC115, grass. The grass file in a cell's detail archive (type 0x11C35522, magic `PGRS`,
+  `scr\st100\model\grass\grass\st100_<cell>`) is decoded as far as planting needs: a header
+  (0x34 bytes, four variants shipped), the box of all grass, a block count (0 to 9; 96 of the
+  330 files have none), then per block 60 bytes (four unknown words, box, tuft counts of the
+  three kinds, a flag word, a float), 25 nodes of 48 bytes (a 5 by 5 grid, x outer: box and
+  first tuft and count per kind), 28 bytes (a word, total, counts, 1, 3), the 25 nodes again,
+  and the tufts, 64 bytes each, sorted by kind and node. A footer names the three kinds'
+  textures (`f00_graR60` and so on). A tuft is eight vertices of eight bytes; bytes 0 to 2 are
+  x, y and z as fractions of the node's box (against the collision ground: median error 0.5
+  units), byte 3 carries the vertex number, the rest is looks and is copied from shipped
+  tufts. Coordinates are the cell's own. In game: a block appended to 61m52n's file with its
+  boxes moved onto 60m53n drew its grass there (so blocks may lie outside the file's cell, more
+  blocks than shipped are accepted, and the unknown words may repeat); 15 blocks in one file
+  (6 shipped, 9 planted) work; tufts kept two cells from where they stand are not drawn.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

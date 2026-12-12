@@ -338,3 +338,35 @@ def test_far_view_adds_a_coarse_copy_of_the_ground_to_models_that_span_the_cell(
     # a cell the model does not span, or ground that is missing, adds nothing
     assert far_view_models(assets, development, [(60, 60)], lambda x, z: 400.0) == []
     assert far_view_models(assets, development, [(50, 50)], lambda x, z: None) == []
+
+
+def test_grass_is_planted_in_the_grass_file_of_a_shipped_cell_beside_the_area(development):
+    from test_grass import seed_grass
+    from test_stage_check import archive as plain_archive
+
+    from ddda_mcp.grass import parse_grass, tuft_positions
+    from ddda_mcp.new_cells import GRASS_TYPE, cell_sub_target
+
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "51m52n", "base_height": 250.0, "edge_blend": 0, "grass": True}
+    bare = scenery_area(assets, development, spec)
+    assert bare["grass"] == [{"cell": "51m52n", "host": None, "tufts": 0, "blocks": 0}]
+    assert any("No grass on 51m52n" in w for w in bare["warnings"])
+    sub = development.game / cell_sub_target(50, 52)  # the cell north of the area
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    name = "scr/st100/model/grass/grass/st100_50m52n"
+    sub.write_bytes(plain_archive([(name, GRASS_TYPE, seed_grass())]))
+    report = scenery_area(assets, development, {**spec, "grass": {"density": 0.00004, "min_height": 200.0}})
+    (row,) = report["grass"]
+    assert row["host"] == "50m52n" and row["blocks"] == 9 and 3000 < row["tufts"] <= 4000
+    hosted = next(a for a in report["archives"] if a["target"] == cell_sub_target(50, 52))
+    assert hosted["verdict"] == "clean"
+    raw = assets.read(hosted["repacked_archive_id"], "asset_archive")[1]
+    grass = parse_grass(unpack_entry(raw, next(r for r in arc_table(raw) if r["type_hash"] == GRASS_TYPE)))
+    assert len(grass["blocks"]) == 10
+    for block in grass["blocks"][1:]:
+        for _kind, x, y, z in tuft_positions(block):  # in 50m52n's coordinates: the area is one cell south
+            assert 0 <= x <= 10000 and 10000 <= z <= 20000 and y == pytest.approx(250.0, abs=1.5)
+    with pytest.raises(ToolFailure):
+        scenery_area(assets, development, {**spec, "grass": {"height": 3}})

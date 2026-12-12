@@ -85,6 +85,7 @@ ISLAND = {
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
     "map": True,
     "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
+    "grass": {"min_height": 30120.0},  # grass tufts above the beach (NC114); the outer cell stays bare
 }
 
 
@@ -133,6 +134,7 @@ def main():
         ],
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
         "object_hosts": [h["cell"] for h in report.get("object_hosts", [])],
+        "grass": [f"{g['cell']}: {g['tufts']} tufts in {g['host']}" for g in report.get("grass", [])],
         "enemy_sets": [g.get("set") for g in report.get("guards", [])],
         "name": (report.get("name") or {}).get("slot"),
         "warnings": report.get("warnings", []),

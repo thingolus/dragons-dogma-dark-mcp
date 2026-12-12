@@ -910,6 +910,22 @@ grass and a goblin pack on its hill. Objects need a shipped cell
 nearby whose detail archive holds layouts: 60m53n found one (61m52n),
 60m54n did not and is refused for `props`.
 
+`grass` (off unless set) plants grass tufts on the new ground. The game
+keeps a cell's grass in a file of its detail archive (`PGRS`, see the
+research notes for the layout) and reads none it did not ship for a
+cell, so the tufts go into the grass file of a shipped cell beside each
+rebuilt cell, just as objects do. `true` plants at the density that
+neighbour's own grass has, leaving out ground steeper than `slope`;
+`{density, max_slope, min_height, like, seed}` sets tufts per square
+unit, the steepest ground that still gets grass, the lowest (30,120
+keeps an island's beach bare), a shipped cell whose tufts are copied
+when the neighbour's file is empty (default: `ground_from`), and the
+random seed. The three grass kinds and their textures are the
+neighbour's. Seen in game on the island's first cell, 15,205 tufts kept
+in 60m52n's file (NC114). A cell with no such file in or around it stays
+bare, with a warning: grass kept two cells away is not drawn (NC115), so
+the island's outer cell 60m54n has none.
+
 `far_view` (off unless set) adds a coarse copy of the new ground, 17 by
 17 points a cell and 150 lower, to the region models and to the world
 far model `st100_all00`, which are what the game draws of cells that
@@ -938,7 +954,7 @@ Use a scenery cell when the area needs enemies, and empty cells
 
 - enemies and NPCs standing on the new land itself (see above for its border);
 - a minimap, and paths on it;
-- grass (the donor's grass file is not decoded);
+- grass on `new_land` (scenery areas have it, see `grass` above);
 - its own far-distance model: the world's far model is lowered under it
   instead, so from a distance the land is not seen.
 
