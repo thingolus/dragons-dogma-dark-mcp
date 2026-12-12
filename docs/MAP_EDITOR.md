@@ -8,21 +8,24 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 **Read this first.** Tools never write to the game directory; they create
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
-only checked on files. Seen in game (10-11 December 2026, trials NC1 to
-NC92 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+only checked on files. Seen in game (10-12 December 2026, trials NC1 to
+NC117 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
   a door in and back, or walking in over a level border;
 - islands on open-sea cells, in grass and rock borrowed from another cell;
+- grass tufts planted on new ground, and an area's shape seen from far
+  off (`grass`, `far_view`);
 - new land on cells the game shipped empty (ground and objects; enemies
   only beside it on shipped ground);
 - renamed places, added doors and entry points, moved start points.
 
 Not working, and said so where it applies: the minimap on new areas,
 enemies standing on new land over empty cells, the place-name banner
-there, objects on a cell with no object-holding cell next to it, and
-arriving by door on the outer cell of the two-cell island.
+there, and three things on a cell with no detail archive in or around it
+(the two-cell island's outer cell is one): objects, grass, and arriving
+there by door.
 
 ## Quick start: a new area in the open world
 
