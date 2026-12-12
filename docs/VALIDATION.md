@@ -1,6 +1,12 @@
 # Validation and remaining acceptance
 
-Version **0.12.0**, release preparation on 12 December 2026; the map editor's in-game observations are from 10-12 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+Version **0.13.0**, release preparation on 13 December 2026; the map editor's and monster tools' in-game observations are from 10-13 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+
+## Monsters and scenery (v0.13, 13 December 2026)
+
+The release preparation passes **903 Windows Python tests** with Ruff lint and format checks; the server registers **176 typed tools**. The new tests are synthetic (generated archives, skeletons and models; no game files).
+
+In-game observations were made as for the map editor: hand-driven trials on the supported Steam build without the co-op runtime, each restored afterwards with the save matching the original, listed in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md) and [MONSTERS.md](MONSTERS.md). Seen: goblins made 2.5 times their size fight and pay the set experience (MON1, MON3); replaced creature textures, a creature with its own skeleton and motions in a shipped creature's place, and a generated model that walks, fights and dies as the goblin (NEW2, NEW6 to NEW8, GEN1 to GEN6); a cottage of the editor's own with its own picture on shipped ground, on the island and on new land, solid and walked into (SCN1 to SCN6). Not working or not confirmed: creatures taken from a cell's own enemy set did not appear (MON7 to MON9, MON11); strength ratios showed no clear effect (MON4, MON6); a creature name the game does not ship places nothing (NEW1). Not tried in game: scenery models and pictures read from files, and glTF input.
 
 ## Map editor (v0.12, 12 December 2026)
 

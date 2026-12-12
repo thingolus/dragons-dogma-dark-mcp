@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
+
+Monsters and scenery (13 December 2026): 176 typed tools. Details below.
 
 - Monster creator (168 tools): `list_monster_bases`, `create_monster`, `list_monsters`, `spawn_monster`. A monster is a shipped enemy record with its size, strength ratios, experience and sensing changed; packs of one to twelve are placed on shipped ground as a new stage-wide enemy set. Seen in game (MON1): goblins at scale 2.5 fight at that size and pay the set experience. See `docs/MONSTERS.md`.
 - Creature importer (172 tools): `list_creature_slots`, `list_creature_files`, `export_creature_files`, `import_creature`. A creature with its own skeleton, motions, hit volumes and lock-on points takes a shipped creature's place when the skeleton keeps that creature's joint numbers (NEW6 to NEW8). A creature's model, material, texture and motion files are written to a private work folder, edited outside, and read back into a private repack of the creature's archive; changed files replace the shipped ones and files at new paths are added. In game: a creature name the game does not ship places nothing (NEW1), so an import takes a shipped creature's place; replaced textures show (NEW2), added files do no harm (NEW5), and a model lacking joint numbers of the replaced creature closes the game (NEW3, NEW4) and is refused. See docs/MONSTERS.md.

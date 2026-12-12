@@ -1,10 +1,11 @@
-DRAGONS DOGMA DARK MCP 0.12.0 - EXPERIMENTAL
+DRAGONS DOGMA DARK MCP 0.13.0 - EXPERIMENTAL
 Created by Thingolus. MIT license; retain the included notices.
 
 A local mod-development toolkit for Dragon's Dogma: Dark Arisen.
-Connect an MCP-compatible AI client to 164 typed research, asset-editing,
-map-editing, SDK and diagnostic tools. New in 0.12: an experimental map
-editor for the open world. This download is a Python source package.
+Connect an MCP-compatible AI client to 176 typed research, asset-editing,
+map-editing, monster, SDK and diagnostic tools. New in 0.13: a monster
+creator, a creature importer and scenery of your own, on top of 0.12's
+map editor for the open world. This download is a Python source package.
 
 MANUAL INSTALLATION
 
@@ -39,7 +40,7 @@ MANUAL INSTALLATION
 
 7. Start with project_status, verify_upstream and lookup_symbol.
 
-MAP EDITOR (NEW IN 0.12, EXPERIMENTAL)
+MAP EDITOR (EXPERIMENTAL)
 
 Set profile to "development" (read docs/OPERATIONS.md first), then run:
 
@@ -53,6 +54,18 @@ map_editor_examples and the *_map_candidate tools. Read docs/MAP_EDITOR.md:
 it says for each part what was seen in the game and what does not work
 yet (the minimap on new areas; enemies and place-name banners on land
 built over empty cells).
+
+MONSTERS AND SCENERY (NEW IN 0.13, EXPERIMENTAL)
+
+The editor page's Monsters tab makes a sized variant of a listed creature
+and builds a pack at a place picked on the map (create_monster and
+spawn_monster through MCP). import_creature and build_creature_model put
+an outside model, textures and motions in a shipped creature's place.
+add_scenery, and the Scenery card of the New land tab, place a model of
+your own (JSON or glTF in private/scenery, or the built-in cottage) with
+its own PNG picture. Read docs/MONSTERS.md and docs/MAP_EDITOR.md for
+what was seen in the game: creatures from a cell's own enemy set did not
+appear, and strength ratios were not confirmed.
 
 DEVELOPMENT AND LIVE FEATURES
 

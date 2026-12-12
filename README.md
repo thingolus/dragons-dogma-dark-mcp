@@ -2,9 +2,16 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. Version **0.12.0** implements 164 typed MCP tools (176 on the main branch, with the monster creator, creature importer and scenery of your own), five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. Version **0.13.0** implements 176 typed MCP tools, five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
-Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.12.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
+Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.13.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
+
+## New in 0.13: monsters and scenery of your own
+
+- **Monster creator:** sized and strengthened variants of the game's creatures, placed in packs on shipped ground (`create_monster`, `spawn_monster`, and a Monsters tab in the editor page). Seen in game: goblins at two and a half times their size that fight and pay the set experience.
+- **Creature importer and model builder:** an outside model, textures, skeleton and motions take a shipped creature's place (`import_creature`), and weighted triangles become a creature model on a shipped skeleton (`build_creature_model`). Seen in game: a generated robot that walks, fights and dies as the goblin.
+- **Scenery of your own:** a model from a JSON or glTF file with its own PNG picture, drawn and solid in the open world (`add_scenery`, and `scenery` on areas and new land). Seen in game: a cottage on shipped ground, on an island and on new land, walked into through its doorway.
+- **Limits:** creatures taken from a cell's own enemy set did not appear, strength ratios are written but were not confirmed in game, and the game's list of creature kinds is not extended. See the [monster guide](docs/MONSTERS.md) and [scenery](docs/MAP_EDITOR.md#scenery-of-your-own).
 
 ## New in 0.12: the map editor
 
@@ -14,8 +21,6 @@ Version 0.12 adds an experimental map editor for the open world.
 - **For AI clients:** `build_new_land`, `build_scenery_area`, `preview_land_shape`, `map_editor_examples` and the candidate tools (`save_`, `list_`, `check_`, `apply_`, `restore_map_candidate`) do the same through MCP.
 - **Seen working in the game:** new playable areas on unused scenery cells with ground, grass, forests, enemies, objects, a place name and the world-map drawing; new land and generated continents on empty cells; round stone towers with a walkable ramp.
 - **Not working yet:** the minimap on new areas, and enemies or place-name banners on land built over empty cells (both work on scenery cells).
-
-After 0.12.0, on `main`: a [monster creator](docs/MONSTERS.md) that makes sized and strengthened variants of the game's creatures and places packs of them, a creature importer that puts an outside model, textures and motions into a shipped creature's archive, a model builder that turns weighted triangles into a creature model on a shipped skeleton, and [scenery of your own](docs/MAP_EDITOR.md#scenery-of-your-own): a model with its own picture placed in the open world, drawn and solid.
 
 Start with the [map editor guide](docs/MAP_EDITOR.md); the [trials](docs/MAP_EDITOR_TRIALS.md) list what was seen in the game and what was only checked on files.
 

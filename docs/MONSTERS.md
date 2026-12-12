@@ -1,6 +1,6 @@
 # Monster creator
 
-Created by **Thingolus**, MIT licensed. On `main`, after 0.12.0. Experimental.
+Created by **Thingolus**, MIT licensed. New in 0.13. Experimental.
 
 The monster creator makes named variants of the game's creatures and places packs of them in the
 open world. A monster is one shipped enemy record (its creature, equipment and behaviour) with its
