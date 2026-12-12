@@ -1534,6 +1534,6 @@ def test_new_land_takes_a_forest_and_a_tower_held_where_the_land_is_held(develop
     model = model_summary(
         unpack_entry(raw, next(r for r in arc_table(raw) if r["type_hash"] == MOD and r["name"].endswith(host["cell"])))
     )
-    assert model["box_max"][1] == pytest.approx(10.0 + 2000.0 + 110.0, abs=2.0)
+    assert model["box_max"][1] == pytest.approx(10.0 + 2000.0 + 242.0, abs=2.0)
     with pytest.raises(ToolFailure):  # off the new land
         new_land(assets, development, {**spec, "towers": [{"at": [25000.0, 5000.0]}]})

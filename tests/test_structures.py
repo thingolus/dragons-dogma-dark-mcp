@@ -28,7 +28,7 @@ def test_a_tower_is_a_shaft_with_a_walkable_ramp_winding_up_to_its_top():
     options = tower_options({"at": [0, 0], "height": 6000.0})
     shape = tower_geometry(options)
     ys = [p[1] for p in shape["positions"]]
-    assert min(ys) == -300.0 and max(ys) == 6000.0 + options["parapet"]
+    assert min(ys) == -300.0 and max(ys) == pytest.approx(6000.0 + 2.2 * options["parapet"])
     assert len(shape["positions"]) == len(shape["normals"]) == len(shape["uvs"])
     assert all(abs(u) <= 16 and abs(v) <= 16 for u, v in shape["uvs"])  # half-float UVs keep their precision
     outer = options["radius"] + options["ramp_width"]
@@ -85,7 +85,7 @@ def test_a_tower_is_drawn_in_the_cells_model_and_stood_on_through_its_collision(
         if r["type_hash"] == MOD_TYPE and r["name"].endswith("51m52n")
     )
     summary = model_summary(model)
-    assert summary["box_max"][1] == pytest.approx(3250.0 + 110.0, abs=1.0)
+    assert summary["box_max"][1] == pytest.approx(3250.0 + 242.0, abs=1.0)
     for r in arc_table(raw):
         if r["type_hash"] == 0x51FC779F:
             assert collision_summary(unpack_entry(raw, r))["triangle_count"] == 8192 + row["triangles"]

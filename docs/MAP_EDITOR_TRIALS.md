@@ -187,6 +187,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | `scripts/scenery_area.py --example island` as printed, now with `forest` and `towers` (and the goblin set) | Loads; the party stands among the trees facing the tower | NC122 |
 | The tower with `stone` `{cell: 50m61n, texture: stone10}` | Shaft and ramp in square stone blocks, lit and shaded like the ground | NC123 |
 | `new_land` on 51m60n with `forest` (100 trees) and a stone tower 12,000 high, held in 50m60n's model and collision files | Trees and tower on the new land from the arrival point (NC125); with the door back moved out of the walking helper's way, the party stood on the ramp 745 above the ground (NC127; the helper steered poorly on this land and the climb was stopped there). NC125 and NC126 ended when the helper steered the party through the door back, which the candidate without forest or tower (NC117) did as well | NC125-NC127 |
+| A stone tower 3,000 high with battlements on its top, climbed | The party stands on the top inside the battlements, raised and low pieces in turn, the gap at the ramp's landing | NC128 |
 | `scripts/scenery_area.py --example island` as printed, with the stone tower | Loads; the party walks among the trees beside the tower's foot | NC124 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |

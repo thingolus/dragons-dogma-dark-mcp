@@ -127,7 +127,8 @@ def tower_geometry(options, depth=300.0, thickness=60.0, uv_size=600.0):
     vertices and the triangles face outwards, wound like the ground's. The shaft reaches `depth`
     below the ground. The ramp starts in the ground at start_angle, climbs anticlockwise seen from
     above at `gradient` (rise over run along its middle line), keeps a low wall on its outer
-    edge and ends in a level landing flush with the flat top, whose own low wall is open there.
+    edge and ends in a level landing flush with the flat top, whose battlements (a low wall with
+    every other piece raised) are open there.
     walk is the length of the ramp's middle line.
     """
     radius, width, height = options["radius"], options["ramp_width"], options["height"]
@@ -211,30 +212,45 @@ def tower_geometry(options, depth=300.0, thickness=60.0, uv_size=600.0):
         ring(radius, height + parapet, end), ring(outer, height + parapet, end),
         0.0, width / uv_size, 0.0, (thickness + parapet) / uv_size,
     )  # fmt: skip
-    # low wall around the top, open along the landing
+    # battlements around the top, open along the landing: a low wall with every other piece raised
     if parapet:
         inside = radius - min(40.0, radius / 4)
         open_from = (start + climb * step) % (2 * math.pi)
+
+        def is_open(k):
+            return (k % sides * step + step / 2 - open_from) % (2 * math.pi) < landing * step
+
         for k in range(sides):
-            a0, a1 = k * step, (k + 1) * step
-            if (a0 + step / 2 - open_from) % (2 * math.pi) < landing * step:
+            if is_open(k):
                 continue
+            a0, a1 = k * step, (k + 1) * step
+            top = height + parapet * (2.2 if k % 2 == 0 else 1.0)
+            v = (top - height) / uv_size
             u0, u1 = around * k / sides, around * (k + 1) / sides
             quad(
                 ring(inside, height, a1), ring(inside, height, a0),
-                ring(inside, height + parapet, a0), ring(inside, height + parapet, a1),
-                u1, u0, 0.0, parapet / uv_size,
+                ring(inside, top, a0), ring(inside, top, a1),
+                u1, u0, 0.0, v,
             )  # fmt: skip
             quad(
                 ring(radius, height, a0), ring(radius, height, a1),
-                ring(radius, height + parapet, a1), ring(radius, height + parapet, a0),
-                u0, u1, 0.0, parapet / uv_size,
+                ring(radius, top, a1), ring(radius, top, a0),
+                u0, u1, 0.0, v,
             )  # fmt: skip
             quad(
-                ring(inside, height + parapet, a0), ring(radius, height + parapet, a0),
-                ring(radius, height + parapet, a1), ring(inside, height + parapet, a1),
+                ring(inside, top, a0), ring(radius, top, a0),
+                ring(radius, top, a1), ring(inside, top, a1),
                 0.0, 40.0 / uv_size, u0, u1,
             )  # fmt: skip
+            # the ends that stand free: beside the opening, and above a lower neighbour
+            for other, angle, first, second in ((k - 1, a0, inside, radius), (k + 1, a1, radius, inside)):
+                low = height if is_open(other) else height + parapet * (2.2 if other % 2 == 0 else 1.0)
+                if low < top:
+                    quad(
+                        ring(first, low, angle), ring(second, low, angle),
+                        ring(second, top, angle), ring(first, top, angle),
+                        0.0, 40.0 / uv_size, 0.0, (top - low) / uv_size,
+                    )  # fmt: skip
     return {
         "positions": positions,
         "normals": normals,

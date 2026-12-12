@@ -785,7 +785,7 @@ def scenery_area(assets, config, spec):
 
         options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
         options.setdefault("like", spec.get("ground_from"))
-        clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 400.0) for t in towers]
+        clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 1000.0) for t in towers]  # canopies are wide
         entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
         for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
             if isinstance(point, (list, tuple)) and len(point) == 2:

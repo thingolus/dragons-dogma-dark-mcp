@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC127 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC128 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -949,8 +949,8 @@ and largest size (0.8 to 1.25). Each tree is a copy of one of that
 cell's tree records at a random place, turned at random and sized at
 random; they are hosted in a shipped neighbour's detail archive as
 `props` are, with the models and textures they need, so a cell with no
-such neighbour gets none (a warning says so). Towers, the arrival point
-and the door back are kept clear. Seen in game on the island: 150 trees
+such neighbour gets none (a warning says so). Towers (to 1,000 beyond
+the foot), the arrival point and the door back are kept clear. Seen in game on the island: 150 trees
 of 50m46n, pines and small trees mixed, with their shade (NC119); pines
 written at 2.5 times their size stood that large (NC121). Whether a
 tree's collision grows with its size was not tested. `new_land` takes
@@ -962,8 +962,9 @@ ramp_width, gradient, sides, start_angle, parapet, stone}]`. A tower is a shaft
 (default radius 900) with a ramp (450 wide) that starts in the ground at
 `start_angle`, winds up around the shaft anticlockwise at `gradient`
 (rise over run along its middle, default 0.28), carries a low wall on
-its outer edge and ends level with the flat top, which has its own low
-wall. The default height is 30,000 (300 m); the most is 60,000. The
+its outer edge and ends level with the flat top, which is ringed by
+battlements (a low wall with every other piece raised, open where the
+ramp arrives; NC128). The default height is 30,000 (300 m); the most is 60,000. The
 ground under the tower is levelled first and returns to its shape over
 1,500 beyond the foot. The tower is added to the cell's terrain model in
 its rock material (the ground's when there is no rock) and to both
