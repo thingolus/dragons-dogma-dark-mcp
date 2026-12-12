@@ -1,7 +1,7 @@
 # DDDA Map/World Editor — research and development plan
 
 **Date:** 9 December 2026
-**Status:** implemented on branch `map-editor` and tried in the game; see the status sections below.
+**Status:** implemented, merged to `main` on 12 December 2026 and tried in the game; see the status sections below.
 **Owner:** Thingolus. MIT licensed, same conventions as the rest of this repository.
 
 This plan covers a map editor for **Dragon's Dogma: Dark Arisen** (Steam build `2364871`, executable SHA-256 `19facc2642f79a09d14ce55eace5f228161f2f8bab60ec67eb3c6196cc6277b8`), with the end goal of authoring **entirely new worlds**. It extends this MCP repository; it is not a separate product plan.

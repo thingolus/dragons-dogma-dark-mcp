@@ -1,6 +1,6 @@
 # Map editor workflows
 
-Created by **Thingolus**, MIT licensed. Branch `map-editor`; plan and status in
+Created by **Thingolus**, MIT licensed. On `main` (developed on branch `map-editor`); plan and status in
 [MAP_EDITOR_PLAN.md](../MAP_EDITOR_PLAN.md), format findings in
 [MAP_EDITOR_RESEARCH.md](MAP_EDITOR_RESEARCH.md), and the runbook for the
 first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
