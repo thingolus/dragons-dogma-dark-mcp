@@ -31,8 +31,9 @@ RATIOS = {
 }
 VERIFIED = (
     "In game (12 December 2026, MON1): three goblins of set 25 at scale 2.5 stood west of Gran Soren at "
-    "that size, fought the party and paid the set experience. The strength ratios were written but not "
-    "measured; other creatures are made the same way but were not tried."
+    "that size, fought the party and paid the set experience. The strength ratios are written as shipped "
+    "records carry them (0.1 to 7) but two trials showed no clear effect (MON4, MON6); other creatures are "
+    "made the same way but were not tried."
 )
 
 

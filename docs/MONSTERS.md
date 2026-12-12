@@ -12,7 +12,7 @@ size and strength changed.
 | --- | --- |
 | Size (`scale`, 0.2 to 6) | Seen in game: goblins at 2.5 stood and fought at that size (MON1) |
 | Experience paid | Seen in game: a kill paid the set 5,000 (MON1) |
-| Strength (`hp`, `attack`, `defence`, `magic`, `magic_defence`, ratios of the creature's own values) | Written to the record's reviewed fields; not measured in game |
+| Strength (`hp`, `attack`, `defence`, `magic`, `magic_defence`, ratios of the creature's own values) | Written to the record's reviewed fields, in the form shipped records use (153 of 19,771 shipped enemy records set a health ratio, from 0.1 to 7; attack 0.2 to 3). Not confirmed in game: two trials at 30 and 50 times showed no clear effect (MON4, MON6). Stay within the shipped range |
 | How far it senses (`sense`) | Written; not measured |
 | Pack size and place | One to twelve in a ring on shipped ground, out at all hours unless `any_hour` is false |
 | A new model, new moves or a new shown name | Not possible here: the look, moves and name are the base creature's. The game's list of creature kinds is not extended |
