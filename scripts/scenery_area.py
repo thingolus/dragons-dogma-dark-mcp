@@ -85,6 +85,10 @@ def main():
             f"{t['cell']}: foot {t['foot']}, top {t['top']}, ramp {t['ramp_turns']} turns, {t['ramp_walk']} to walk"
             for t in report.get("towers", [])
         ],
+        "scenery": [
+            f"{s['cell']}: {s['model']} at {s['at'][0]:g}, {s['at'][1]:g}, foot {s['foot']}, top {s['top']}"
+            for s in report.get("scenery", [])
+        ],
         "enemy_sets": [g.get("set") for g in report.get("guards", [])],
         "name": (report.get("name") or {}).get("slot"),
         "warnings": report.get("warnings", []),

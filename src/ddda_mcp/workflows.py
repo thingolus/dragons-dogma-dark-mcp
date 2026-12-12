@@ -260,6 +260,8 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "export_creature_files",
             "list_creature_bones",
             "build_creature_model",
+            "list_scenery_files",
+            "add_scenery",
             "import_creature",
             "replace_stage_ground",
             "replace_world_region",

@@ -135,7 +135,7 @@ def material_summary(raw, model_materials=None):
     }
 
 
-def append_materials(host_raw, donor_raw, materials):
+def append_materials(host_raw, donor_raw, materials, paths=None):
     """Copy materials from one MRL into another; returns (raw, report).
 
     materials is [(donor material name, name in the host)]. Each record and block is copied whole,
@@ -143,6 +143,7 @@ def append_materials(host_raw, donor_raw, materials):
     lacks. The host's own records, blocks and trailing data keep their bytes and move down by the
     size of the added table entries. A name the host already holds is refused, as is a donor
     material with a data area outside its block.
+    paths {a donor texture path in lower case: another path} binds the copies to other textures.
     """
     host, donor = parse_mrl(host_raw), parse_mrl(donor_raw)
     if not materials:
@@ -171,12 +172,19 @@ def append_materials(host_raw, donor_raw, materials):
             if info & 0xF != TEXTURE_COMMAND or not value:
                 continue
             texture = donor["textures"][value - 1]
-            key = (texture["type_hash"], texture["path"].lower())
+            path = (paths or {}).get(texture["path"].lower(), texture["path"])
+            key = (texture["type_hash"], path.lower())
             if key not in index_of:
                 index_of[key] = len(host["textures"]) + len(new_textures) + 1
-                new_textures.append(donor_raw[28 + TEXTURE_SIZE * (value - 1) :][:TEXTURE_SIZE])
+                entry = bytearray(donor_raw[28 + TEXTURE_SIZE * (value - 1) :][:TEXTURE_SIZE])
+                if path != texture["path"]:
+                    encoded = path.encode("ascii", "replace")
+                    if len(encoded) >= TEXTURE_SIZE - 12:
+                        invalid(f"Texture path too long: {path}")
+                    entry[12:] = encoded + b"\0" + b"\xcd" * (TEXTURE_SIZE - 13 - len(encoded))
+                new_textures.append(bytes(entry))
             struct.pack_into("<I", block, 12 * command + 4, index_of[key])
-            bound.append(texture["path"])
+            bound.append(path)
         struct.pack_into("<I", record, 4, name_hash(name))
         picked.append((name, source_name, record, bytes(block), bound))
     shift = TEXTURE_SIZE * len(new_textures) + MATERIAL_SIZE * len(picked)

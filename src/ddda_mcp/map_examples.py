@@ -34,6 +34,8 @@ NEW_LAND = {
         {"at": [102500.0, 16500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
     ],
     "far_view": True,
+    # a cottage of the editor's own in front of the arrival, its door towards it (SCN6)
+    "scenery": [{"example": "cottage", "at": [104350.0, 12600.0], "turn": 3.1416}],
 }
 
 
@@ -140,6 +142,8 @@ ISLAND = {
     # an enemy set at the tower's middle stands on its top (NC129)
     "guards": [{"set": 25, "at": [35000.0, 106500.0], "any_hour": True}],
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
+    # a cottage of the editor's own, its door towards the arrival (SCN5)
+    "scenery": [{"example": "cottage", "at": [35850.0, 104100.0], "turn": 3.1416}],
     "map": True,
     "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
     "grass": {"min_height": 30120.0},  # grass tufts above the beach (NC114); the outer cell stays bare

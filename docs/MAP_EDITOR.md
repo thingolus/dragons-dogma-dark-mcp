@@ -19,6 +19,8 @@ NC140 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
   off (`grass`, `far_view`);
 - a forest scattered over an area, and a round tower 300 m high whose
   ramp the party walks to the top (`forest`, `towers`);
+- scenery of your own: a model with its own picture, drawn and solid, on
+  shipped ground, on an area or on new land (`add_scenery`, `scenery`);
 - new land on cells the game shipped empty (ground and objects; enemies
   only beside it on shipped ground);
 - renamed places, added doors and entry points, moved start points.
@@ -85,6 +87,7 @@ or agent-driven work.
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
 | Plant a forest, raise a tower | `forest` and `towers` of `build_scenery_area` | A shipped cell's trees scattered over the area; a round tower with a walkable ramp to its top; both verified in game on the island (NC118-NC122) |
+| Add a model of your own, with its own picture | `list_scenery_files`, `add_scenery`; `scenery` of `build_scenery_area` and `build_new_land` | A JSON or glTF model (or the built-in cottage) drawn in a new texture and stood on or walked into; verified in game on shipped ground, the island and new land (SCN1-SCN6) |
 | Build a new area with enemies on a scenery cell | `list_world_cells` (`scenery_cells`), `build_scenery_area` | Ground, collision, region model, door, way back and enemy sets in one call; verified in game on 52m61n |
 | Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
@@ -1104,6 +1107,74 @@ is fine: arrive on 60m53n and walk over.
 
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
+
+### Scenery of your own
+
+Trees, rocks and buildings copied with `props` are the game's own. A
+piece of scenery is a model you bring: plain triangles that are added to
+the terrain model of the cell the piece stands in and to that cell's two
+collision files, the same places a tower goes. It is drawn, it blocks
+the party, and what is level enough is stood on; a model with a doorway
+is walked into.
+
+```
+add_scenery(scenery=[{"example": "cottage", "at": [25600, 59950],
+                      "turn": 2.3, "height": 32190}], save_as="HOUSE")
+```
+
+Each piece takes:
+
+| Key | Meaning |
+| --- | --- |
+| `model` or `example` | A file in `private/scenery/` (`.json`, `.gltf` with embedded buffers, `.glb`), or `"cottage"`, the built-in timber-framed cottage |
+| `at` | `[x, z]` in world units |
+| `turn`, `scale` | Radians anticlockwise seen from above; a size factor (0.01 to 100) |
+| `height`, `lift` | The foot's own height instead of the ground's; an amount above either |
+| `solid` | `false` leaves the collision alone: drawn only |
+| `picture` | A `.png` in `private/scenery/`, opaque, sides powers of two up to 2048: it becomes a new texture and a new material in the cell's archive |
+| `stone` | `{cell, texture}` as for a tower, instead of a picture |
+
+A `.json` model is `{"vertices": [{"position": [x, y, z], "normal":
+[...], "uv": [u, v]}], "triangles": [[a, b, c]]}`; `normal` and `uv`
+may be left out. Units are the game's (about a centimetre), y is up, x
+east and z south, a triangle's corners run anticlockwise seen from
+outside, and v 0 is the picture's top. A glTF file is read as
+`import_model_gltf` reads it: node transforms are not applied, so export
+with transforms baked in. At most 60,000 triangles a piece, eight
+pieces a call. `list_scenery_files` lists the folder.
+
+Without a picture or stone a piece is drawn in the cell's rock. With a
+picture, a material of the cell that binds one base-colour texture and
+nothing else is copied under a new name and bound to the new texture
+(cell 55m52n lends one where the cell has none), so the game's light
+falls on the piece as on plain ground: no gloss, no bump map.
+
+`add_scenery` works on every cell the game ships with terrain and
+stands the piece on the highest surface at its place; where several
+surfaces lie over each other (a bridge over a slope) the result warns
+and `height` picks one. `build_scenery_area` and `build_new_land` take
+the same pieces as `scenery`, level the ground under each as under a
+tower, and keep the forest's trees off them; on new land the piece goes
+into the shipped neighbour's files that hold the land. The viewer's New
+land tab has a **Scenery of your own** card with a map pick, and the
+island and new-land examples carry a cottage.
+
+Seen in game (12 and 13 December 2026):
+
+- SCN2, SCN3: cottages beside and on the bridge west of Gran Soren, in
+  their own picture; the half-size one on the bridge stopped the party,
+  who walked round it.
+- SCN4, SCN5: a cottage on the island. On the unlevelled slope its door
+  step stood too high to walk over (SCN4); with the ground levelled the
+  party walked in through the doorway and stood under the roof (SCN5).
+- SCN6: the same cottage on new land over the empty cell 51m60n.
+
+Limits: the piece is part of the ground, so it does not move or break and
+does not show on the minimap, and it is drawn only as
+far as its cell is (about three cells; `far_view` does not include it).
+Grass planted on the area grows through a floor at ground height.
+Models from files, `stone` and plain rock go through the same code as
+the cottage and the towers but were not tried in game as scenery.
 
 ### A continent
 

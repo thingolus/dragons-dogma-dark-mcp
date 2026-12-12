@@ -196,6 +196,7 @@ def stage(root=ROOT):
             "ddda_mcp/scenery_area.py",
             "ddda_mcp/landforms.py",
             "ddda_mcp/structures.py",
+            "ddda_mcp/scenery.py",
         } <= set(names)
         audit_snapshot(archive.read("ddda_mcp/pinned_research.json"))
         metadata = archive.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode()

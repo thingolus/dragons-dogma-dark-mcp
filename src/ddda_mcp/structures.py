@@ -331,6 +331,62 @@ def level_ground(heights, origin, size, towers, fade=1500.0):
     return levels
 
 
+SEP = chr(92)
+BASE_SLOT = "cd06f347"
+PICTURE_CELL = "55m52n"
+
+
+def picture_donor(config, model, mrl):
+    """A material that binds one base-colour texture and nothing else, on a writable mesh.
+
+    The model's own if it has one, else one of cell 55m52n's terrain model. Returns {model, mrl,
+    mesh, material, path (the texture path it binds)}.
+    """
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE
+    from .mrl import material_summary
+    from .new_cells import MOD_TYPE, MRL_TYPE, cell_target, parse_cell
+
+    def pick(model, mrl):
+        summary = model_summary(model)
+        for entry in material_summary(mrl, summary["materials"])["materials"]:
+            bound = [b for b in entry["textures"] if b["path"]]
+            if len(bound) != 1 or bound[0]["slot_hash"] != BASE_SLOT or not entry["name"]:
+                continue
+            for mesh in summary["meshes"]:
+                if (
+                    mesh.get("material") == entry["name"]
+                    and WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]
+                ):
+                    return {
+                        "model": model,
+                        "mrl": mrl,
+                        "mesh": mesh["mesh"],
+                        "material": entry["name"],
+                        "path": bound[0]["path"],
+                    }
+        return None
+
+    found = pick(model, mrl) if mrl is not None else None
+    if found is None:
+        m, n = parse_cell(PICTURE_CELL)
+        path = config.game / cell_target(m, n)
+        if path.is_file():
+            raw = path.read_bytes()
+            rows = arc_table(raw)
+            tail = f"st100_{PICTURE_CELL}"
+            model_row = next(
+                (r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(tail)), None
+            )
+            mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(tail)), None)
+            if model_row and mrl_row:
+                found = pick(unpack_entry(raw, model_row), unpack_entry(raw, mrl_row))
+    if found is None:
+        invalid("No material with a single base-colour texture was found to carry the picture.")
+    return found
+
+
 def towers_step(assets, config, towers, ground, archives, hosts=None):
     """Add towers to rebuilt cells: drawn in the cell's terrain model, stood on through its collision.
 
@@ -343,6 +399,31 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
     cell} names, for land on cells the game shipped empty, the shipped cell whose model and
     collision files hold that land (new_land's collision_hosts); the tower goes there too.
     Returns (rows, archives).
+    """
+    pieces = [
+        {"at": tower["at"], "shape": tower_geometry(tower), "stone": tower.get("stone"), "what": "tower"}
+        for tower in towers
+    ]
+    rows, archives = place_shapes(assets, config, pieces, ground, archives, hosts)
+    for row, tower, piece in zip(rows, towers, pieces, strict=True):
+        row.update(
+            top=round(row["foot"] + tower["height"], 1),
+            ramp_turns=piece["shape"]["turns"],
+            ramp_walk=piece["shape"]["walk"],
+        )
+    return rows, archives
+
+
+def place_shapes(assets, config, pieces, ground, archives, hosts=None):
+    """Add shapes to cells: drawn in the cell's terrain model, stood on through its collision.
+
+    A piece is {at [x, z], shape {positions, normals, uvs, triangles} relative to its foot, lift,
+    stone, picture, solid, what}; ground(x, z) gives the ground's height there. Each goes whole
+    into the cell its middle stands in, which must be among archives. The material is the model's
+    rock (or its first writable mesh's); with stone {cell, texture} a material of that shipped
+    cell; with picture {name, width, height, rgba} a copy of a plain one-texture material bound
+    to a new texture of that picture, added to the archive. solid False leaves the collision
+    alone. hosts is as for towers_step. Returns (rows, archives).
     """
     import hashlib
 
@@ -361,10 +442,12 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
     from .new_place import SBC_TYPE
     from .sbc import append_collision_part, parse_sbc
     from .stage_check import validate
+    from .textures import new_texture
 
     rows = []
-    for tower in towers:
-        tx, tz = tower["at"]
+    for piece in pieces:
+        tx, tz = piece["at"]
+        what = piece.get("what", "model")
         m, n = 50 + math.floor(tz / 10000.0), 50 + math.floor(tx / 10000.0)
         stands_on = f"{m}m{n}n"
         if hosts and stands_on in hosts:
@@ -374,7 +457,8 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
         current = next((a for a in archives if a["target"] == target), None)
         foot = ground(tx, tz)
         if current is None or foot is None:
-            invalid(f"The tower at {tx:g}, {tz:g} does not stand on new ground.")
+            invalid(f"The {what} at {tx:g}, {tz:g} does not stand on new ground.")
+        foot += piece.get("lift", 0.0)
         raw = assets.read(current["repacked_archive_id"], "asset_archive")[1]
         table = arc_table(raw)
         model_row = next(
@@ -388,28 +472,40 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
         )
         layers = grass_and_rock(original, unpack_entry(raw, mrl_row) if mrl_row else None)
         template = layers[1] if layers else None
-        shape = tower_geometry(tower)
+        shape = piece["shape"]
         cx, cz = 10000.0 * (n - 50), 10000.0 * (m - 50)
         local = [(x + tx - cx, y + foot, z + tz - cz) for x, y, z in shape["positions"]]
         model, mesh_count, foreign, donor, new_mrl = original, 0, None, None, None
-        if tower.get("stone"):
+        brought, material = [], "rock" if layers else "ground"
+        if piece.get("stone") or piece.get("picture"):
             if mrl_row is None:
-                invalid(f"Cell {cell} has no material file to bring a stone material into.")
-            donor = stone_donor(config, tower["stone"]["cell"], tower["stone"]["texture"])
+                invalid(f"Cell {cell} has no material file to bring a material into.")
             old_mrl = unpack_entry(raw, mrl_row)
             taken = {mat["name_hash"] for mat in parse_mrl(old_mrl)["materials"]} | {
                 name_hash(held) for held in parse_mod(original)["materials"]
             }
-            name = donor["material"]
+            if piece.get("stone"):
+                donor = stone_donor(config, piece["stone"]["cell"], piece["stone"]["texture"])
+                source, paths = donor, None
+                brought = donor["textures"]
+            else:
+                picture = piece["picture"]
+                source = picture_donor(config, original, old_mrl)
+                path = SEP.join(("scr", "st100", "model", "textures", "Highest", picture["name"] + "_BM"))
+                paths = {source["path"].lower(): path}
+                brought = [
+                    (path, TEX_TYPE, new_texture(picture["width"], picture["height"], picture["rgba"]), 2)
+                ]
+            name = source["material"]
             while name_hash(name) in taken:
                 name += "_n"
-            stone_name = name
+            material = name
             model, index = add_material_name(model, name)
-            new_mrl, _report = append_materials(old_mrl, donor["mrl"], [(donor["material"], name)])
-            foreign = (donor["model"], donor["mesh"], index)
+            new_mrl, _report = append_materials(old_mrl, source["mrl"], [(source["material"], name)], paths)
+            foreign = (source["model"], source["mesh"], index)
             template = None
-            vertex_format = writable_format(donor["model"], donor["mesh"], fallback=False)
-            extra = template_extra(donor["model"], donor["mesh"], fallback=False)
+            vertex_format = writable_format(source["model"], source["mesh"], fallback=False)
+            extra = template_extra(source["model"], source["mesh"], fallback=False)
         else:
             vertex_format = writable_format(original, template, fallback=False)
             extra = template_extra(original, template, fallback=False)
@@ -434,7 +530,7 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
         if new_mrl is not None:
             replacements.append((mrl_row, old_mrl, new_mrl, "ddda_hosted_materials_v1"))
         collisions = []
-        for row in table:
+        for row in table if piece.get("solid", True) else ():
             if row["type_hash"] != SBC_TYPE or not row["name"].endswith(
                 (f"st100h_{cell}_mrg00", f"st100e_{cell}_mrg00")
             ):
@@ -457,9 +553,9 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
                     part_group_id=info["parts"][0]["group"],
                 )  # fmt: skip
             replacements.append((row, old, new, "ddda_collision_structure_v1"))
-            collisions.append(row["name"].replace("\\", "/").rsplit("/", 1)[-1])
-        if not collisions:
-            invalid(f"Cell {cell} has no collision file with a floor group for the tower.")
+            collisions.append(row["name"].replace(SEP, "/").rsplit("/", 1)[-1])
+        if not collisions and piece.get("solid", True):
+            invalid(f"Cell {cell} has no collision file with a floor group for the {what}.")
         packed = assets.repack(
             current["repacked_archive_id"],
             [
@@ -473,7 +569,7 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
         )
         packed_raw = assets.read(packed["artifact_id"], "asset_archive")[1]
         held = {r["name"].lower() for r in arc_table(packed_raw) if r["type_hash"] == TEX_TYPE}
-        lacking = [e for e in donor["textures"] if e[0].lower() not in held] if donor else []
+        lacking = [e for e in brought if e[0].lower() not in held]
         if lacking:
             # the brought material's textures go in front, as shipped archives order them
             kept = [
@@ -508,20 +604,20 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
             "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
         }
         archives = [a for a in archives if a["target"] != target] + [made]
+        heights = [y for _x, y, _z in shape["positions"]]
         rows.append(
             {
                 "cell": stands_on,
                 "host": cell if cell != stands_on else None,
                 "at": [tx, tz],
                 "foot": round(foot, 1),
-                "top": round(foot + tower["height"], 1),
+                "top": round(foot + max(heights), 1),
                 "triangles": len(faces),
                 "meshes": mesh_count,
-                "material": stone_name if donor else "rock" if layers else "ground",
+                "material": material,
                 "bound": donor["bound"] if donor else [],
+                "texture": brought[0][0] if piece.get("picture") else None,
                 "collision": collisions,
-                "ramp_turns": shape["turns"],
-                "ramp_walk": shape["walk"],
             }
         )
     return rows, archives

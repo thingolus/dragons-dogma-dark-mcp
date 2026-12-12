@@ -545,7 +545,9 @@ def scenery_area(assets, config, spec):
     model that binds a texture with that word in its name) and stood on; forest {like, trees, kinds, max_slope, min_height, spacing, scale, seed}
     scatters the trees of the shipped cell `like` (default: ground_from) over every cell of the
     area, `trees` to a cell (default 120), turned and sized at random, clear of towers, the
-    arrival point and the door back, and hosts them as props are hosted.
+    arrival point and the door back, and hosts them as props are hosted; scenery [{model or
+    example, at [x, z], turn, scale, lift, height, solid, picture or stone}] (at most eight) adds
+    models of your own (scenery.scenery_options) to the ground model and collision.
     Returns the private archives of the whole build with their offline checks; nothing is deployed.
     """
     from .new_cells import (
@@ -566,9 +568,13 @@ def scenery_area(assets, config, spec):
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
         "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass", "towers", "forest", "landform",
+        "scenery",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
+    from .scenery import scenery_items
+
+    scenery = scenery_items(spec.get("scenery"))
     m0, n0 = parse_cell(spec["cell"])
     cells_m, cells_n = spec.get("cells_m", 1), spec.get("cells_n", 1)
     if (
@@ -682,8 +688,16 @@ def scenery_area(assets, config, spec):
         ]
     else:
         heights = [list(row) for row in shaped]
-    if towers:
-        level_ground(heights, (bx, bz), (10000.0 * cells_n, 10000.0 * cells_m), towers)
+    if towers or scenery:
+        from .scenery import level_spots
+        from .structures import level_ground
+
+        level_ground(
+            heights,
+            (10000.0 * (n0 - 50), 10000.0 * (m0 - 50)),
+            (10000.0 * cells_n, 10000.0 * cells_m),
+            towers + level_spots(config, scenery),
+        )
     region = replace_world_region(
         assets,
         config,
@@ -818,6 +832,10 @@ def scenery_area(assets, config, spec):
         options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
         options.setdefault("like", spec.get("ground_from"))
         clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 1000.0) for t in towers]  # canopies are wide
+        if scenery:
+            from .scenery import footprint
+
+            clear += [(s["at"][0], s["at"][1], footprint(config, s) + 600.0) for s in scenery]
         entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
         for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
             if isinstance(point, (list, tuple)) and len(point) == 2:
@@ -942,11 +960,18 @@ def scenery_area(assets, config, spec):
 
         # last of the steps that read the ground, so that none of them takes a tower for ground
         report["towers"], archives = towers_step(assets, config, towers, ground_or_none, archives)
+    if scenery:
+        from .scenery import scenery_step
+
+        # models of the user's own, each on the ground (or the tower top) at its place
+        report["scenery"], archives = scenery_step(assets, config, scenery, ground_or_none, archives)
     if spec.get("guards"):
         # after the towers: enemies stand on the highest surface at their place, so a set placed at
         # the middle of a tower stands on its top
         report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
-    bound = {path for row in report.get("towers", []) for path in row.pop("bound")}
+    bound = {
+        path for row in report.get("towers", []) + report.get("scenery", []) for path in row.pop("bound")
+    }
     if spec.get("ground_from") or bound:
         # The borrowed materials' base colours stream from area packs; away from the donor's region
         # the game asks for them as loose files (see area_texture_files).

@@ -14,6 +14,7 @@ from .stage_tools import (
     AreaGuard,
     AreaLandform,
     AreaProps,
+    AreaScenery,
     AreaTower,
     BaseArchive,
     Coordinate,
@@ -50,6 +51,10 @@ def trim(report):
         "towers": [
             {k: t[k] for k in ("cell", "host", "at", "foot", "top", "ramp_turns") if k in t}
             for t in report.get("towers", [])
+        ],
+        "scenery": [
+            {k: s[k] for k in ("cell", "host", "at", "foot", "top", "model", "material") if k in s}
+            for s in report.get("scenery", [])
         ],
         "forest": [(f["cell"], f["trees"]) for f in report.get("forest", [])],
         "grass": [(g["cell"], g["tufts"]) for g in report.get("grass", [])],
@@ -101,6 +106,7 @@ def register_tools(mcp, app):
         grass_min_height: Annotated[float, Field(ge=-1000000, le=1000000)] | None = None,
         forest: AreaForest | None = None,
         towers: Annotated[list[AreaTower], Field(max_length=2)] | None = None,
+        scenery: Annotated[list[AreaScenery], Field(max_length=8)] | None = None,
         entrance: AreaEntrance | None = None,
         guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
         props: Annotated[list[AreaProps], Field(max_length=4)] | None = None,
@@ -111,7 +117,7 @@ def register_tools(mcp, app):
         waypoints: bool = False,
         save_as: CandidateName | None = None,
     ) -> Result:
-        """Build new land on a block of empty registered open-world cells (list_world_cells: empty cells beside land), up to 4 by 4, as private candidate archives; nothing is deployed. donor_cell lends the ground materials. The ground is base_height (default: the median of the land around; for an island give about 1,000 under the sea, 29,000 near Gran Soren) plus hills, plus a generated landform (a landmass with bays, a mountain range and foothills from a seed; preview_land_shape shows it first), or the shape of shape_from. A tower's at may be "summit" with a landform. entrance adds a walk-in door in any stage leading to an arrival on the land (arrive on a cell next to shipped land) and optionally a way back. save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. Seen in game: walkable ground in two materials, grass, forest and towers on cells next to shipped land, doors, far view, the world-map drawing. Not working in game on new land: enemies standing on it (guards must stand on shipped ground beside it), the minimap, the place-name banner; build_scenery_area has those. A sixteen-cell build takes one to two minutes."""
+        """Build new land on a block of empty registered open-world cells (list_world_cells: empty cells beside land), up to 4 by 4, as private candidate archives; nothing is deployed. donor_cell lends the ground materials. The ground is base_height (default: the median of the land around; for an island give about 1,000 under the sea, 29,000 near Gran Soren) plus hills, plus a generated landform (a landmass with bays, a mountain range and foothills from a seed; preview_land_shape shows it first), or the shape of shape_from. A tower's at may be "summit" with a landform. entrance adds a walk-in door in any stage leading to an arrival on the land (arrive on a cell next to shipped land) and optionally a way back. save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. Seen in game: walkable ground in two materials, grass, forest and towers on cells next to shipped land, doors, far view, the world-map drawing. Not working in game on new land: enemies standing on it (guards must stand on shipped ground beside it), the minimap, the place-name banner; build_scenery_area has those. A sixteen-cell build takes one to two minutes. scenery adds up to eight models of your own to the area's ground model and collision, each {model (a .json, .gltf or .glb file in private/scenery/; list_scenery_files explains the format) or example ("cottage"), at [x, z], turn, scale, lift, height, solid, and picture (a .png there, which becomes a new texture and material) or stone}; add_scenery does the same on ground the game ships and tells what was seen in game."""
 
         def run():
             from .new_cells import new_land
@@ -147,6 +153,8 @@ def register_tools(mcp, app):
                 spec["forest"] = forest.model_dump(exclude_none=True)
             if towers:
                 spec["towers"] = [t.model_dump(exclude_none=True) for t in towers]
+            if scenery:
+                spec["scenery"] = [s.model_dump(exclude_none=True) for s in scenery]
             if entrance is not None:
                 spec["entrance"] = entrance.model_dump(exclude_none=True)
             if guards:
@@ -264,6 +272,51 @@ def register_tools(mcp, app):
             return map_candidates.apply(app.config, app.assets, app.mods, app.saves, name=name, force=force)
 
         return await app.invoke("apply_map_candidate", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_scenery_files() -> Result:
+        """The model and picture files in private/scenery/ that add_scenery, build_scenery_area and build_new_land can place, with the folder's path and the file formats. A model is a .json file {vertices: [{position [x, y, z], normal, uv [u, v]}], triangles: [[a, b, c]]} (normal and uv optional) or a .gltf/.glb with embedded buffers (node transforms are not applied), at most 60,000 triangles; units are the game's (about a centimetre), y up, x east, z south, triangle corners anticlockwise seen from outside, v 0 at the picture's top. A picture is an opaque .png whose sides are powers of two up to 2048. The built-in example "cottage" needs no file."""
+
+        def run():
+            from .scenery import listing
+
+            return listing(app.config)
+
+        return await app.invoke("list_scenery_files", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_scenery(
+        scenery: Annotated[list[AreaScenery], Field(min_length=1, max_length=8)],
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Add scenery of your own to the open world: each piece is a model (a file of private/scenery/, see list_scenery_files, or example "cottage": a timber-framed cottage with a doorway) standing at [x, z], turned by turn radians (anticlockwise seen from above), sized by scale, on the highest ground there (or at height; lift raises it). The triangles are added to the terrain model of the cell the piece stands in and, unless solid is false, to its collision files, so the piece is drawn and blocks or carries the party like ground. picture names a .png whose image becomes a new texture and a new material in that cell's archive (the cottage brings its own); stone {cell, texture} borrows a shipped cell's material instead; with neither the piece is drawn in the cell's rock. Works on every cell the game ships with terrain; new land takes scenery through build_new_land and areas through build_scenery_area. Returns private archives with offline check verdicts; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. The result's verified says what was seen in game."""
+
+        def run():
+            from .scenery import add_scenery as build
+
+            app.config.require_development()
+            report = build(
+                app.assets,
+                app.config,
+                [s.model_dump(exclude_none=True) for s in scenery],
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+            out = {
+                **{k: report[k] for k in ("stage", "scenery", "warnings", "verified", "limitations")},
+                "archives": [
+                    {
+                        "target": a["target"],
+                        "archive_id": a["repacked_archive_id"],
+                        "verdict": a.get("verdict"),
+                    }
+                    for a in report["archives"]
+                ],
+            }
+            out["candidate"] = saved(report, save_as, 100, "new scenery")
+            return out
+
+        return await app.invoke("add_scenery", run)
 
     @mcp.tool(annotations=Replace)
     async def restore_map_candidate() -> Result:

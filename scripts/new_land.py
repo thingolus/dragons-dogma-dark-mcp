@@ -86,6 +86,10 @@ def main():
             f"{t['cell']} (held in {t['host']}): foot {t['foot']}, top {t['top']}, ramp {t['ramp_turns']} turns"
             for t in report.get("towers", [])
         ],
+        "scenery": [
+            f"{s['cell']}: {s['model']} at {s['at'][0]:g}, {s['at'][1]:g}, foot {s['foot']}, top {s['top']}"
+            for s in report.get("scenery", [])
+        ],
         "name": (report.get("name") or {}).get("slot"),
         "waypoint_tiles": [
             (t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]

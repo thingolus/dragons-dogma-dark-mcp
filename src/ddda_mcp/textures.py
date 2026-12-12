@@ -461,6 +461,33 @@ def from_image(original, w, h, rgba):
     return bytes(result)
 
 
+def new_texture(w, h, rgba):
+    """A new opaque BC1 TEX with a full mip chain from an RGBA image; sides are powers of two, 4-2048."""
+    if not all(4 <= side <= 2048 and side & (side - 1) == 0 for side in (w, h)) or len(rgba) != 4 * w * h:
+        raise ToolFailure("texture_incompatible", "A new texture's sides are powers of two from 4 to 2048.")
+    if any(rgba[i] < 128 for i in range(3, len(rgba), 4)):
+        raise ToolFailure("texture_unsupported", "A new texture is written opaque; the image is not.")
+    mips = max(w, h).bit_length() - 1  # down to 2 on the longer side, as the game's own textures
+    levels, cw, ch, current = [], w, h, rgba
+    for level in range(mips):
+        if level:
+            cw, ch, current = downsample(cw, ch, current)
+        levels.append(encode_bc(cw, ch, current, False))
+    head = 16 + 4 * mips
+    offsets, at = [], head
+    for blocks in levels:
+        offsets.append(at)
+        at += len(blocks)
+    raw = (
+        b"TEX\0"
+        + struct.pack("<3I", 0x20000099, mips | (w << 6) | (h << 19), 1 | (20 << 8) | (1 << 16))
+        + struct.pack(f"<{mips}I", *offsets)
+        + b"".join(levels)
+    )
+    texture(raw)
+    return raw
+
+
 class Textures:
     def __init__(self, assets):
         self.assets, self.config = assets, assets.config

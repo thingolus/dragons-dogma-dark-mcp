@@ -304,7 +304,15 @@ PAGE = """<!doctype html>
   <div id="lmoretowers" class="hint"></div>
  </details>
  <details class="card" data-tabs="land">
-  <summary><span class="step">5</span> Way in and back</summary>
+  <summary><span class="step">5</span> Scenery of your own</summary>
+  <div class="hint">A model of your own, drawn and solid like the ground, which is levelled under it. Leave the model empty for the built-in cottage; other models and pictures are files in private/scenery/.</div>
+  <div class="row">at x <input id="lsx" size="7" placeholder="none"> z <input id="lsz" size="7"> <button class="pick" data-tool="scenery">pick on map</button></div>
+  <div class="row">turn <input id="lsturn" size="5" value="0" title="Radians, anticlockwise seen from above; the cottage's door faces south at 0"> scale <input id="lsscale" size="4" value="1"></div>
+  <div class="row">model <input id="lsmodel" size="12" placeholder="cottage" title="A .json, .gltf or .glb file in private/scenery/"> picture <input id="lspic" size="10" placeholder="none" title="A .png file in private/scenery/, sides powers of two"></div>
+  <div id="lmorescenery" class="hint"></div>
+ </details>
+ <details class="card" data-tabs="land">
+  <summary><span class="step">6</span> Way in and back</summary>
   <div class="hint">A box the player walks into (in any stage) takes the party to the arrival spot. No door model is added.</div>
   <div class="row" title="Switch the map to the stage the door is in, then pick">door in stage <input id="ldstage" size="3" value="100"> size <input id="ldsize" size="4" value="600"> <button class="pick" data-tool="door">pick on map</button></div>
   <div class="row">x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6" title="The floor under the door"> z <input id="ldz" size="7"> <button id="ldgate" title="Just outside Gran Soren's west gate">west gate</button></div>
@@ -314,7 +322,7 @@ PAGE = """<!doctype html>
   <div class="row">to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="9"></div>
  </details>
  <details class="card" data-tabs="land">
-  <summary><span class="step">6</span> Enemies, objects, names</summary>
+  <summary><span class="step">7</span> Enemies, objects, names</summary>
   <div class="row" title="A copy of an enemy set. On new land it must stand on shipped ground beside it; on a scenery area it stands on the area itself">enemy set <input id="lgset" size="3" placeholder="none" title="25 is goblins"> of cell <input id="lgcell" size="7" placeholder="stage-wide" title="Leave empty for a stage-wide set; or a cell and one of its set numbers"></div>
   <div class="row">at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <button class="pick" data-tool="guard">pick on map</button> <label><input type="checkbox" id="lghour" checked> any hour</label></div>
   <div class="row" title="Trees, rocks, buildings and lights of that cell, moved onto the new ground; 50m46n and 63m53n have many">objects from <input id="lprop" size="7" placeholder="none"> onto <input id="lpropto" size="7" placeholder="first cell"></div>
@@ -332,7 +340,7 @@ PAGE = """<!doctype html>
   <div class="row"><label><input type="checkbox" id="llink" checked> join to the tiles around</label> <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
  </details>
  <div class="card" data-tabs="land">
-  <h3><span class="step">7</span> Build</h3>
+  <h3><span class="step">8</span> Build</h3>
   <div class="row">save as <input id="lname" size="12" placeholder="candidate name" title="Saves the result as private/native-trial/candidate_NAME.json for scripts/stage_profile.py"></div>
   <div class="row"><button id="lbuild" class="primary" title="For empty cells (orange dashes)">build new land</button>
    <button id="sbuild" class="primary" title="For shipped scenery cells (blue dots), at most eight">build scenery area</button></div>
@@ -794,7 +802,7 @@ canvas.addEventListener('click', e => {
     if (scene.stage !== 100) document.getElementById('presult').textContent = 'packs are placed in the open world: switch the map to stage 100';
     return;
   }
-  if (['door', 'arrive', 'back', 'guard', 'tower'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (['door', 'arrive', 'back', 'guard', 'tower', 'scenery'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (copySource && scene){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
     if (copies.length >= 100){ document.getElementById('result').textContent = 'at most 100 copies'; return; }
@@ -1006,7 +1014,7 @@ function drawLand(){
     ctx.fillStyle = '#7ee787'; ctx.fillText((land.scenery.has(cellName(b.m, b.n)) ? 'scenery area ' : 'new land ') + b.cm + ' x ' + b.cn, ax + 4, az + 14);
   }
 }
-const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies'], tower: ['ltx', 'ltz', 'tower']};
+const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies'], tower: ['ltx', 'ltz', 'tower'], scenery: ['lsx', 'lsz', 'scenery']};
 async function pickLandSpot(kind, x, z){
   const out = document.getElementById('lresult'), [fx, fz] = LAND_SPOTS[kind];
   document.getElementById(fx).value = Math.round(x); document.getElementById(fz).value = Math.round(z);
@@ -1093,6 +1101,7 @@ document.getElementById('sbuild').onclick = async () => {
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
   { const towers = towersFromForm(); if (towers.length) body.towers = towers; }
+  { const scenery = sceneryFromForm(); if (scenery.length) body.scenery = scenery; }
   { const form = landformFromForm(); if (form) body.landform = form; }
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
@@ -1115,6 +1124,7 @@ document.getElementById('sbuild').onclick = async () => {
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}</div>`).join('') +
     (false ? `<div>continent of ${res.landform.hills} generated hills, summit at ${res.landform.summit.map(Math.round).join(', ')}</div>` : '') +
     (res.towers || []).map(w => `<div>tower on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}, ${w.ramp_turns} turns of ramp</div>`).join('') +
+    (res.scenery || []).map(w => `<div>${esc(w.model)} on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}</div>`).join('') +
     (res.forest || []).filter(f => f.trees).map(f => `<div>forest on ${esc(f.cell)}: ${f.trees} trees</div>`).join('') +
     (res.grass || []).filter(g => g.tufts).map(g => `<div>grass on ${esc(g.cell)}: ${g.tufts} tufts</div>`).join('') +
     ((res.far_view || []).length ? `<div>seen from afar: added to ${res.far_view.length} distant models</div>` : '') +
@@ -1171,6 +1181,7 @@ document.getElementById('lbuild').onclick = async () => {
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
   { const towers = towersFromForm(); if (towers.length) body.towers = towers; }
+  { const scenery = sceneryFromForm(); if (scenery.length) body.scenery = scenery; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
     const size = gnum('ldsize') ?? 600;
@@ -1192,6 +1203,7 @@ document.getElementById('lbuild').onclick = async () => {
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
     (res.landform ? `<div>continent of ${res.landform.hills} generated hills, summit at ${res.landform.summit.map(Math.round).join(', ')}</div>` : '') +
     (res.towers || []).map(w => `<div>tower on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}, ${w.ramp_turns} turns of ramp</div>`).join('') +
+    (res.scenery || []).map(w => `<div>${esc(w.model)} on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}</div>`).join('') +
     (res.forest || []).filter(f => f.trees).map(f => `<div>forest on ${esc(f.cell)}: ${f.trees} trees</div>`).join('') +
     (res.grass || []).filter(g => g.tufts).map(g => `<div>grass on ${esc(g.cell)}: ${g.tufts} tufts</div>`).join('') +
     ((res.far_view || []).length ? `<div>seen from afar: added to ${res.far_view.length} distant models</div>` : '') +
@@ -1284,7 +1296,7 @@ for (const el of document.querySelectorAll('.result'))
 })();
 
 // the land form: more towers than the form's one, the continent generator, examples
-land.moreTowers = []; land.relief = null;
+land.moreTowers = []; land.moreScenery = []; land.relief = null;
 const setv = (id, v) => { document.getElementById(id).value = v === null || v === undefined ? '' : v; };
 const setc = (id, v) => { document.getElementById(id).checked = Boolean(v); };
 function showMoreTowers(){
@@ -1311,6 +1323,26 @@ function towersFromForm(){
   }
   return towers.concat(land.moreTowers);
 }
+function showMoreScenery(){
+  const el = document.getElementById('lmorescenery');
+  el.innerHTML = land.moreScenery.map((p, i) => `also ${esc(p.example || p.model)} at ${esc(p.at.join(', '))} ` +
+    `<button data-more="${i}">remove</button>`).join('<br>');
+  for (const b of el.querySelectorAll('button'))
+    b.onclick = () => { land.moreScenery.splice(parseInt(b.dataset.more), 1); showMoreScenery(); };
+}
+function sceneryFromForm(){
+  const text = id => document.getElementById(id).value.trim();
+  const pieces = [];
+  if (text('lsx') && text('lsz')){
+    const piece = {at: [gnum('lsx'), gnum('lsz')]};
+    if (text('lsmodel') && text('lsmodel') !== 'cottage') piece.model = text('lsmodel'); else piece.example = 'cottage';
+    if (text('lspic')) piece.picture = text('lspic');
+    if (gnum('lsturn')) piece.turn = gnum('lsturn');
+    if (gnum('lsscale') !== null && gnum('lsscale') !== 1) piece.scale = gnum('lsscale');
+    pieces.push(piece);
+  }
+  return pieces.concat(land.moreScenery);
+}
 function fillLandForm(spec, scenery){
   const e = spec.entrance || {}, door = e.door || {}, back = e.back || {}, g = (spec.guards || [])[0] || {};
   const towers = spec.towers || [], t = towers[0] || {}, f = spec.landform, forest = spec.forest;
@@ -1325,6 +1357,10 @@ function fillLandForm(spec, scenery){
   setc('ltsummit', t.at === 'summit'); setv('ltx', Array.isArray(t.at) ? t.at[0] : ''); setv('ltz', Array.isArray(t.at) ? t.at[1] : '');
   setv('lth', t.height ?? 30000); setv('ltr', t.radius ?? 900); setv('ltscell', t.stone && t.stone.cell); setv('ltstex', t.stone && t.stone.texture);
   land.moreTowers = towers.slice(1); showMoreTowers();
+  { const pieces = spec.scenery || [], p = pieces[0] || {};
+    setv('lsx', p.at ? p.at[0] : ''); setv('lsz', p.at ? p.at[1] : ''); setv('lsturn', p.turn ?? 0); setv('lsscale', p.scale ?? 1);
+    setv('lsmodel', p.model || ''); setv('lspic', p.picture || '');
+    land.moreScenery = pieces.slice(1); showMoreScenery(); }
   setv('ldstage', door.stage ?? 100); setv('ldsize', door.size ? door.size[0] : 600);
   setv('ldx', door.center && door.center[0]); setv('ldy', door.center && door.center[1]); setv('ldz', door.center && door.center[2]);
   setv('lax', e.arrive && e.arrive[0]); setv('laz', e.arrive && e.arrive[1]); setv('laang', e.angle);
@@ -1521,7 +1557,7 @@ const KEPT = [...document.querySelectorAll('#panels input[id], #panels select[id
 function keepForm(){
   const values = {};
   for (const e of KEPT) values[e.id] = e.type === 'checkbox' ? e.checked : e.value;
-  try { localStorage.setItem('ddda-map-editor', JSON.stringify({values, hills: ground.hills, towers: land.moreTowers})); } catch (err) { /* private mode */ }
+  try { localStorage.setItem('ddda-map-editor', JSON.stringify({values, hills: ground.hills, towers: land.moreTowers, scenery: land.moreScenery})); } catch (err) { /* private mode */ }
 }
 function recallForm(){
   let kept = null;
@@ -1533,6 +1569,7 @@ function recallForm(){
   }
   ground.hills.length = 0; for (const h of kept.hills || []) ground.hills.push(h); showHills();
   land.moreTowers = kept.towers || []; showMoreTowers();
+  land.moreScenery = kept.scenery || []; showMoreScenery();
 }
 document.getElementById('panels').addEventListener('change', keepForm);
 window.addEventListener('beforeunload', keepForm);
@@ -1962,6 +1999,7 @@ def new_land_request(body):
         "grass": body["grass"] if body.get("grass") is True or isinstance(body.get("grass"), dict) else None,
         "forest": body["forest"] if isinstance(body.get("forest"), dict) else None,
         "towers": body["towers"] if isinstance(body.get("towers"), list) else None,
+        "scenery": body["scenery"] if isinstance(body.get("scenery"), list) else None,
         "far_view": body.get("far_view") is True,
     }
     if isinstance(body.get("landform"), dict):
@@ -2198,6 +2236,8 @@ def scenery_area_request(body):
         spec["forest"] = body["forest"]
     if isinstance(body.get("towers"), list):
         spec["towers"] = body["towers"]
+    if isinstance(body.get("scenery"), list):
+        spec["scenery"] = body["scenery"]
     if isinstance(body.get("landform"), dict):
         spec["landform"] = body["landform"]
     if isinstance(body.get("ground_from"), str) and body["ground_from"].strip():

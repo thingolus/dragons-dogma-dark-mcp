@@ -703,7 +703,9 @@ def new_world_cells(
                 x0 + reach <= tower["at"][0] <= x0 + CELL * cells_n - reach
                 and z0 + reach <= tower["at"][1] <= z0 + CELL * cells_m - reach
             ):
-                invalid("A tower stands on the new land with its whole foot, 200 inside its border.")
+                invalid(
+                    "A tower or a piece of scenery stands on the new land with its whole foot, 200 inside its border."
+                )
         grid = [list(row) for row in grid]
         level_ground(grid, (x0, z0), (CELL * cells_n, CELL * cells_m), level)
 
@@ -2246,6 +2248,12 @@ def new_land(assets, config, spec):
         )
         hills = made + hills  # the spec's own hills are added on top of the generated ones
         landform = {"kind": "continent", "hills": len(made), "summit": list(summit)}
+    spots = []
+    if spec.get("scenery"):
+        from .scenery import level_spots, scenery_items
+
+        # checked here, before the land is built; the ground is levelled under each piece
+        spots = level_spots(config, scenery_items(spec["scenery"]))
     towers = spec.get("towers") or []
     if towers:
         from .structures import MAX_TOWERS, tower_options
@@ -2276,7 +2284,7 @@ def new_land(assets, config, spec):
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
         ground=spec.get("ground", "host"),
-        level=towers,
+        level=towers + spots,
     )
     archives = list(block["cells"]) + list(block["collision_hosts"])
     far_model = block.get("far_terrain")
@@ -2452,7 +2460,7 @@ def new_land(assets, config, spec):
                 f"No grass on {', '.join(bare)}: no shipped cell beside it has a detail archive with a grass file."
             ]
         within_budget(len(archives), "The cells, layouts, objects, name and grass")
-    if spec.get("forest") or spec.get("towers") or spec.get("far_view"):
+    if spec.get("forest") or spec.get("towers") or spec.get("far_view") or spec.get("scenery"):
         from .forest import forest_step
         from .structures import tower_footprint, towers_step
 
@@ -2468,6 +2476,13 @@ def new_land(assets, config, spec):
             clear = [
                 (t["at"][0], t["at"][1], tower_footprint(t) + 1000.0) for t in towers
             ]  # canopies are wide
+            if spec.get("scenery"):
+                from .scenery import footprint, scenery_items
+
+                clear += [
+                    (s["at"][0], s["at"][1], footprint(config, s) + 600.0)
+                    for s in scenery_items(spec["scenery"])
+                ]
             entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
             for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
                 if isinstance(point, (list, tuple)) and len(point) == 2:
@@ -2510,6 +2525,19 @@ def new_land(assets, config, spec):
             ]
             for row in report["towers"]:
                 row.pop("bound")  # every area texture is added as a loose file below
+        if spec.get("scenery"):
+            from .scenery import scenery_items, scenery_step
+
+            hosts = {new: h["cell"] for h in report["collision_hosts"] for new in h["hosts"]}
+            report["scenery"], archives = scenery_step(
+                assets, config, scenery_items(spec["scenery"]), stood_on, archives, hosts
+            )
+            report["collision_hosts"] = [
+                next((a for a in archives if a["target"] == h["target"]), h)
+                for h in report["collision_hosts"]
+            ]
+            for row in report["scenery"]:
+                row.pop("bound")
         if spec.get("far_view"):
             # a coarse copy of the new ground (and a column per tower) in what is drawn from afar
             from .scenery_area import far_view_models
