@@ -173,7 +173,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The same island, arrival point on the outer cell 60m54n (with objects; without; with all 73 loose area textures) | The loading screen never ends, three times | NC88, NC91, NC92 |
 | Objects of 60m54n hosted two cells away in 61m52n | None on the cell when standing on it | NC89 |
 | Island edge beside an empty cell, after the border fix | Grass runs down into the water; before, the border row stood up as a rock rim | NC89, NC90 |
-| Island with `far_view` (region models only, NC96; with the world far model too, NC98), looked for from entry point 39, three cells north | NC96: open sea where the island lies. NC98: loads and plays; no usable view towards the island was reached, so not established | NC93-NC98 |
+| Island with `far_view` (region models only, NC96; with the world far model too, NC98), looked for from entry point 39, three cells north | NC96: open sea where the island lies. NC98: loads and plays; no usable view towards the island was reached (the NC96 reading was a view blocked by a hill, see NC99-NC110) | NC93-NC98 |
+| The same island looked at from new entry points with a set facing angle: the coast 2.8 cells away (22,500 / 127,500) and a hill 4.25 cells away (40,000 / 147,500), each with and without `far_view`; one run with test shapes (a spire in the region high model, another in the low model, a block in the world far model) | 2.8 cells: island with pines, hill and beach in both runs, so the cell itself is drawn at that range. 4.25 cells: the hill stands in the sea with `far_view`, open sea without. Shapes: the high model's spire and the far model's block showed from the coast, the low model's spire did not | NC99-NC110 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

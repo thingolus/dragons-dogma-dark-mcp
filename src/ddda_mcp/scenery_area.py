@@ -177,9 +177,8 @@ def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.
             grids[(m, n)] = ((cx, cz), [[v - margin for v in row] for row in rows])
     folder = config.game / AREA_FOLDER
     made = []
-    # The region models are drawn for the region the player is in; the world far model in
-    # stage100.arc is what shows of everything else (in game, NC96: with the region models alone
-    # an island was not seen from a coast three cells away).
+    # In game (NC106, NC109) meshes added to a region's high model and to the world far model in
+    # stage100.arc were both drawn from four cells away; one added to the low model was not seen.
     world = config.game / STAGE_ARCHIVE
     paths = (
         [(f"{AREA_FOLDER}/{p.name}", p) for p in sorted(folder.glob("area_index*.arc"))]
@@ -392,7 +391,7 @@ def scenery_area(assets, config, spec):
     ground_from (a shipped cell such as "50m46n": the ground is drawn in that cell's grass and
     rock instead of the area's own material, with the textures they need); far_view (default
     off) adds a coarse copy of the new ground to the region models and the world far model, so
-    that it may be seen from a distance (builds and loads in game; not confirmed at a distance);
+    that it is seen from more than about three cells away (in game, NC109; nearer, the cell itself shows);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
     to_entry, size}} and guards [{set, at, radius, any_hour, cell}] as in new_land, except that here
     enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have

@@ -12,7 +12,7 @@ Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of
 
 In-game trials ran on 10 and 11 December 2026 with the game launched and driven
 through the owned trial script, saves and files restored after each one (NC1 to
-NC92 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
+NC110 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
 This supersedes the table below where they differ.
 
 | Goal | State in the game |
@@ -23,6 +23,7 @@ This supersedes the table below where they differ.
 | New land on cells shipped empty | Ground, collision and objects work through a shipped neighbour's files; enemies only beside it on shipped ground; no place-name banner |
 | Place names | New names and renames show (loose `message.pck`) |
 | Layout, enemy-group, start-point and door edits | Work |
+| Seen from far away | The cell itself is drawn up to about three cells away; beyond that `far_view` shows the ground's shape (seen from 4.25 cells), without objects |
 | Minimap on new areas | Does not work: the game reads no waypoint tile archive it did not ship |
 | Arrival by door on the outer cell of a two-cell island | Does not finish loading; cause not found |
 | New stage ID (M5b) | Not pursued: it needs executable-level work, which is out of scope |

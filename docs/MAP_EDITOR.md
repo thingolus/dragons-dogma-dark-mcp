@@ -913,9 +913,14 @@ nearby whose detail archive holds layouts: 60m53n found one (61m52n),
 `far_view` (off unless set) adds a coarse copy of the new ground, 17 by
 17 points a cell and 150 lower, to the region models and to the world
 far model `st100_all00`, which are what the game draws of cells that
-are not loaded. Areas built with it loaded and played as before (NC93,
-NC98). Whether the area is then seen from far away is not established:
-no steady viewpoint three cells away could be reached in the trials.
+are not loaded. Seen in game (NC109, NC110): from a hill 4.25 cells
+south of the island its hill stands in the sea with `far_view` and the
+sea is empty without it. Closer in the game draws the cell itself: from
+the coast 2.8 cells away the island showed with its trees, hill and
+beach whether `far_view` was set or not (NC107, NC108). The copy is
+ground only, in one material, so from far off an area is a plain shape
+without its objects. Set it for areas meant to be seen from more than
+about three cells away.
 
 Put the arrival point on the cell nearest shipped land. Arriving
 directly on 60m54n, the island's outer cell, left the game on its

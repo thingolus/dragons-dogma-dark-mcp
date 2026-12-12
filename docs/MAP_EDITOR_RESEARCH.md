@@ -1698,6 +1698,16 @@ engine's origin shifts (world z 20,000 is the border):
   island shows is open. Entry points for doors are the records of `st100` in game_main.arc
   (entry 82 of the start-point listing), not those of the restart file, which has its own
   numbering: to_entry 39 is 21,955 / 32,314 / 132,344.
+- NC99-NC110, far view settled. A new entry point takes a facing angle `atan2(dx, dz)` towards
+  a target (+z is south on the map), and the camera starts behind the party, so a door to such
+  a point gives a repeatable view. Line of sight was first checked against the collision
+  heights: entry point 39 clears the island's hill by about 120 units, which is why NC96 saw
+  nothing. From 22,500 / 127,500 (2.8 cells) the island is drawn with its objects with or
+  without `far_view`: the game draws the cell's own archive at that range. From 40,000 /
+  147,500 (4.25 cells) the island's hill shows only with `far_view`. Test shapes told the
+  models apart from the coast: the region high model and `st100_all00` both drew theirs, the
+  region low model's did not appear. In one comparison the island sat exactly behind the
+  Arisen's head; turn the angle a little off the target.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 
