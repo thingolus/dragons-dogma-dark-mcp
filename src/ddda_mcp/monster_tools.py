@@ -10,12 +10,14 @@ from pydantic import Field
 from .map_tools import CandidateName, Cell
 from .stage_tools import BaseArchive, Coordinate
 
+Creature = Annotated[str, Field(pattern=r"^em\d{4}[A-Za-z0-9_]{0,3}$")]
+WorkName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")]
 MonsterName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")]
 Ratio = Annotated[float, Field(ge=0.05, le=50)]
 
 
 def register_tools(mcp, app):
-    from . import map_candidates, monsters
+    from . import creatures, map_candidates, monsters
     from .server import Read, Result, Write
 
     @mcp.tool(annotations=Read)
@@ -61,6 +63,52 @@ def register_tools(mcp, app):
             )
 
         return await app.invoke("create_monster", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_creature_files(
+        creature: Creature,
+        query: Annotated[str, Field(max_length=80)] = "",
+        offset: Annotated[int, Field(ge=0, le=5000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=60)] = 40,
+    ) -> Result:
+        """List the model, material, texture and motion files of an installed creature archive (creature is its name under nativePC/rom/enemy, such as em0100): role, size, and bones and meshes, texture size and format, or motion slots. These are the files import_creature can replace. Read-only."""
+
+        return await app.invoke(
+            "list_creature_files", lambda: creatures.files(app.config, creature, query, offset, limit)
+        )
+
+    @mcp.tool(annotations=Write)
+    async def export_creature_files(creature: Creature, work: WorkName, images: bool = False) -> Result:
+        """Write a creature's model (.mod), material (.mrl), texture (.tex) and motion (.lmt) files to the private work folder private/creature-import/<work>/ for editing in outside tools; images also writes a .png beside each texture that can be decoded. The folder must be new or empty. Game files stay private; nothing in the game directory changes."""
+
+        def run():
+            app.config.require_development()
+            return creatures.export_files(app.config, creature, work, images)
+
+        return await app.invoke("export_creature_files", run)
+
+    @mcp.tool(annotations=Write)
+    async def import_creature(
+        creature: Creature, work: WorkName, save_as: CandidateName | None = None
+    ) -> Result:
+        """Import a monster into a shipped creature's place: build a private repack of the creature's archive from the work folder private/creature-import/<work>/. Every .mod, .mrl, .tex or .lmt there that differs from the shipped file replaces it (a .png or .dds beside a texture replaces it at the same size); files at new paths under model/, motion/ or effect/ are added, so a material can name new textures. Each file is checked for its format; a model must keep the shipped skeleton's bone count (another skeleton closed the game), and a motion list missing slots the shipped one fills is warned about. The game places creatures by a fixed list of names, so the import takes the place of the shipped creature wherever it appears; which motion plays when, hit timing and the shown name stay that creature's. save_as saves the archive as a candidate for apply_map_candidate. In game, replaced textures were seen on the creature; new models and motion lists are unverified."""
+
+        def run():
+            app.config.require_development()
+            report = creatures.import_files(app.assets, app.config, creature, work)
+            report["archives"] = [{"target": report["target"], "archive_id": report["repacked_archive_id"]}]
+            if save_as is not None:
+                report["candidate"] = map_candidates.save(
+                    app.config,
+                    app.assets,
+                    save_as,
+                    100,
+                    report["archives"],
+                    f"creature {creature} from {work}",
+                )
+            return report
+
+        return await app.invoke("import_creature", run)
 
     @mcp.tool(annotations=Read)
     async def list_monsters() -> Result:

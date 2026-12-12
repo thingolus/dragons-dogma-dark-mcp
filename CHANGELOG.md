@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Monster creator (168 tools): `list_monster_bases`, `create_monster`, `list_monsters`, `spawn_monster`. A monster is a shipped enemy record with its size, strength ratios, experience and sensing changed; packs of one to twelve are placed on shipped ground as a new stage-wide enemy set. Seen in game (MON1): goblins at scale 2.5 fight at that size and pay the set experience. See `docs/MONSTERS.md`.
+- Creature importer (171 tools): `list_creature_files`, `export_creature_files`, `import_creature`. A creature's model, material, texture and motion files are written to a private work folder, edited outside, and read back into a private repack of the creature's archive; changed files replace the shipped ones and files at new paths are added. In game: a creature name the game does not ship places nothing (NEW1), so an import takes a shipped creature's place; replaced textures show (NEW2), added files do no harm (NEW5), and a model with another creature's skeleton closes the game (NEW3, NEW4) and is refused. See docs/MONSTERS.md.
 - Viewer: a **Monsters** tab makes a monster from a listed creature and builds a pack at a place picked on the map, saved as a candidate for the Try tab (seen in game, MON3).
 
 ## 0.12.0
