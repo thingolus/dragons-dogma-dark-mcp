@@ -2066,6 +2066,11 @@ def entrance_step(
             f"The arrival is on {at}, more than one cell from shipped land: the game does not finish loading "
             "there. Arrive on a cell next to shipped land and walk in."
         )
+    if arrival_detail_cell(config, int(at[:2]), int(at[3:5])) is None:
+        invalid(
+            f"The arrival is on {at}, and neither it nor any cell around it ships a detail archive: the game "
+            "does not finish loading there. Arrive on another cell of the area and walk over."
+        )
     targets = ("nativePC/rom/game_main.arc", "nativePC/rom/stage/stage100/stage100.arc", *also)
 
     def bases():
@@ -2818,6 +2823,20 @@ PROP_LETTERS = ("p", "t", "s")
 
 def cell_sub_target(m, n):
     return f"nativePC/rom/stage/stage100/split_sub/m{m // 10 * 10}/n{n // 10 * 10}/st100_{m}m{n}n_sub.arc"
+
+
+def arrival_detail_cell(config, m, n):
+    """The cell among (m, n) and its eight neighbours that ships a detail archive, or None.
+
+    In game an arrival finished loading only where there is one: on 60m54n (NC88, NC91, NC92) and
+    on the untouched shipped cell 70m51n (NC111), which have none around them, the loading screen
+    stayed, while every arrival that worked had one. Walking onto such a cell is fine.
+    """
+    around = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    for dm, dn in sorted(around, key=lambda d: (abs(d[0]) + abs(d[1]), d)):
+        if (config.game / cell_sub_target(m + dm, n + dn)).is_file():
+            return f"{m + dm}m{n + dn}n"
+    return None
 
 
 def new_cell_props(

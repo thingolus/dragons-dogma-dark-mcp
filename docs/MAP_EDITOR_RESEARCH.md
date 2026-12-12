@@ -1708,6 +1708,13 @@ engine's origin shifts (world z 20,000 is the border):
   models apart from the coast: the region high model and `st100_all00` both drew theirs, the
   region low model's did not appear. In one comparison the island sat exactly behind the
   Arisen's head; turn the angle a little off the target.
+- NC111, why an arrival on 60m54n never loads. Of the 418 shipped cells, 17 have no detail
+  archive (`split_sub`) in their 3 by 3 neighbourhood: 47m35n to 50m35n, 55m37n, 56m39n to
+  56m41n, 60m54n, 70m44n to 70m51n. Every arrival that worked (45m51n, 60m53n, new land beside
+  shipped cells, the coast points of NC99-NC110) had one. A door to a new entry point on
+  70m51n, with nothing else changed, stayed on the loading screen like 60m54n did. So the stall
+  is the game's and not the rebuilt cell's; which file of the detail archive the loading waits
+  for was not looked into. `entrance_step` refuses such an arrival and `add_entrance` warns.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

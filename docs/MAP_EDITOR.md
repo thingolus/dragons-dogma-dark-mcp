@@ -922,10 +922,14 @@ ground only, in one material, so from far off an area is a plain shape
 without its objects. Set it for areas meant to be seen from more than
 about three cells away.
 
-Put the arrival point on the cell nearest shipped land. Arriving
-directly on 60m54n, the island's outer cell, left the game on its
-loading screen (NC88, NC91, NC92), while arriving on 60m53n and walking
-over worked every time.
+Put the arrival point on a cell that has a detail archive
+(`split_sub`) itself or in one of the eight cells around it. Where
+there is none the game stays on its loading screen: on 60m54n, the
+island's outer cell (NC88, NC91, NC92), and equally on 70m51n, a
+shipped cell nothing was changed on (NC111). Every arrival that worked
+had one. Seventeen shipped cells are in that position; the builders
+refuse an arrival there and `add_entrance` warns. Walking onto such a cell
+is fine: arrive on 60m53n and walk over.
 
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.

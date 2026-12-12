@@ -198,6 +198,16 @@ def add_entrance(assets, config, door_stage, area, to_stage, arrival, base_archi
             warnings.append("No collision surface was found under the arrival.")
         elif gap > 50:
             warnings.append(f"The arrival is {gap:.0f} units from the nearest collision surface.")
+        if to_stage == 100:
+            from .new_cells import arrival_detail_cell
+            from .stage_scene import GRID_BASE, GRID_SCALE
+
+            cell = (int(z // GRID_SCALE) + GRID_BASE, int(x // GRID_SCALE) + GRID_BASE)
+            if arrival_detail_cell(config, *cell) is None:
+                warnings.append(
+                    f"Neither cell {cell[0]}m{cell[1]}n nor any cell around it ships a detail archive; in game "
+                    "an arrival in such a place never finished loading."
+                )
 
         def spread(record):
             return max(abs(record[f"OfsPos/{i}/{axis}"].value) for i in range(3) for axis in range(3))

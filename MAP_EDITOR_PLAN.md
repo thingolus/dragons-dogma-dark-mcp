@@ -12,7 +12,7 @@ Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of
 
 In-game trials ran on 10 and 11 December 2026 with the game launched and driven
 through the owned trial script, saves and files restored after each one (NC1 to
-NC110 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
+NC111 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
 This supersedes the table below where they differ.
 
 | Goal | State in the game |
@@ -25,7 +25,7 @@ This supersedes the table below where they differ.
 | Layout, enemy-group, start-point and door edits | Work |
 | Seen from far away | The cell itself is drawn up to about three cells away; beyond that `far_view` shows the ground's shape (seen from 4.25 cells), without objects |
 | Minimap on new areas | Does not work: the game reads no waypoint tile archive it did not ship |
-| Arrival by door on the outer cell of a two-cell island | Does not finish loading; cause not found |
+| Arrival by door on the outer cell of a two-cell island | Does not finish loading. The same happens on an untouched shipped cell with no detail archive in or around it, so it is the game's rule; the builders refuse such an arrival |
 | New stage ID (M5b) | Not pursued: it needs executable-level work, which is out of scope |
 
 What is left is listed under "What new land does not have yet" in

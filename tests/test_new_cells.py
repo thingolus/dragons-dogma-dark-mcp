@@ -25,6 +25,15 @@ from ddda_mcp.terrain import surface_query
 MRL, TEX = 0x2749C8A8, 0x241F5DEB
 
 
+def detail_archive(config, cell):
+    """Give a cell of the synthetic world a detail archive, which an arrival needs somewhere around it."""
+    from ddda_mcp.new_cells import cell_sub_target
+
+    path = config.game / cell_sub_target(int(cell[:2]), int(cell[3:5]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(archive([]))
+
+
 def donor_world(config):
     """Synthetic world: cell 51m52n with a material, a texture it binds, an unrelated texture and both collision files."""
     files = open_world(config)
@@ -1401,6 +1410,14 @@ def test_new_land_gets_a_door_in_and_a_door_back(development):
     )
     assets = Assets(development, Artifacts(development))
     spec = {"cell": "50m51n", "donor_cell": "51m52n", "base_height": 10.0, "edge_blend": 0}
+    with pytest.raises(ToolFailure) as bare:  # no cell around the arrival ships a detail archive
+        new_land(
+            assets,
+            development,
+            {**spec, "entrance": {"door": {"center": [20001.0, 0.0, 10600.0]}, "arrive": [13000.0, 4000.0]}},
+        )
+    assert "detail archive" in str(bare.value)
+    detail_archive(development, "51m52n")
     entrance = {
         "door": {"center": [20001.0, 0.0, 10600.0]},
         "arrive": [13000.0, 4000.0],
@@ -1451,6 +1468,7 @@ def test_an_entrance_does_not_arrive_on_a_deep_cell(development):
         archive([("scr/st100/etc/st100", 0x671F21DA, entry_file([(20001.0, 0.5, 10001.0, 0.0, 50.0)]))])
     )
     assets = Assets(development, Artifacts(development))
+    detail_archive(development, "51m52n")
     spec = {"cell": "50m51n", "donor_cell": "51m52n", "cells_m": 4, "base_height": 10.0, "edge_blend": 0}
     door = {"center": [20001.0, 0.0, 10600.0]}
     report = new_land(assets, development, {**spec, "entrance": {"door": door, "arrive": [15000.0, 5000.0]}})

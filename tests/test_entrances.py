@@ -135,6 +135,14 @@ def test_refusals(stage):
             add_entrance(assets, config, *arguments)
     off = add_entrance(assets, config, 100, area, 100, {"position": [90000.0, 0.0, 90000.0]})
     assert any("No collision surface" in w for w in off["warnings"])
+    assert any("detail archive" in w for w in off["warnings"])  # the game never finishes loading there
+    from ddda_mcp.new_cells import cell_sub_target
+
+    detail = config.game / cell_sub_target(58, 60)  # a neighbour of the arrival's cell 59m59n
+    detail.parent.mkdir(parents=True, exist_ok=True)
+    detail.write_bytes(archive([]))
+    near = add_entrance(assets, config, 100, area, 100, {"position": [90000.0, 0.0, 90000.0]})
+    assert not any("detail archive" in w for w in near["warnings"])
 
 
 def test_door_tools(stage):
