@@ -17,7 +17,7 @@ Ratio = Annotated[float, Field(ge=0.05, le=50)]
 
 
 def register_tools(mcp, app):
-    from . import creatures, map_candidates, monsters
+    from . import creature_model, creatures, map_candidates, monsters
     from .server import Read, Result, Write
 
     @mcp.tool(annotations=Read)
@@ -115,6 +115,32 @@ def register_tools(mcp, app):
             return report
 
         return await app.invoke("import_creature", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_creature_bones(
+        creature: Creature, model: Annotated[str, Field(max_length=120)] = ""
+    ) -> Result:
+        """List the bones of an installed creature's model (the one with the most bones, or model as list_creature_files names it): joint number, parent joint and bind position in model units (y up, facing +z), and the range positions may take. build_creature_model weights new geometry to these joints. Read-only."""
+
+        return await app.invoke(
+            "list_creature_bones", lambda: creature_model.list_bones(app.config, creature, model)
+        )
+
+    @mcp.tool(annotations=Write)
+    async def build_creature_model(
+        creature: Creature,
+        work: WorkName,
+        geometry: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}\.json$")] = "model.json",
+        model: Annotated[str, Field(max_length=120)] = "",
+        example: bool = False,
+    ) -> Result:
+        """Make a creature model from outside geometry on a shipped creature's bones. Reads private/creature-import/<work>/<geometry>, a JSON file {"vertices": [{"position": [x, y, z], "normal": [x, y, z], "uv": [u, v], "weights": [[joint, weight], ...]}], "triangles": [[a, b, c], ...]}: positions in the bind pose list_creature_bones gives, one to four joint weights a vertex, triangles counter-clockwise seen from outside, normals optional (smoothed when left out), at most 65,535 vertices. Writes the model file into the work folder in place of the creature's own (model, default the one with the most bones); import_creature then takes it. The shipped skeleton, materials and motions stay, so the creature's motions move the new shape; the new model is one mesh on the shipped model's first skinned material, without the shipped armour pieces, damage states and distance versions. example=true writes a ready geometry file and colour pictures first: a tin robot for a creature with the goblin's joints (em0100). Seen in game (12 December 2026, GEN1 to GEN6): that robot stood, walked, fought and died as the goblin. Shadows and other creatures are untried."""
+
+        def run():
+            app.config.require_development()
+            return creature_model.build_model(app.config, creature, work, geometry, model, example)
+
+        return await app.invoke("build_creature_model", run)
 
     @mcp.tool(annotations=Read)
     async def list_monsters() -> Result:

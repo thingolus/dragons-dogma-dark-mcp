@@ -46,7 +46,8 @@ VERIFIED = (
     "skeleton that keeps every joint number of the replaced creature (the cyclops, 66 bones for 28) "
     "loads, fights and dies (NEW6); with its own motion lists it stands and attacks in its own poses, "
     "empty motion slots included (NEW7); with its own hit volumes and lock-on points as well it fights "
-    "on (NEW8). Models and motions made outside the game have not been tried."
+    "on (NEW8). A model built from outside geometry on the replaced creature's bones walks and fights "
+    "(GEN1 to GEN6, build_creature_model). Motions made outside the game have not been tried."
 )
 
 

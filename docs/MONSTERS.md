@@ -85,12 +85,49 @@ least, and its joint numbers are the ones your skeleton must contain.
 | Can the model have its own skeleton? | Yes, when it keeps the replaced creature's joint numbers. The cyclops model (66 bones; it has all 28 goblin joint numbers) in the goblin's place loads, is moved by the goblin's motions, fights, dies and pays experience (NEW6). The wolf model lacks six of the goblin's joint numbers and closed the game while the area loaded, with and without its motions (NEW3, NEW4). The importer refuses a model that lacks joint numbers |
 | Can it have its own motions? | Yes. With the cyclops's motion lists in the goblin's lists it stands and strikes in its own poses and hurt the player. Slots the goblin fills and the new list leaves empty did not close the game (NEW7) |
 | Its own hit volumes and lock-on points? | The cyclops's files in the goblin's place: the fight goes on, no crash (NEW8). Whether each volume sits where it should was not measured |
-| Files made outside the game | Not tried: none were at hand. Every trial used a shipped creature's files in another creature's place |
+| A model made outside the game | Yes, on the replaced creature's bones. A generated robot of 1,169 vertices, weighted to the goblin's joints by `build_creature_model` and coloured by a generated picture, stood, walked, raised its arms to strike, took hits and died as the goblin (GEN1 to GEN3, GEN6). In a part group other than the body's it was not drawn (GEN5) |
+| Motions made outside the game | Not tried. Every motion trial used a shipped creature's motion lists |
 
 What stays the replaced creature's: which motion slot its logic plays when (so a new motion list
 puts its own animations into those slot numbers), hit timing, parameters, sounds and the name the
 game shows. The importer does not make model or motion files; they come from outside tools that
-write the game's MOD and LMT formats.
+write the game's MOD and LMT formats, or from `build_creature_model` below.
+
+### A model of your own on a shipped skeleton
+
+`build_creature_model` writes the model file itself from plain geometry, so no outside tool for the
+game's model format is needed. The new shape hangs on the shipped creature's bones, and the
+shipped motions move it.
+
+```
+list_creature_bones(creature="em0100")            # joint numbers, parents, bind positions
+# write private/creature-import/my-beast/model.json
+build_creature_model(creature="em0100", work="my-beast")
+import_creature(creature="em0100", work="my-beast", save_as="BEAST")
+```
+
+`model.json` holds the vertices and triangles:
+
+```json
+{"vertices": [{"position": [0, 100, 12], "normal": [0, 0, 1], "uv": [0.5, 0.5],
+               "weights": [[2, 0.7], [3, 0.3]]}],
+ "triangles": [[0, 1, 2]]}
+```
+
+Positions are in the bind pose `list_creature_bones` gives (y up, the creature faces +z, about a
+centimetre a unit). Each vertex has one to four joint weights; a vertex follows its joints as they
+move. Triangles run counter-clockwise seen from outside. Normals may be left out. A model takes up
+to 65,535 vertices.
+
+`build_creature_model(creature="em0100", work="tin-robot", example=true)` writes a ready example
+first: a tin robot for the goblin's joints, with its colour picture for each goblin kind. It is the
+model of the GEN trials.
+
+What the built model does not have: the shipped model's armour pieces, damage states and distance
+versions (it is one mesh, drawn at every distance, on the body's material), and a shadow of its own
+has not been looked at. The picture goes in as the creature's colour texture (`..._all_BM`); kinds
+that share the archive have their own (the hobgoblin reads `e0101_all_BM`), and the shipped normal
+and shine textures still lie over it. The creature's weapon stays the shipped one.
 
 ## Limits
 
