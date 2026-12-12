@@ -12,7 +12,7 @@ Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of
 
 In-game trials ran on 10 and 11 December 2026 with the game launched and driven
 through the owned trial script, saves and files restored after each one (NC1 to
-NC128 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
+NC129 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
 This supersedes the table below where they differ.
 
 | Goal | State in the game |

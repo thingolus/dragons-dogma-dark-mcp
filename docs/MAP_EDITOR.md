@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC128 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC129 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -964,7 +964,10 @@ ramp_width, gradient, sides, start_angle, parapet, stone}]`. A tower is a shaft
 (rise over run along its middle, default 0.28), carries a low wall on
 its outer edge and ends level with the flat top, which is ringed by
 battlements (a low wall with every other piece raised, open where the
-ramp arrives; NC128). The default height is 30,000 (300 m); the most is 60,000. The
+ramp arrives; NC128). `guards` are placed after the towers and stand on
+the highest surface at their place, so an enemy set placed at a tower's
+middle with a radius inside its top stands up there: sixteen goblins of
+set 25 fought the party on a tower top (NC129). The default height is 30,000 (300 m); the most is 60,000. The
 ground under the tower is levelled first and returns to its shape over
 1,500 beyond the foot. The tower is added to the cell's terrain model in
 its rock material (the ground's when there is no rock) and to both

@@ -851,8 +851,6 @@ def scenery_area(assets, config, spec):
             also=cell_targets,
             verified=VERIFIED,
         )
-    if spec.get("guards"):
-        report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
     if spec.get("waypoints"):
         from .new_cells import cell_way_target, new_cell_waypoints, way_tiles_over
 
@@ -912,6 +910,10 @@ def scenery_area(assets, config, spec):
 
         # last of the steps that read the ground, so that none of them takes a tower for ground
         report["towers"], archives = towers_step(assets, config, towers, ground_or_none, archives)
+    if spec.get("guards"):
+        # after the towers: enemies stand on the highest surface at their place, so a set placed at
+        # the middle of a tower stands on its top
+        report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
     bound = {path for row in report.get("towers", []) for path in row.pop("bound")}
     if spec.get("ground_from") or bound:
         # The borrowed materials' base colours stream from area packs; away from the donor's region

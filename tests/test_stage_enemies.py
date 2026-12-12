@@ -139,3 +139,18 @@ def test_a_cells_own_enemy_set_can_be_the_source(development):
         add_stage_enemy_set(assets, development, 7, [20002.0, 10002.0], cell="50m50n")
     with pytest.raises(ToolFailure, match="no layout archive"):
         add_stage_enemy_set(assets, development, 145, [20002.0, 10002.0], cell="51m52n")
+
+
+def test_guards_at_the_middle_of_a_tower_stand_on_its_top(development):
+    from ddda_mcp.scenery_area import scenery_area
+
+    assets = world(development)
+    spec = {
+        "cell": "51m52n",
+        "base_height": 250.0,
+        "edge_blend": 0,
+        "towers": [{"at": [25000.0, 15000.0], "height": 3000.0, "radius": 600.0, "ramp_width": 300.0}],
+        "guards": [{"set": 25, "at": [25000.0, 15000.0], "radius": 200.0}],
+    }
+    report = scenery_area(assets, development, spec)
+    assert all(p[1] == pytest.approx(3250.0 + 5.0, abs=1.0) for p in report["guards"][0]["positions"])
