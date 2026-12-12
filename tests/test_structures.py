@@ -96,3 +96,69 @@ def test_a_tower_is_drawn_in_the_cells_model_and_stood_on_through_its_collision(
         scenery_area(assets, development, {**spec, "towers": [{"at": [20500.0, 15000.0]}]})
     with pytest.raises(ToolFailure):
         scenery_area(assets, development, {**spec, "towers": [{"at": [25000.0, 15000.0]}] * 3})
+
+
+def test_a_tower_can_take_a_stone_material_from_another_cells_terrain_model(development):
+    from test_mrl import BASE_SLOT, build_mrl
+    from test_stage_check import archive as plain_archive
+
+    from ddda_mcp.mrl import material_summary
+
+    open_world(development)
+    path = development.game / CELL
+    shipped = path.read_bytes()
+    rows = arc_table(shipped)
+    names = model_summary(unpack_entry(shipped, next(r for r in rows if r["type_hash"] == MOD_TYPE)))[
+        "materials"
+    ]
+    back = chr(92)
+    folder = back.join(["scr", "st100", "model", "textures", "High", ""])
+    own, stone = folder + "t00_sand_BM", folder + "f08_stone10_BM"
+
+    def cell(m, n, texture):
+        # the same model under another cell's name, with a material file binding one texture
+        entries = [(texture, 0x241F5DEB, b"TEX" + bytes(1) + texture.encode())]
+        for r in rows:
+            if r["type_hash"] != 0x2749C8A8:
+                entries.append(
+                    (r["name"].replace("51m52n", f"{m}m{n}n"), r["type_hash"], unpack_entry(shipped, r))
+                )
+        entries.append(
+            (
+                back.join(["scr", "st100", "model", "m50", f"st100_{m}m{n}n"]),
+                0x2749C8A8,
+                build_mrl([texture], [(nm, [(3, 1, BASE_SLOT)]) for nm in names]),
+            )
+        )
+        return plain_archive(entries)
+
+    path.write_bytes(cell(51, 52, own))
+    (development.game / CELL.replace("51m52n", "51m53n")).write_bytes(cell(51, 53, stone))
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m52n",
+        "base_height": 250.0,
+        "edge_blend": 0,
+        "allow_walked": True,
+        "towers": [
+            {"at": [25000.0, 15000.0], "height": 2000.0, "stone": {"cell": "51m53n", "texture": "stone10"}}
+        ],
+    }
+    report = scenery_area(assets, development, spec)
+    assert report["towers"][0]["material"].endswith("_n") and "bound" not in report["towers"][0]
+    assert report["loose_textures"] == []  # no area packs in this world
+    made = next(a for a in report["archives"] if a["target"] == CELL)
+    raw = assets.read(made["repacked_archive_id"], "asset_archive")[1]
+    after = arc_table(raw)
+    assert after[0]["name"] == stone  # the texture came along, in front
+    model = model_summary(unpack_entry(raw, next(r for r in after if r["type_hash"] == MOD_TYPE)))
+    mrl = unpack_entry(raw, next(r for r in after if r["type_hash"] == 0x2749C8A8))
+    bound = {
+        m["name"]: [t["path"] for t in m["textures"]]
+        for m in material_summary(mrl, model["materials"])["materials"]
+    }
+    ground, tower = model["meshes"][0], model["meshes"][-1]
+    assert bound[ground["material"]] == [own] and bound[tower["material"]] == [stone]
+    with pytest.raises(ToolFailure, match="binds a texture"):
+        bad = {**spec["towers"][0], "stone": {"cell": "51m53n", "texture": "marble"}}
+        scenery_area(assets, development, {**spec, "towers": [bad]})

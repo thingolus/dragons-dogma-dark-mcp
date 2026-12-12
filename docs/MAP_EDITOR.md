@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC122 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC124 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -857,7 +857,7 @@ seen working in the game on 45m51n (NC84): joined to the walked ground
 east of it, a door from Gran Soren's west gate and one back, goblins, a
 forest copied from 50m46n and the place name "Highmoor"; `--example island`
 is the two-cell island of NC87 and NC90, with `far_view` as in NC109,
-grass, a scattered forest and a tower (played as printed, NC122).
+grass, a scattered forest and a stone tower (played as printed, NC124).
 
 ```powershell
 uv run python scripts/scenery_area.py --example > myarea.json
@@ -956,7 +956,7 @@ written at 2.5 times their size stood that large (NC121). Whether a
 tree's collision grows with its size was not tested.
 
 `towers` builds round towers, at most two: `[{at [x, z], height, radius,
-ramp_width, gradient, sides, start_angle, parapet}]`. A tower is a shaft
+ramp_width, gradient, sides, start_angle, parapet, stone}]`. A tower is a shaft
 (default radius 900) with a ramp (450 wide) that starts in the ground at
 `start_angle`, winds up around the shaft anticlockwise at `gradient`
 (rise over run along its middle, default 0.28), carries a low wall on
@@ -965,7 +965,14 @@ wall. The default height is 30,000 (300 m); the most is 60,000. The
 ground under the tower is levelled first and returns to its shape over
 1,500 beyond the foot. The tower is added to the cell's terrain model in
 its rock material (the ground's when there is no rock) and to both
-collision files, so it is drawn and stood on like the ground. Seen in
+collision files, so it is drawn and stood on like the ground. `stone`
+`{cell, texture}` draws it in another material instead: the one of that
+shipped cell's terrain model that binds a texture with that word in its
+name, brought in with its textures as `ground_from` brings grass and
+rock. `{"cell": "50m61n", "texture": "stone10"}` is a paving of square
+blocks and gave a tower of stone blocks in game (NC123); other pavings
+are `stone05`, `stone06` and `stone08` on 48m53n and 49m53n, `stone09`
+and `stone60` on 66m47n (`inspect_materials` lists what a model binds). Seen in
 game on the island (NC118): the party and the pawns walked the 15 turns
 of the ramp, 1.1 km, to the top 300 m up and stood there. With
 `far_view` a plain column a little smaller than the shaft goes into the

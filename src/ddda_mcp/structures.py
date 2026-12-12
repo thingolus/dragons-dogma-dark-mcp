@@ -27,9 +27,18 @@ def _number(value, low, high, what):
 def tower_options(spec):
     """Check a tower's options and fill in the defaults: {at, height, radius, ramp_width, gradient, ...}."""
     if not isinstance(spec, dict) or set(spec) - {
-        "at", "height", "radius", "ramp_width", "gradient", "sides", "start_angle", "parapet",
+        "at", "height", "radius", "ramp_width", "gradient", "sides", "start_angle", "parapet", "stone",
     }:  # fmt: skip
-        invalid("A tower is {at [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet}.")
+        invalid(
+            "A tower is {at [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet, stone}."
+        )
+    stone = spec.get("stone")
+    if stone is not None and not (
+        isinstance(stone, dict)
+        and set(stone) == {"cell", "texture"}
+        and all(isinstance(v, str) and v for v in stone.values())
+    ):
+        invalid('stone is {cell, texture}: a shipped cell and a word of a texture name, such as "stone10".')
     at = spec.get("at")
     if not isinstance(at, (list, tuple)) or len(at) != 2:
         invalid("A tower stands at [x, z] in world units.")
@@ -45,6 +54,63 @@ def tower_options(spec):
         "sides": sides,
         "start_angle": _number(spec.get("start_angle", 0.0), -7.0, 7.0, "start_angle"),
         "parapet": _number(spec.get("parapet", 110.0), 0.0, 400.0, "parapet"),
+        "stone": dict(stone) if stone else None,
+    }
+
+
+def stone_donor(config, cell, word):
+    """A material of a shipped cell's terrain model, picked by a word in a texture name it binds.
+
+    Returns {cell, model, mrl, mesh, material, bound (lower-case texture paths), textures (the
+    archive's entries among them)}. Only meshes in a writable vertex format qualify.
+    """
+    from .assets import arc_table, unpack_entry
+    from .mod_mesh import model_summary
+    from .mod_write import WRITABLE
+    from .mrl import material_summary
+    from .new_cells import MOD_TYPE, MRL_TYPE, TEX_TYPE, cell_target, packed_of, parse_cell, tail_of
+
+    m, n = parse_cell(cell)
+    path = config.game / cell_target(m, n)
+    if not path.is_file():
+        invalid(f"Cell {cell} has no terrain archive to take a material from.")
+    raw = path.read_bytes()
+    rows = arc_table(raw)
+    tail = f"st100_{m}m{n}n"
+    model_row = next((r for r in rows if r["type_hash"] == MOD_TYPE and r["name"].endswith(tail)), None)
+    mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"].endswith(tail)), None)
+    if model_row is None or mrl_row is None:
+        invalid(f"Cell {cell} has no terrain model with a material file.")
+    model, mrl = unpack_entry(raw, model_row), unpack_entry(raw, mrl_row)
+    summary = model_summary(model)
+    bound = {
+        entry["name"]: [b["path"].lower() for b in entry["textures"] if b["path"]]
+        for entry in material_summary(mrl, summary["materials"])["materials"]
+    }
+    mesh = next(
+        (
+            mesh
+            for mesh in summary["meshes"]
+            if WRITABLE.get(int(mesh["format"], 16)) == mesh["stride"]
+            and any(word.lower() in tail_of(path) for path in bound.get(mesh.get("material"), ()))
+        ),
+        None,
+    )
+    if mesh is None:
+        invalid(f"No writable mesh of cell {cell} binds a texture with '{word}' in its name.")
+    wanted = set(bound[mesh["material"]])
+    return {
+        "cell": f"{m}m{n}n",
+        "model": model,
+        "mrl": mrl,
+        "mesh": mesh["mesh"],
+        "material": mesh["material"],
+        "bound": sorted(wanted),
+        "textures": [
+            (r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r))
+            for r in rows
+            if r["type_hash"] == TEX_TYPE and r["name"].lower() in wanted
+        ],
     }
 
 
@@ -254,20 +320,25 @@ def towers_step(assets, config, towers, ground, archives):
 
     towers are tower_options results; ground(x, z) gives the rebuilt ground's height. Each tower
     goes whole into the cell its middle stands in (a model may reach over its cell's border), in
-    the material of that model's rock mesh, or of its first writable mesh without one. Returns
-    (rows, archives).
+    the material of that model's rock mesh, or of its first writable mesh without one; with
+    stone {cell, texture} in a material of that shipped cell's terrain model instead, which
+    comes into the cell's model and material file with the textures the archive lacks (the
+    row's bound lists what it binds, for the loose area textures). Returns (rows, archives).
     """
     import hashlib
 
     from .assets import arc_table, unpack_entry
+    from .mod_mesh import parse_mod
     from .mod_write import (
+        add_material_name,
         append_static_mesh,
         encode_vertex,
         refit_static_bounds,
         template_extra,
         writable_format,
     )
-    from .new_cells import MOD_TYPE, MRL_TYPE, cell_target, grass_and_rock
+    from .mrl import append_materials, name_hash, parse_mrl
+    from .new_cells import MOD_TYPE, MRL_TYPE, TEX_TYPE, build_archive, cell_target, grass_and_rock, packed_of
     from .new_place import SBC_TYPE
     from .sbc import append_collision_part, parse_sbc
     from .stage_check import validate
@@ -298,9 +369,28 @@ def towers_step(assets, config, towers, ground, archives):
         shape = tower_geometry(tower)
         cx, cz = 10000.0 * (n - 50), 10000.0 * (m - 50)
         local = [(x + tx - cx, y + foot, z + tz - cz) for x, y, z in shape["positions"]]
-        vertex_format = writable_format(original, template, fallback=False)
-        extra = template_extra(original, template, fallback=False)
-        model, mesh_count = original, 0
+        model, mesh_count, foreign, donor, new_mrl = original, 0, None, None, None
+        if tower.get("stone"):
+            if mrl_row is None:
+                invalid(f"Cell {cell} has no material file to bring a stone material into.")
+            donor = stone_donor(config, tower["stone"]["cell"], tower["stone"]["texture"])
+            old_mrl = unpack_entry(raw, mrl_row)
+            taken = {mat["name_hash"] for mat in parse_mrl(old_mrl)["materials"]} | {
+                name_hash(held) for held in parse_mod(original)["materials"]
+            }
+            name = donor["material"]
+            while name_hash(name) in taken:
+                name += "_n"
+            stone_name = name
+            model, index = add_material_name(model, name)
+            new_mrl, _report = append_materials(old_mrl, donor["mrl"], [(donor["material"], name)])
+            foreign = (donor["model"], donor["mesh"], index)
+            template = None
+            vertex_format = writable_format(donor["model"], donor["mesh"], fallback=False)
+            extra = template_extra(donor["model"], donor["mesh"], fallback=False)
+        else:
+            vertex_format = writable_format(original, template, fallback=False)
+            extra = template_extra(original, template, fallback=False)
         # a mesh indexes at most 65,535 vertices; faces own their vertices, so cut between faces
         faces = shape["triangles"]
         at = 0
@@ -315,10 +405,12 @@ def towers_step(assets, config, towers, ground, archives):
                 )
                 for i in used
             ]
-            model = append_static_mesh(model, records, part, template)
+            model = append_static_mesh(model, records, part, template, foreign=foreign)
             mesh_count += 1
         model = refit_static_bounds(model)
         replacements = [(model_row, original, model, "ddda_mod_0212_structure_v1")]
+        if new_mrl is not None:
+            replacements.append((mrl_row, old_mrl, new_mrl, "ddda_hosted_materials_v1"))
         collisions = []
         for row in table:
             if row["type_hash"] != SBC_TYPE or not row["name"].endswith(
@@ -357,11 +449,36 @@ def towers_step(assets, config, towers, ground, archives):
                 for row, old, new, label in replacements
             ],
         )
-        check = validate(
-            assets.read(packed["artifact_id"], "asset_archive")[1],
-            (config.game / target).read_bytes(),
-            cell_local=True,
-        )
+        packed_raw = assets.read(packed["artifact_id"], "asset_archive")[1]
+        held = {r["name"].lower() for r in arc_table(packed_raw) if r["type_hash"] == TEX_TYPE}
+        lacking = [e for e in donor["textures"] if e[0].lower() not in held] if donor else []
+        if lacking:
+            # the brought material's textures go in front, as shipped archives order them
+            kept = [
+                (
+                    r["name"],
+                    r["type_hash"],
+                    unpack_entry(packed_raw, r),
+                    r["quality"],
+                    packed_of(packed_raw, r),
+                )
+                for r in arc_table(packed_raw)
+            ]
+            packed_raw = build_archive(lacking + kept)
+            packed = assets.blob(
+                packed_raw,
+                {
+                    "game_path": target,
+                    "entries": arc_table(packed_raw),
+                    "base_id": packed["artifact_id"],
+                    "base_sha256": hashlib.sha256(
+                        assets.read(packed["artifact_id"], "asset_archive")[1]
+                    ).hexdigest(),
+                    "changes": [],
+                },
+                "asset_archive",
+            )
+        check = validate(packed_raw, (config.game / target).read_bytes(), cell_local=True)
         made = {
             **current,
             "repacked_archive_id": packed["artifact_id"],
@@ -377,7 +494,8 @@ def towers_step(assets, config, towers, ground, archives):
                 "top": round(foot + tower["height"], 1),
                 "triangles": len(faces),
                 "meshes": mesh_count,
-                "material": "rock" if layers else "ground",
+                "material": stone_name if donor else "rock" if layers else "ground",
+                "bound": donor["bound"] if donor else [],
                 "collision": collisions,
                 "ramp_turns": shape["turns"],
                 "ramp_walk": shape["walk"],

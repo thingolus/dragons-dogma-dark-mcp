@@ -528,9 +528,10 @@ def scenery_area(assets, config, spec):
     name (a text, or {text, texts, at [x, z], radius}) adds a place name and a place area for it;
     props [{cell, donor, entries}] copies a donor cell's objects (placeables, target points, lights)
     onto a cell of the area and hosts them in a shipped neighbour's detail archive; towers [{at
-    [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet}] (at most two) builds
+    [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet, stone}] (at most two) builds
     round towers with a ramp winding up to a flat top, on ground levelled for them, drawn in the
-    cell's rock and stood on; forest {like, trees, kinds, max_slope, min_height, spacing, scale, seed}
+    cell's rock (or, with stone {cell, texture}, in the material of that shipped cell's terrain
+    model that binds a texture with that word in its name) and stood on; forest {like, trees, kinds, max_slope, min_height, spacing, scale, seed}
     scatters the trees of the shipped cell `like` (default: ground_from) over every cell of the
     area, `trees` to a cell (default 120), turned and sized at random, clear of towers, the
     arrival point and the door back, and hosts them as props are hosted.
@@ -911,13 +912,15 @@ def scenery_area(assets, config, spec):
 
         # last of the steps that read the ground, so that none of them takes a tower for ground
         report["towers"], archives = towers_step(assets, config, towers, ground_or_none, archives)
-    if spec.get("ground_from"):
+    bound = {path for row in report.get("towers", []) for path in row.pop("bound")}
+    if spec.get("ground_from") or bound:
         # The borrowed materials' base colours stream from area packs; away from the donor's region
         # the game asks for them as loose files (see area_texture_files).
         from .new_cells import area_texture_files, ground_donor
 
-        bound = set(ground_donor(config, spec["ground_from"])["bound"])
-        report["ground_from"] = spec["ground_from"]
+        if spec.get("ground_from"):
+            bound |= set(ground_donor(config, spec["ground_from"])["bound"])
+            report["ground_from"] = spec["ground_from"]
         report["loose_textures"] = area_texture_files(assets, config, bound)
     if len(archives) > MAX_TRIAL_ARCHIVES:
         invalid(

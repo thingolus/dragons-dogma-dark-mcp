@@ -84,7 +84,10 @@ ISLAND = {
     "guards": [{"set": 25, "at": [41000.0, 104000.0], "any_hour": True}],
     "forest": {"like": "50m46n", "trees": 120},  # that cell's trees, scattered (NC119)
     # a round tower 300 m high with a ramp winding up to its top (NC118); far_view shows it from afar (NC120)
-    "towers": [{"at": [35000.0, 106500.0], "height": 30000.0}],
+    # in the stone blocks of 50m61n's paving (NC123, NC124); without "stone" it is the island's rock
+    "towers": [
+        {"at": [35000.0, 106500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
+    ],
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
     "map": True,
     "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)

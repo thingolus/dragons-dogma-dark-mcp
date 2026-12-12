@@ -185,6 +185,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | The same with `far_view`, looked at from a new entry point on the hill 4.25 cells north (40,000 / 147,500) | The tower's column stands above the island against the sky | NC120 |
 | Forest of one kind (`om0524`) written at 2.5 times its size | Trunks about two and a half times as thick as in NC119 | NC121 |
 | `scripts/scenery_area.py --example island` as printed, now with `forest` and `towers` (and the goblin set) | Loads; the party stands among the trees facing the tower | NC122 |
+| The tower with `stone` `{cell: 50m61n, texture: stone10}` | Shaft and ramp in square stone blocks, lit and shaded like the ground | NC123 |
+| `scripts/scenery_area.py --example island` as printed, with the stone tower | Loads; the party walks among the trees beside the tower's foot | NC124 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 
