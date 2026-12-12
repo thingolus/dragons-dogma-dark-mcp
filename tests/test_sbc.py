@@ -63,7 +63,9 @@ def fixture_sbc(parts, kind=0):
     groups = b"\0" * 32
     # one face per triangle: part-relative triangle number, no second triangle, surface group 0
     faces = b"".join(
-        struct.pack("<5H", local, 0xFFFF, 0, 0, 0) for _v, triangles, _g in parts for local in range(len(triangles))
+        struct.pack("<5H", local, 0xFFFF, 0, 0, 0)
+        for _v, triangles, _g in parts
+        for local in range(len(triangles))
     )
     return bytes(header) + part_table + chunks + triangle_bytes + vertex_bytes + groups + faces
 
@@ -138,7 +140,12 @@ def test_reference_surface_reports_the_dominant_group():
     groups = [1 if i < 50 else 0 for i in range(72)]
     raw = build_sbc(vertices, triangles, group_flags=[7, 0x2050], group_id=49, kind=3, triangle_groups=groups)
     surface = reference_surface(raw)
-    assert (surface["group_flags"], surface["group_id"], surface["kind"], surface["group_index"]) == (0x2050, 49, 3, 1)
+    assert (surface["group_flags"], surface["group_id"], surface["kind"], surface["group_index"]) == (
+        0x2050,
+        49,
+        3,
+        1,
+    )
     assert surface["share_of_triangles"] == 50 / 72
 
 

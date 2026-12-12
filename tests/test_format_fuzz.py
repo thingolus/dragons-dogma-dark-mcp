@@ -107,7 +107,9 @@ def read_layout(raw):
 def read_waypoints(raw):
     parse_way(raw)
     waypoint_summary(raw)
-    edit_waypoints(raw, [{"op": "add_node", "position": [50.0, 10.0, 50.0]}, {"op": "add_link", "a": 0, "b": 2}])
+    edit_waypoints(
+        raw, [{"op": "add_node", "position": [50.0, 10.0, 50.0]}, {"op": "add_link", "a": 0, "b": 2}]
+    )
     shift_waypoints(raw, lambda x, y, z: 2.0)
 
 
@@ -123,14 +125,18 @@ def cut_parts(raw):
 
 def two_part_collision():
     vertices, triangles = grid(3)
-    raw = build_sbc(vertices, triangles, group_flags=[1, 2], triangle_groups=[i % 2 for i in range(len(triangles))])
+    raw = build_sbc(
+        vertices, triangles, group_flags=[1, 2], triangle_groups=[i % 2 for i in range(len(triangles))]
+    )
     return append_collision_part(raw, [(x + 9.0, y, z) for x, y, z in vertices], triangles, group_index=1)
 
 
 def read_place_areas(raw):
     rows = parse_spn(raw)
     build_spn(rows)
-    area_operations(rows, [{"op": "set", "record": 0, "expected_position": rows[0]["position"], "radius": 10.0}])
+    area_operations(
+        rows, [{"op": "set", "record": 0, "expected_position": rows[0]["position"], "radius": 10.0}]
+    )
 
 
 def read_labelled_text(raw):
@@ -152,7 +158,10 @@ CASES = {
     "pgm": (b"P5\n4 3\n65535\n" + bytes(range(24)), read_terrain),
     "mrl": (MRL_SAMPLE, material_summary),
     "spn": (spn(), read_place_areas),
-    "gmd_labelled": (labelled_gmd(["First Floor", ":", "Gran Soren"], [(0, "a0"), (2, "a2")]), read_labelled_text),
+    "gmd_labelled": (
+        labelled_gmd(["First Floor", ":", "Gran Soren"], [(0, "a0"), (2, "a2")]),
+        read_labelled_text,
+    ),
 }
 
 
@@ -169,7 +178,9 @@ def test_valid_fixture_is_accepted_or_cleanly_refused(name):
 def test_mutated_resources_never_escape_as_other_exceptions(name):
     raw, reader = CASES[name]
     rng = random.Random(20261209 + len(name))
-    mutations = [raw[:cut] for cut in sorted({0, 1, 4, 8, 16, 40, len(raw) // 3, len(raw) // 2, len(raw) - 1})]
+    mutations = [
+        raw[:cut] for cut in sorted({0, 1, 4, 8, 16, 40, len(raw) // 3, len(raw) // 2, len(raw) - 1})
+    ]
     interesting = [0, 1, 2, 3, 0x7F, 0x80, 0xFF]
     for _ in range(400):
         blob = bytearray(raw)

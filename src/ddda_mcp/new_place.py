@@ -52,7 +52,9 @@ def _in_region(point, region):
     if "radius" in region:
         flat = math.hypot(point[0] - region["x"], point[2] - region["z"]) < region["radius"]
     else:
-        flat = region["x_min"] <= point[0] <= region["x_max"] and region["z_min"] <= point[2] <= region["z_max"]
+        flat = (
+            region["x_min"] <= point[0] <= region["x_max"] and region["z_min"] <= point[2] <= region["z_max"]
+        )
     return (
         flat
         and (region.get("min_y") is None or point[1] >= region["min_y"])
@@ -67,11 +69,16 @@ def _check_regions(regions):
         if not isinstance(region, dict):
             invalid("A cut region is an object.")
         keys = {"radius", "x", "z"} if "radius" in region else {"x_min", "x_max", "z_min", "z_max"}
-        values = [region.get(k) for k in keys] + [region.get(k) for k in ("min_y", "max_y") if region.get(k) is not None]
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+        values = [region.get(k) for k in keys] + [
+            region.get(k) for k in ("min_y", "max_y") if region.get(k) is not None
+        ]
+        if not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values
+        ):
             invalid("A cut region is {x, z, radius} or {x_min, x_max, z_min, z_max} with finite numbers.")
         if ("radius" in region and region["radius"] <= 0) or (
-            "radius" not in region and (region["x_min"] >= region["x_max"] or region["z_min"] >= region["z_max"])
+            "radius" not in region
+            and (region["x_min"] >= region["x_max"] or region["z_min"] >= region["z_max"])
         ):
             invalid("A cut region needs a positive radius or a box with min below max.")
 
@@ -165,7 +172,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             invalid("cell applies to the open world (stage 100) only.")
         if spec.get("drape_waypoints"):
             invalid("Waypoint tiles belong to the open world; interiors use a navmesh (navigation).")
-        masters = [path.relative_to(config.game).as_posix() for path, row in stage_rows if row["layer"] == "master"]
+        masters = [
+            path.relative_to(config.game).as_posix() for path, row in stage_rows if row["layer"] == "master"
+        ]
         dx = dz = 0.0
 
     def local_region(region):
@@ -238,7 +247,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                     floor_vertices.append(p)
                 corners.append(index_of[p])
             floor_triangles.append(tuple(corners))
-        floor_surface = surface_query(floor_vertices, floor_triangles) if floor_triangles else (lambda x, z: [])
+        floor_surface = (
+            surface_query(floor_vertices, floor_triangles) if floor_triangles else (lambda x, z: [])
+        )
         ground_cache, before = {}, {t: raw for t, (_id, raw) in bases.items()}
 
         def stage_ground(x, z):
@@ -262,15 +273,20 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         from .new_cells import grass_and_rock
 
         mrl_row = next(
-            (r for r in arc_table(base) if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]), None
+            (
+                r
+                for r in arc_table(base)
+                if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]
+            ),
+            None,
         )
         layers = grass_and_rock(donor, unpack_entry(base, mrl_row) if mrl_row else None)
     elif isinstance(spec.get("materials"), dict):
         layers = (spec["materials"].get("gentle"), spec["materials"].get("steep"))
         if not all(isinstance(v, int) and not isinstance(v, bool) for v in layers):
-            invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
+            invalid('materials is "auto" or {gentle: mesh, steep: mesh}.')
     elif spec.get("materials") is not None:
-        invalid("materials is \"auto\" or {gentle: mesh, steep: mesh}.")
+        invalid('materials is "auto" or {gentle: mesh, steep: mesh}.')
     borrowed = None
     if spec.get("ground_from"):
         # Grass and rock of another cell: its materials, and the textures they bind, come into this
@@ -278,7 +294,12 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         from .new_cells import borrow_ground, ground_donor
 
         mrl_row = next(
-            (r for r in arc_table(base) if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]), None
+            (
+                r
+                for r in arc_table(base)
+                if r["type_hash"] == 0x2749C8A8 and r["name"] == row_of_model["name"]
+            ),
+            None,
         )
         if stage != 100 or mrl_row is None or (spec["size_x"], spec["size_z"]) != (10000, 10000):
             invalid("ground_from applies to a whole open-world cell whose model has a material file.")
@@ -346,7 +367,10 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         model_info = parse_sbc(raw)
         ground_part_id = model_info["parts"][0]["group"]
         new_part_index = model_info["part_count"]
-        words = [struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0] for g in range(model_info["group_count"])]
+        words = [
+            struct.unpack_from("<I", raw, model_info["groups_off"] + 32 * g)[0]
+            for g in range(model_info["group_count"])
+        ]
         if floor_flag not in words and spec.get("cut_walls"):
             # A sea cell's file has a water sheet and no floor group. With every old triangle of the
             # cell going anyway, the file is written fresh: the new ground alone, as floor.
@@ -358,7 +382,12 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             collision_report.append(
                 {
                     "entry": name,
-                    "cut": {"removed_triangles": sum(p["triangles"] for p in collision_summary(unpack_entry(base, collisions[name]))["parts"])},
+                    "cut": {
+                        "removed_triangles": sum(
+                            p["triangles"]
+                            for p in collision_summary(unpack_entry(base, collisions[name]))["parts"]
+                        )
+                    },
                     "new_part": collision_summary(raw)["parts"][-1],
                     "rewritten": "the file had no floor group; it now holds the new ground only",
                 }
@@ -393,8 +422,11 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         if cut_stats and cut_stats.get("removed_triangles"):
             # Rebuilt parts move to the end, so find the new part again in the file as written.
             after = [
-                p for p in collision_summary(raw)["parts"]
-                if p["triangles"] == new_part["triangles"] and p["group"] == new_part["group"] and p["box_min"] == new_part["box_min"]
+                p
+                for p in collision_summary(raw)["parts"]
+                if p["triangles"] == new_part["triangles"]
+                and p["group"] == new_part["group"]
+                and p["box_min"] == new_part["box_min"]
             ]
             new_part = after[-1] if after else new_part
         collision_report.append({"entry": name, "cut": cut_stats, "new_part": new_part})
@@ -406,8 +438,14 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         from .stage_scene import GRID_BASE, GRID_SCALE
 
         x0w, z0w = spec["origin"]
-        n_lo, n_hi = int((x0w // GRID_SCALE) + GRID_BASE), int(((x0w + spec["size_x"]) // GRID_SCALE) + GRID_BASE)
-        m_lo, m_hi = int((z0w // GRID_SCALE) + GRID_BASE), int(((z0w + spec["size_z"]) // GRID_SCALE) + GRID_BASE)
+        n_lo, n_hi = (
+            int((x0w // GRID_SCALE) + GRID_BASE),
+            int(((x0w + spec["size_x"]) // GRID_SCALE) + GRID_BASE),
+        )
+        m_lo, m_hi = (
+            int((z0w // GRID_SCALE) + GRID_BASE),
+            int(((z0w + spec["size_z"]) // GRID_SCALE) + GRID_BASE),
+        )
         return m_lo - margin <= cell_m <= m_hi + margin and n_lo - margin <= cell_n <= n_hi + margin
 
     if spec.get("reseat_placements"):
@@ -434,7 +472,13 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                 return 0.0
             return max(new) - under
 
-        placements = {"entries": [], "moved": 0, "largest_shift": 0.0, "not_readable": [], "archives": [target]}
+        placements = {
+            "entries": [],
+            "moved": 0,
+            "largest_shift": 0.0,
+            "not_readable": [],
+            "archives": [target],
+        }
 
         def reseat(archive_rows, archive_base, changes):
             for row in archive_rows:
@@ -474,7 +518,11 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             extracted = assets.extract(opened_archive["artifact_id"], index)
             blob = assets.blob(payload, {"format": label, "source_entry": extracted["artifact_id"]})
             replacements.append(
-                {"index": index, "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}
+                {
+                    "index": index,
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": extracted["content_sha256"],
+                }
             )
         repacked = assets.repack(opened_archive["artifact_id"], replacements)
         meta, packed = assets.read(repacked["artifact_id"], "asset_archive")
@@ -499,7 +547,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                 "asset_archive",
             )
         # Cell archives hold cell-local geometry; the check must compare placements in that space.
-        check = validate(packed, (config.game / archive_target).read_bytes(), cell_local="/split/" in archive_target)
+        check = validate(
+            packed, (config.game / archive_target).read_bytes(), cell_local="/split/" in archive_target
+        )
         built[archive_target] = packed
         return {
             "target": archive_target,
@@ -528,10 +578,20 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         navigation = {
             "entry": nav_rows[0]["name"],
             "stats": nav_stats,
-            "shipped": {k: navigation_summary(unpack_entry(nav_base, nav_rows[0]))[k] for k in ("vertices", "nodes", "links")},
+            "shipped": {
+                k: navigation_summary(unpack_entry(nav_base, nav_rows[0]))[k]
+                for k in ("vertices", "nodes", "links")
+            },
             "generated": {k: navigation_summary(nav_raw)[k] for k in ("vertices", "nodes", "links")},
         }
-        archives.append(repack(nav_target, nav_opened, nav_base, {nav_rows[0]["index"]: (nav_raw, "ddda_generated_navigation_v1")}))
+        archives.append(
+            repack(
+                nav_target,
+                nav_opened,
+                nav_base,
+                {nav_rows[0]["index"]: (nav_raw, "ddda_generated_navigation_v1")},
+            )
+        )
 
     # Interiors with a measured map calibration: draw the new ground on the map-screen tiles.
     map_tiles = None
@@ -574,7 +634,9 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
             for way_row in arc_table(way_base):
                 if way_row["type_hash"] != WAY_TYPE:
                     continue
-                draped, stats = drape(unpack_entry(way_base, way_row), on_new_ground, (0.0, 0.0), "nearest", max_shift)
+                draped, stats = drape(
+                    unpack_entry(way_base, way_row), on_new_ground, (0.0, 0.0), "nearest", max_shift
+                )
                 if stats["moved"]:
                     changes[way_row["index"]] = (draped, "ddda_way_draped_v1")
                     waypoints.append({"archive": way_target, "entry": way_row["name"], **stats})
@@ -614,7 +676,8 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
                     "target": moved["target"],
                     "repacked_archive_id": moved["repacked_archive_id"],
                     "continued_from": moved["continued_from"],
-                    "entries_changed": len(moved["changed"]) + by_target.get(moved["target"], {}).get("entries_changed", 0),
+                    "entries_changed": len(moved["changed"])
+                    + by_target.get(moved["target"], {}).get("entries_changed", 0),
                     "verdict": moved["verdict"],
                     "new_findings": moved["new_findings"],
                 }
@@ -637,7 +700,14 @@ def replace_stage_ground(assets, config, stage, spec, base_archives=(), base_lim
         except ToolFailure:
             heights = []
         gap = min((abs(h - y) for h in heights), default=None)
-        starts.append({"role": point["role"], "record": point["record"], "position": point["position"], "ground": heights[:8]})
+        starts.append(
+            {
+                "role": point["role"],
+                "record": point["record"],
+                "position": point["position"],
+                "ground": heights[:8],
+            }
+        )
         if gap is None or gap > 50:
             warnings.append(
                 f"The {point['role']} position {point['record']} has no ground within 50 units "
@@ -827,7 +897,9 @@ def save_candidate_record(folder, name, report, edit):
         (
             a.get("verdict") != "clean"
             # notes of severity info (placements beyond a host cell's collision) do not block saving
-            or any(not isinstance(f, dict) or f.get("severity") != "info" for f in a.get("new_findings") or [])
+            or any(
+                not isinstance(f, dict) or f.get("severity") != "info" for f in a.get("new_findings") or []
+            )
         )
         and not (a.get("loose") and "verdict" not in a)
         for a in report["archives"]
@@ -911,7 +983,8 @@ def replace_world_region(assets, config, spec):
         fine_c, fine_r = (CELL_SIDE - 1) * (n1 - n0 + 1) + 1, (CELL_SIDE - 1) * (m1 - m0 + 1) + 1
         if (len(heights[0]) < fine_c or len(heights) < fine_r) and max(fine_c, fine_r) <= 255:
             heights = [
-                [_bilinear(heights, c / (fine_c - 1), r / (fine_r - 1)) for c in range(fine_c)] for r in range(fine_r)
+                [_bilinear(heights, c / (fine_c - 1), r / (fine_r - 1)) for c in range(fine_c)]
+                for r in range(fine_r)
             ]
         heights, blend_stats = blend_edges(heights, size_x, size_z, (x0, z0), float(blend), old_ground)
     chain, cells = {}, []
@@ -932,7 +1005,11 @@ def replace_world_region(assets, config, spec):
             fx1, fz1 = (n - n0 + 1) / (n1 - n0 + 1), (m - m0 + 1) / (m1 - m0 + 1)
             grid = [
                 [
-                    _bilinear(heights, fx0 + (fx1 - fx0) * c / (CELL_SIDE - 1), fz0 + (fz1 - fz0) * r / (CELL_SIDE - 1))
+                    _bilinear(
+                        heights,
+                        fx0 + (fx1 - fx0) * c / (CELL_SIDE - 1),
+                        fz0 + (fz1 - fz0) * r / (CELL_SIDE - 1),
+                    )
                     for c in range(CELL_SIDE)
                 ]
                 for r in range(CELL_SIDE)
@@ -962,7 +1039,9 @@ def replace_world_region(assets, config, spec):
                         else []
                     ),
                     # Exactly the cell: floor triangles of the collision file that lie outside it stay.
-                    "cut_regions": [{"x_min": cx, "x_max": cx + GRID_SCALE, "z_min": cz, "z_max": cz + GRID_SCALE}],
+                    "cut_regions": [
+                        {"x_min": cx, "x_max": cx + GRID_SCALE, "z_min": cz, "z_max": cz + GRID_SCALE}
+                    ],
                     "cut_walls": bool(spec.get("cut_walls")),
                     "cut_touching": bool(spec.get("cut_walls")),
                     "drape_waypoints": bool(spec.get("drape_waypoints")),
@@ -997,7 +1076,9 @@ def replace_world_region(assets, config, spec):
             continue
         m, n = (int(v) for v in c["cell"][:-1].split("m"))
         if any(f"{m + dm}m{n + dn}n" in done for dm, dn in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-            warnings.append(f"Cell {c['cell']} was skipped ({c['skipped']}); its rebuilt neighbours meet its old ground without blending.")
+            warnings.append(
+                f"Cell {c['cell']} was skipped ({c['skipped']}); its rebuilt neighbours meet its old ground without blending."
+            )
     archives = [archive for _target, archive in sorted(chain.items())]
     return {
         "region": {"m": [m0, m1], "n": [n0, n1], "origin": [x0, z0], "size": [size_x, size_z]},
@@ -1028,7 +1109,9 @@ def region_heights(config, m_range, n_range, hills=(), side=33):
         invalid("Use 2-129 grid points per side and at most 464 hills.")
     for hill in hills:
         values = [hill.get(k) for k in ("x", "z", "height", "radius")]
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+        if not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values
+        ):
             invalid("A hill is {x, z, height, radius} with finite numbers.")
         if hill["radius"] <= 0 or abs(hill["height"]) > 100000:
             invalid("A hill needs a positive radius and a height within 100,000.")

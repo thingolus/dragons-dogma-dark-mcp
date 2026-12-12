@@ -34,7 +34,9 @@ def parse_way(raw):
         invalid("Expected a WAY waypoint resource.")
     version, zero, total, nodes_a, edges_a, nodes_b, edges_b, ref_total = struct.unpack_from("<8I", raw, 4)
     if version != VERSION:
-        raise ToolFailure("waypoint_unsupported", f"Only reviewed WAY version 38 is supported, not {version}.")
+        raise ToolFailure(
+            "waypoint_unsupported", f"Only reviewed WAY version 38 is supported, not {version}."
+        )
     if nodes_a != nodes_b or edges_a != edges_b or total != nodes_a + edges_a + ref_total or nodes_a > 65535:
         invalid("Waypoint header counts are inconsistent.")
     pos = 0x24
@@ -60,7 +62,16 @@ def parse_way(raw):
             pos += 4 * refs_here
             edge_count += edges
             ref_count += refs_here
-            nodes.append({"node": ident, "position": (x, y, z), "kind": kind, "flags": flags, "edges": links, "refs": refs})
+            nodes.append(
+                {
+                    "node": ident,
+                    "position": (x, y, z),
+                    "kind": kind,
+                    "flags": flags,
+                    "edges": links,
+                    "refs": refs,
+                }
+            )
         if edge_count != edges_a or ref_count != ref_total:
             invalid("Waypoint edge or reference totals differ from the header.")
         levels = raw[pos]
@@ -199,7 +210,9 @@ def edit_waypoints(raw, operations):
     def position_of(value):
         if not isinstance(value, (list, tuple)) or len(value) != 3:
             invalid("A waypoint position needs three numbers.")
-        if not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in value):
+        if not all(
+            isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in value
+        ):
             invalid("A waypoint position needs three finite numbers.")
         position = tuple(struct.unpack("<3f", struct.pack("<3f", *(float(c) for c in value))))
         box_min, box_max = model["bounds"]
@@ -228,7 +241,9 @@ def edit_waypoints(raw, operations):
             flags = operation.get("flags", 0)
             if not isinstance(flags, int) or isinstance(flags, bool) or not 0 <= flags <= 0xFFFF:
                 invalid("Waypoint flags must be a 16-bit value.")
-            nodes.append({"position": position_of(operation.get("position")), "flags": flags, "edges": [], "refs": []})
+            nodes.append(
+                {"position": position_of(operation.get("position")), "flags": flags, "edges": [], "refs": []}
+            )
         elif op == "set_flags":
             target = node(operation.get("node"))
             flags = operation.get("flags")
@@ -279,7 +294,12 @@ def drape_waypoints(raw, heights_at, origin=(0.0, 0.0), pick="nearest", max_shif
         invalid("max_shift must be a non-negative number.")
     model = parse_way(raw)
     nodes = [
-        {"position": n["position"], "flags": n["flags"], "edges": [dict(e) for e in n["edges"]], "refs": list(n["refs"])}
+        {
+            "position": n["position"],
+            "flags": n["flags"],
+            "edges": [dict(e) for e in n["edges"]],
+            "refs": list(n["refs"]),
+        }
         for n in model["nodes"]
     ]
     moved, shifts, uncovered, held = set(), [], 0, 0
@@ -363,7 +383,12 @@ def shift_waypoints(raw, delta):
     """
     model = parse_way(raw)
     nodes = [
-        {"position": n["position"], "flags": n["flags"], "edges": [dict(e) for e in n["edges"]], "refs": list(n["refs"])}
+        {
+            "position": n["position"],
+            "flags": n["flags"],
+            "edges": [dict(e) for e in n["edges"]],
+            "refs": list(n["refs"]),
+        }
         for n in model["nodes"]
     ]
     moved, largest = set(), 0.0

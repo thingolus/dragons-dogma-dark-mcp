@@ -46,10 +46,20 @@ def test_name_hash_is_complemented_crc32():
 
 def test_parse_textures_and_bindings():
     model = parse_mrl(SAMPLE)
-    assert [t["path"] for t in model["textures"]] == ["scr\\st900\\tex\\rock_NM", "scr\\st900\\tex\\rock_BM", "scr\\st900\\tex\\grass_BM"]
+    assert [t["path"] for t in model["textures"]] == [
+        "scr\\st900\\tex\\rock_NM",
+        "scr\\st900\\tex\\rock_BM",
+        "scr\\st900\\tex\\grass_BM",
+    ]
     first, second = model["materials"]
-    assert first["commands"] == 4 and first["bindings"] == [{"slot_hash": NORMAL_SLOT, "texture": 1}, {"slot_hash": BASE_SLOT, "texture": 2}]
-    assert second["bindings"] == [{"slot_hash": BASE_SLOT, "texture": 3}, {"slot_hash": NORMAL_SLOT, "texture": 0}]
+    assert first["commands"] == 4 and first["bindings"] == [
+        {"slot_hash": NORMAL_SLOT, "texture": 1},
+        {"slot_hash": BASE_SLOT, "texture": 2},
+    ]
+    assert second["bindings"] == [
+        {"slot_hash": BASE_SLOT, "texture": 3},
+        {"slot_hash": NORMAL_SLOT, "texture": 0},
+    ]
     assert model["accounted_bytes"] == len(SAMPLE)
     assert parse_mrl(build_mrl([], []))["materials"] == []
 
@@ -57,7 +67,11 @@ def test_parse_textures_and_bindings():
 def test_summary_joins_model_material_names():
     summary = material_summary(SAMPLE, ["XfB__m00_2", "XfB_N__m00_1", "XfB_missing"])
     assert [m["name"] for m in summary["materials"]] == ["XfB_N__m00_1", "XfB__m00_2"]
-    assert summary["materials"][0]["textures"][1] == {"slot_hash": "cd06f347", "texture": 2, "path": "scr\\st900\\tex\\rock_BM"}
+    assert summary["materials"][0]["textures"][1] == {
+        "slot_hash": "cd06f347",
+        "texture": 2,
+        "path": "scr\\st900\\tex\\rock_BM",
+    }
     assert summary["materials"][1]["textures"][1]["path"] is None
     assert summary["model_materials_without_record"] == ["XfB_missing"]
     assert material_summary(SAMPLE)["materials"][0]["name"] is None
@@ -100,8 +114,16 @@ def test_materials_are_copied_into_another_file_with_their_textures():
     assert by_name["XfB_N__m00_9"] == ["scr\\st900\\tex\\wall_BM"]
     assert by_name["XfB__m00_2"] == ["scr\\st900\\tex\\grass_BM", None]
     assert by_name["ground_n"] == ["scr\\st900\\tex\\rock_NM", "scr\\st900\\tex\\rock_BM"]
-    assert [t["path"].rsplit("\\", 1)[-1] for t in model["textures"]] == ["rock_BM", "wall_BM", "grass_BM", "rock_NM"]
-    assert report["textures_added"] == 2 and [m["material"] for m in report["materials"]] == ["XfB__m00_2", "ground_n"]
+    assert [t["path"].rsplit("\\", 1)[-1] for t in model["textures"]] == [
+        "rock_BM",
+        "wall_BM",
+        "grass_BM",
+        "rock_NM",
+    ]
+    assert report["textures_added"] == 2 and [m["material"] for m in report["materials"]] == [
+        "XfB__m00_2",
+        "ground_n",
+    ]
     before, after = parse_mrl(host)["materials"][0], parse_mrl(out)["materials"][0]
     assert after["block_offset"] == before["block_offset"] + 2 * 76 + 2 * 60
     assert all(m["block_offset"] % 16 == 0 for m in parse_mrl(out)["materials"][1:])

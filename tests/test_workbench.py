@@ -34,7 +34,9 @@ def labelled_gmd(strings, labels, base=0x803A5D10):
         table += struct.pack("<II", index, base + offset)
         offset += len(name) + 1
     return (
-        struct.pack("<10I", 0x444D47, 0x10201, 1, 0, 0, len(labels), len(strings), len(names), len(payload), 7)
+        struct.pack(
+            "<10I", 0x444D47, 0x10201, 1, 0, 0, len(labels), len(strings), len(names), len(payload), 7
+        )
         + b"TextWeb\0"
         + table
         + names
@@ -141,8 +143,8 @@ def test_malformed_label_tables_are_refused():
         changed(table + 12, 0x803A5D10 + 5),  # pointer word that is not base + offset
         changed(20, 3),  # more labels than the sections hold
         changed(28, 0),  # labels without label bytes
-        raw[:table + 16] + b"on\0\0two\0" + raw[table + 24 :],  # an empty label name
-        raw[:table + 16] + b"on\xff\0two\0" + raw[table + 24 :],  # a label that is not ASCII
+        raw[: table + 16] + b"on\0\0two\0" + raw[table + 24 :],  # an empty label name
+        raw[: table + 16] + b"on\xff\0two\0" + raw[table + 24 :],  # a label that is not ASCII
     ):
         with pytest.raises(ToolFailure):
             gmd_layout(bad)

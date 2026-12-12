@@ -189,6 +189,13 @@ def stage(root=ROOT):
             "ddda_mcp/memory.py",
             "ddda_mcp/regression.py",
             "ddda_mcp/upstream_contract.json",
+            "ddda_mcp/map_tools.py",
+            "ddda_mcp/map_candidates.py",
+            "ddda_mcp/map_examples.py",
+            "ddda_mcp/new_cells.py",
+            "ddda_mcp/scenery_area.py",
+            "ddda_mcp/landforms.py",
+            "ddda_mcp/structures.py",
         } <= set(names)
         audit_snapshot(archive.read("ddda_mcp/pinned_research.json"))
         metadata = archive.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode()

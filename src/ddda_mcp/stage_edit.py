@@ -75,7 +75,11 @@ def _copy_into(raw, rows, moves):
         next_index += 1
         count += 1
     edits += [
-        {"path": f"$/{record}/mPosition/{axis}", "expected": float(expected[axis]), "value": float(position[axis])}
+        {
+            "path": f"$/{record}/mPosition/{axis}",
+            "expected": float(expected[axis]),
+            "value": float(position[axis]),
+        }
         for record, expected, position in moves
         for axis in range(3)
         if float(expected[axis]) != float(position[axis])
@@ -101,7 +105,11 @@ def build_move_candidate(assets, parameters, moves, copies=()):
             extracted = assets.extract(opened["artifact_id"], entry)
             if not copy_rows:
                 edits = [
-                    {"path": f"$/{record}/mPosition/{axis}", "expected": float(expected[axis]), "value": float(position[axis])}
+                    {
+                        "path": f"$/{record}/mPosition/{axis}",
+                        "expected": float(expected[axis]),
+                        "value": float(position[axis]),
+                    }
                     for record, expected, position in rows
                     for axis in range(3)
                     if float(expected[axis]) != float(position[axis])
@@ -124,15 +132,26 @@ def build_move_candidate(assets, parameters, moves, copies=()):
                 )
                 field_edits = len(edits)
             replacements.append(
-                {"index": entry, "artifact_id": edited["artifact_id"], "expected_sha256": extracted["content_sha256"]}
+                {
+                    "index": entry,
+                    "artifact_id": edited["artifact_id"],
+                    "expected_sha256": extracted["content_sha256"],
+                }
             )
             changed.append(
-                {"entry": entry, "placements": len(rows), "copies": len(copy_rows), "field_edits": field_edits}
+                {
+                    "entry": entry,
+                    "placements": len(rows),
+                    "copies": len(copy_rows),
+                    "field_edits": field_edits,
+                }
             )
         if not replacements:
             continue
         repacked = assets.repack(opened["artifact_id"], replacements)
-        results.append({"target": archive, "repacked_archive_id": repacked["artifact_id"], "entries": changed})
+        results.append(
+            {"target": archive, "repacked_archive_id": repacked["artifact_id"], "entries": changed}
+        )
     if not results:
         raise ToolFailure("invalid_parameters", "No move changes a position.")
     return {

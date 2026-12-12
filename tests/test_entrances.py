@@ -28,7 +28,9 @@ def values(raw):
 def stage(development):
     files = open_world(development)
     rom = development.game / "nativePC" / "rom"
-    model = unpack_entry(files["stage/stage100/stage100.arc"], arc_table(files["stage/stage100/stage100.arc"])[0])
+    model = unpack_entry(
+        files["stage/stage100/stage100.arc"], arc_table(files["stage/stage100/stage100.arc"])[0]
+    )
     entries = entry_file([(20001.0, 0.5, 10001.0, 0.25, 900.0), (20100.0, 0.5, 10100.0, 1.0, 60.0)])
     doors = door_file(
         [
@@ -36,8 +38,15 @@ def stage(development):
             door_record(300, 0, [(c[0] + 900.0, c[1]) for c in SQUARE], 5.0, 300.0, touch=33, name="walk"),
         ]
     )
-    master = archive([("scr\\st100\\model\\st100_all00", MOD, model), ("scr\\st100\\etc\\st100_door", SCE, doors)])
-    shared = archive([("scr\\st200\\etc\\st200", STP, entry_file([(8.0, 8.0, 8.0, 0.0, 10.0)])), ("scr\\st100\\etc\\st100", STP, entries)])
+    master = archive(
+        [("scr\\st100\\model\\st100_all00", MOD, model), ("scr\\st100\\etc\\st100_door", SCE, doors)]
+    )
+    shared = archive(
+        [
+            ("scr\\st200\\etc\\st200", STP, entry_file([(8.0, 8.0, 8.0, 0.0, 10.0)])),
+            ("scr\\st100\\etc\\st100", STP, entries),
+        ]
+    )
     (rom / "stage/stage100/stage100.arc").write_bytes(master)
     (rom / "game_main.arc").write_bytes(shared)
     return development, Assets(development, Artifacts(development)), {"entries": entries, "doors": doors}
@@ -51,7 +60,11 @@ def test_append_element_copies_a_record_and_keeps_the_rest():
     assert index == 2 and object_arrays(new) == {array: 3}
     before, after = values(raw), values(new)
     assert all(after[path] == value for path, value in before.items())
-    assert all(after[path.replace("/0/", "/2/", 1)] == value for path, value in before.items() if path.startswith(array + "/0/"))
+    assert all(
+        after[path.replace("/0/", "/2/", 1)] == value
+        for path, value in before.items()
+        if path.startswith(array + "/0/")
+    )
     assert struct.unpack_from("<I", new, 8)[0] == struct.unpack_from("<I", raw, 8)[0] + 1
     # the copied object is the last one and carries the next instance number
     assert struct.unpack_from("<H", new, len(raw) + 2)[0] == struct.unpack_from("<I", raw, 8)[0]
@@ -71,7 +84,10 @@ def test_append_element_renumbers_nested_objects():
 
 def test_door_to_a_new_entry_point(stage):
     config, assets, originals = stage
-    assert [(d["to_stage"], d["to_entry"], d["corners"]) for d in stage_doors(config, 100)["doors"]] == [(200, 3, 4), (300, 0, 4)]
+    assert [(d["to_stage"], d["to_entry"], d["corners"]) for d in stage_doors(config, 100)["doors"]] == [
+        (200, 3, 4),
+        (300, 0, 4),
+    ]
     report = add_entrance(
         assets,
         config,
@@ -99,13 +115,36 @@ def test_door_to_a_new_entry_point(stage):
     assert all(doors[path] == value for path, value in values(originals["doors"]).items())
     base = "$/1:mArray/1:mpArray/2"
     assert (doors[f"{base}/2:Arg/0:mStageNo"], doors[f"{base}/2:Arg/1:mPosNo"]) == (100, 2)
-    assert (doors[f"{base}/2:Arg/3:mTouchType"], doors[f"{base}/2:Arg/4:mFlagNo"], doors[f"{base}/2:Arg/2:mFadeType"]) == (33, -1, 0)
-    assert (doors[f"{base}/0:Param/1:mBootType"], doors[f"{base}/0:Param/2:mGsfNo"], doors[f"{base}/0:Param/3:mStatus"]) == (4, -1, 0)
+    assert (
+        doors[f"{base}/2:Arg/3:mTouchType"],
+        doors[f"{base}/2:Arg/4:mFlagNo"],
+        doors[f"{base}/2:Arg/2:mFadeType"],
+    ) == (33, -1, 0)
+    assert (
+        doors[f"{base}/0:Param/1:mBootType"],
+        doors[f"{base}/0:Param/2:mGsfNo"],
+        doors[f"{base}/0:Param/3:mStatus"],
+    ) == (4, -1, 0)
     assert doors[f"{base}/1:Shape/1:AngleFlag"] is False
-    corners = {(doors[f"{base}/1:Shape/3:mpZone/0:mVertex/{i}/0"], doors[f"{base}/1:Shape/3:mpZone/0:mVertex/{i}/2"]) for i in range(4)}
+    corners = {
+        (doors[f"{base}/1:Shape/3:mpZone/0:mVertex/{i}/0"], doors[f"{base}/1:Shape/3:mpZone/0:mVertex/{i}/2"])
+        for i in range(4)
+    }
     assert corners == {(20400.0, 10450.0), (20600.0, 10450.0), (20600.0, 10550.0), (20400.0, 10550.0)}
-    assert [doors[f"{base}/1:Shape/4:mZoneBoundingBox/{i}"] for i in range(8)] == [20400.0, 1.0, 10450.0, 0.0, 20600.0, 251.0, 10550.0, 0.0]
-    assert (doors[f"{base}/1:Shape/3:mpZone/1:mBottom"], doors[f"{base}/1:Shape/3:mpZone/2:mHeight"]) == (1.0, 250.0)
+    assert [doors[f"{base}/1:Shape/4:mZoneBoundingBox/{i}"] for i in range(8)] == [
+        20400.0,
+        1.0,
+        10450.0,
+        0.0,
+        20600.0,
+        251.0,
+        10550.0,
+        0.0,
+    ]
+    assert (doors[f"{base}/1:Shape/3:mpZone/1:mBottom"], doors[f"{base}/1:Shape/3:mpZone/2:mHeight"]) == (
+        1.0,
+        250.0,
+    )
 
     # a way back continues from both candidates and adds only a door
     back = add_entrance(
@@ -117,8 +156,14 @@ def test_door_to_a_new_entry_point(stage):
         {"record": 0},
         base_archives=list(by_target.items()),
     )
-    assert back["door"]["record"] == 3 and back["arrival"] == {"record": 0, "new": False, "position": [20001.0, 0.5, 10001.0]}
-    assert [a["target"] for a in back["archives"]] == [MASTER] and back["archives"][0]["continued_from"] == by_target[MASTER]
+    assert back["door"]["record"] == 3 and back["arrival"] == {
+        "record": 0,
+        "new": False,
+        "position": [20001.0, 0.5, 10001.0],
+    }
+    assert [a["target"] for a in back["archives"]] == [MASTER] and back["archives"][0][
+        "continued_from"
+    ] == by_target[MASTER]
 
 
 def test_refusals(stage):
@@ -159,12 +204,22 @@ def test_door_tools(stage):
             assert not listed.is_error and len(listed.structured_content["data"]["doors"]) == 2
             added = await client.call_tool(
                 "add_entrance",
-                {"door_stage": 100, "area": {"center": [20500.0, 1.0, 10500.0]}, "to_stage": 100, "arrival": {"record": 1}},
+                {
+                    "door_stage": 100,
+                    "area": {"center": [20500.0, 1.0, 10500.0]},
+                    "to_stage": 100,
+                    "arrival": {"record": 1},
+                },
             )
             assert not added.is_error and added.structured_content["data"]["door"]["to_entry"] == 1
             both = await client.call_tool(
                 "add_entrance",
-                {"door_stage": 100, "area": {"center": [20500.0, 1.0, 10500.0]}, "to_stage": 100, "arrival": {}},
+                {
+                    "door_stage": 100,
+                    "area": {"center": [20500.0, 1.0, 10500.0]},
+                    "to_stage": 100,
+                    "arrival": {},
+                },
             )
             assert both.is_error
 

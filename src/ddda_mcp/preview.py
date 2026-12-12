@@ -121,7 +121,12 @@ def stage_triangles(
             # In open-world cell archives only the cell terrain model is cell-local; water and
             # other models there use another space (docs/MAP_EDITOR_RESEARCH.md, sculpting).
             terrain = re.fullmatch(r"st100_\d{1,3}m\d{1,3}n", tail) is not None
-            if layer == "model" and kind == MOD_TYPE and tail.startswith(tag + "_") and (cell is None or terrain):
+            if (
+                layer == "model"
+                and kind == MOD_TYPE
+                and tail.startswith(tag + "_")
+                and (cell is None or terrain)
+            ):
                 data = zlib.decompress(raw[offset : offset + packed])
                 try:
                     summary = model_summary(data)
@@ -140,7 +145,9 @@ def stage_triangles(
                     if above is not None and min(v[1] for v in vertices) > above:
                         cut += len(triangles)
                         continue
-                    soups.append((target, name, [(x + dx, y, z + dz) for x, y, z in vertices], triangles, (dx, dz)))
+                    soups.append(
+                        (target, name, [(x + dx, y, z + dz) for x, y, z in vertices], triangles, (dx, dz))
+                    )
             elif layer != "model" and kind == SBC_TYPE and tail.startswith(tag + layer):
                 data = zlib.decompress(raw[offset : offset + packed])
                 model = parse_sbc(data)
@@ -154,8 +161,10 @@ def stage_triangles(
             xs, zs = [p[0] for p in points], [p[2] for p in points]
             # The far-coordinate guard is measured in the archive's own space, so open-world cells far
             # from the world origin are not mistaken for backdrops.
-            if max(xs) - min(xs) > max_extent or max(zs) - min(zs) > max_extent or any(
-                abs(c) > max_extent * 4 for p in points for c in (p[0] - ox, p[1], p[2] - oz)
+            if (
+                max(xs) - min(xs) > max_extent
+                or max(zs) - min(zs) > max_extent
+                or any(abs(c) > max_extent * 4 for p in points for c in (p[0] - ox, p[1], p[2] - oz))
             ):
                 skipped += 1
                 continue

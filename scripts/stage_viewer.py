@@ -1777,14 +1777,23 @@ def new_ground(body):
     stage, name = body.get("stage"), body.get("name")
     if not isinstance(stage, int) or isinstance(stage, bool) or not 0 <= stage <= 999:
         raise ToolFailure("invalid_parameters", "Expected a stage number.")
-    numbers = [body.get(k) for k in ("size_x", "size_z", "uv_repeat", "wall_inset")] + list(body.get("origin") or [None])
+    numbers = [body.get(k) for k in ("size_x", "size_z", "uv_repeat", "wall_inset")] + list(
+        body.get("origin") or [None]
+    )
     if len(body.get("origin") or []) != 2 or not all(
         isinstance(v, (int, float)) and not isinstance(v, bool) for v in numbers
     ):
-        raise ToolFailure("invalid_parameters", "Expected numeric size_x, size_z, origin [x, z], uv_repeat, wall_inset.")
+        raise ToolFailure(
+            "invalid_parameters", "Expected numeric size_x, size_z, origin [x, z], uv_repeat, wall_inset."
+        )
     if not all(abs(v) <= 1e7 for v in body["origin"]):
         raise ToolFailure("invalid_parameters", "origin is out of bounds.")
-    if not (0 < body["size_x"] <= 1e6 and 0 < body["size_z"] <= 1e6 and 0 < body["uv_repeat"] <= 1000 and 0 <= body["wall_inset"] <= 1000):
+    if not (
+        0 < body["size_x"] <= 1e6
+        and 0 < body["size_z"] <= 1e6
+        and 0 < body["uv_repeat"] <= 1000
+        and 0 <= body["wall_inset"] <= 1000
+    ):
         raise ToolFailure("invalid_parameters", "Size, texture repeats or wall inset are out of bounds.")
     x0, z0 = body["origin"]
     spec = {
@@ -1797,7 +1806,9 @@ def new_ground(body):
         "template_mesh": body.get("template_mesh"),
         "remove_meshes": body.get("remove_meshes") or [],
         "collision": body.get("collision") or [],
-        "cut_regions": [{"x_min": x0, "x_max": x0 + body["size_x"], "z_min": z0, "z_max": z0 + body["size_z"]}]
+        "cut_regions": [
+            {"x_min": x0, "x_max": x0 + body["size_x"], "z_min": z0, "z_max": z0 + body["size_z"]}
+        ]
         if body.get("cut")
         else [],
         "cut_touching": bool(body.get("cut_touching")),
@@ -1870,13 +1881,25 @@ def new_land_request(body):
     if entrance is not None:
         if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
             raise ToolFailure("invalid_parameters", "entrance needs a door.")
-        spec["entrance"] = {k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None}
+        spec["entrance"] = {
+            k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None
+        }
     guards = body.get("guards")
     if guards is not None:
         if not isinstance(guards, list) or not all(isinstance(g, dict) for g in guards):
             raise ToolFailure("invalid_parameters", "guards is a list of {set, at}.")
-        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None} for g in guards]
-    for key, default in (("uv_repeat", 8.0), ("spacing", 540.0), ("max_slope", 1.0), ("walkable", 0.45), ("bridge_distance", 6000.0), ("slope", 0.6)):
+        spec["guards"] = [
+            {k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None}
+            for g in guards
+        ]
+    for key, default in (
+        ("uv_repeat", 8.0),
+        ("spacing", 540.0),
+        ("max_slope", 1.0),
+        ("walkable", 0.45),
+        ("bridge_distance", 6000.0),
+        ("slope", 0.6),
+    ):
         value = body.get(key, default)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
             raise ToolFailure("invalid_parameters", f"{key} is a finite number.")
@@ -1892,19 +1915,36 @@ def new_land_request(body):
             raise ToolFailure("invalid_parameters", "layouts is a list.")
         clean = []
         for item in layouts:
-            if not isinstance(item, dict) or not isinstance(item.get("cell"), str) or not isinstance(item.get("donor"), str):
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("cell"), str)
+                or not isinstance(item.get("donor"), str)
+            ):
                 raise ToolFailure("invalid_parameters", "A layout names its cell and donor.")
             names = item.get("entries")
-            if names is not None and (not isinstance(names, list) or not all(isinstance(e, str) for e in names)):
+            if names is not None and (
+                not isinstance(names, list) or not all(isinstance(e, str) for e in names)
+            ):
                 raise ToolFailure("invalid_parameters", "Layout entries are entry names.")
-            clean.append({"cell": item["cell"], "donor": item["donor"], "entries": names, "keep_set_numbers": item.get("keep_set_numbers") is True})
+            clean.append(
+                {
+                    "cell": item["cell"],
+                    "donor": item["donor"],
+                    "entries": names,
+                    "keep_set_numbers": item.get("keep_set_numbers") is True,
+                }
+            )
         spec["layouts"] = clean
     props = body.get("props")
     if props is not None:
         if not isinstance(props, list) or len(props) > 16:
             raise ToolFailure("invalid_parameters", "props is a list.")
         for item in props:
-            if not isinstance(item, dict) or not isinstance(item.get("cell"), str) or not isinstance(item.get("donor"), str):
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("cell"), str)
+                or not isinstance(item.get("donor"), str)
+            ):
                 raise ToolFailure("invalid_parameters", "A props entry names its cell and donor.")
         spec["props"] = [{"cell": item["cell"], "donor": item["donor"]} for item in props]
     if not all(isinstance(spec[k], str) for k in ("cell", "donor_cell")) or (
@@ -1926,7 +1966,10 @@ def new_land_request(body):
         result["record"] = None
         if name:
             save_candidate_record(
-                RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"New land from {spec['cell']}, {spec['cells_m']} by {spec['cells_n']} cells (viewer)."
+                RECORDS,
+                name,
+                {"stage": 100, "archives": result["archives"]},
+                f"New land from {spec['cell']}, {spec['cells_m']} by {spec['cells_n']} cells (viewer).",
             )
             result["record"] = name
     print(f"new land built: {len(result['archives'])} archives")
@@ -2027,7 +2070,10 @@ def scenery_area_request(body):
         spec["name"] = body["place_name"]
     props = body.get("props")
     if props is not None:
-        if not isinstance(props, list) or not all(isinstance(p, dict) and isinstance(p.get("cell"), str) and isinstance(p.get("donor"), str) for p in props):
+        if not isinstance(props, list) or not all(
+            isinstance(p, dict) and isinstance(p.get("cell"), str) and isinstance(p.get("donor"), str)
+            for p in props
+        ):
             raise ToolFailure("invalid_parameters", "A props entry names its cell and donor.")
         spec["props"] = [{"cell": p["cell"], "donor": p["donor"]} for p in props]
     for key, default in (("edge_blend", 2500.0), ("uv_repeat", 8.0), ("slope", 0.6)):
@@ -2039,12 +2085,17 @@ def scenery_area_request(body):
     if entrance is not None:
         if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
             raise ToolFailure("invalid_parameters", "entrance needs a door.")
-        spec["entrance"] = {k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None}
+        spec["entrance"] = {
+            k: entrance[k] for k in ("door", "arrive", "angle", "back") if entrance.get(k) is not None
+        }
     guards = body.get("guards")
     if guards is not None:
         if not isinstance(guards, list) or not all(isinstance(g, dict) for g in guards):
             raise ToolFailure("invalid_parameters", "guards is a list of {set, at}.")
-        spec["guards"] = [{k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None} for g in guards]
+        spec["guards"] = [
+            {k: g[k] for k in ("set", "at", "radius", "any_hour", "cell") if g.get(k) is not None}
+            for g in guards
+        ]
     name = body.get("name")
     with LOCK:
         CONFIG.require_development()
@@ -2054,7 +2105,12 @@ def scenery_area_request(body):
         result = scenery_area(assets, CONFIG, spec)
         result["record"] = None
         if name:
-            save_candidate_record(RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"Scenery area on {', '.join(result['cells'])} (viewer).")
+            save_candidate_record(
+                RECORDS,
+                name,
+                {"stage": 100, "archives": result["archives"]},
+                f"Scenery area on {', '.join(result['cells'])} (viewer).",
+            )
             result["record"] = name
     print(f"scenery area built: {len(result['archives'])} archives")
     return result
@@ -2065,7 +2121,9 @@ def new_region(body):
     if not isinstance(body, dict):
         raise ToolFailure("invalid_parameters", "Expected an object.")
     m_range, n_range, name = body.get("m_range"), body.get("n_range"), body.get("name")
-    if not all(isinstance(r, list) and len(r) == 2 and all(type(v) is int for v in r) for r in (m_range, n_range)):
+    if not all(
+        isinstance(r, list) and len(r) == 2 and all(type(v) is int for v in r) for r in (m_range, n_range)
+    ):
         raise ToolFailure("invalid_parameters", "Expected m_range and n_range as two whole numbers each.")
     hills = body.get("hills") or []
     if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills):
@@ -2098,7 +2156,12 @@ def new_region(body):
         )
         result["record"] = None
         if name:
-            save_candidate_record(RECORDS, name, {"stage": 100, "archives": result["archives"]}, f"World region m {m_range}, n {n_range} (viewer).")
+            save_candidate_record(
+                RECORDS,
+                name,
+                {"stage": 100, "archives": result["archives"]},
+                f"World region m {m_range}, n {n_range} (viewer).",
+            )
             result["record"] = name
     print(f"region built: {len(result['archives'])} archives")
     return result
@@ -2151,7 +2214,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/":
                 page = PAGE.replace("__TOKEN__", TOKEN)
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
-            match = re.fullmatch(r"/api/candidate_points\?ids=([0-9a-f]{32}(?:,[0-9a-f]{32}){0,31})", self.path)
+            match = re.fullmatch(
+                r"/api/candidate_points\?ids=([0-9a-f]{32}(?:,[0-9a-f]{32}){0,31})", self.path
+            )
             if match:
                 with LOCK:
                     assets = Assets(CONFIG, Artifacts(CONFIG))
@@ -2161,7 +2226,9 @@ class Handler(BaseHTTPRequestHandler):
                 from ddda_mcp import map_candidates
 
                 app = trial_app()
-                return self.send(200, json.dumps(map_candidates.status(CONFIG, app.mods, app.saves), default=str).encode())
+                return self.send(
+                    200, json.dumps(map_candidates.status(CONFIG, app.mods, app.saves), default=str).encode()
+                )
             match = re.fullmatch(r"/api/trial/list\?offset=(\d{1,6})&query=([A-Za-z0-9_]{0,24})", self.path)
             if match:
                 from ddda_mcp import map_candidates
@@ -2199,7 +2266,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("X-Preview-Stats", json.dumps({k: v for k, v in stats.items() if k != "sources"}))
+                self.send_header(
+                    "X-Preview-Stats", json.dumps({k: v for k, v in stats.items() if k != "sources"})
+                )
                 self.end_headers()
                 self.wfile.write(body)
                 return None
@@ -2264,14 +2333,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/relief", "/api/trial/check", "/api/trial/apply", "/api/trial/restore", "/api/scenery_area") or not secrets.compare_digest(
-            self.headers.get("X-Viewer-Token", ""), TOKEN
+        if (
+            not self.local_host()
+            or self.path
+            not in (
+                "/api/candidate",
+                "/api/sculpt",
+                "/api/new_ground",
+                "/api/new_region",
+                "/api/new_land",
+                "/api/relief",
+                "/api/trial/check",
+                "/api/trial/apply",
+                "/api/trial/restore",
+                "/api/scenery_area",
+            )
+            or not secrets.compare_digest(self.headers.get("X-Viewer-Token", ""), TOKEN)
         ):
             return self.send(403, b'{"error":"forbidden"}')
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 2 <= length <= 1_000_000:
-                return self.send(400, b'{"error":"invalid_parameters","message":"Body size is out of bounds."}')
+                return self.send(
+                    400, b'{"error":"invalid_parameters","message":"Body size is out of bounds."}'
+                )
             body = json.loads(self.rfile.read(length))
             if self.path == "/api/sculpt":
                 return self.send(200, json.dumps(sculpt(body)).encode())
@@ -2290,7 +2375,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(new_land_request(body)).encode())
             moves, copies = body.get("moves"), body.get("copies", [])
             if not isinstance(moves, list) or not isinstance(copies, list):
-                return self.send(400, b'{"error":"invalid_parameters","message":"Expected moves and copies lists."}')
+                return self.send(
+                    400, b'{"error":"invalid_parameters","message":"Expected moves and copies lists."}'
+                )
             with LOCK:
                 CONFIG.require_development()
                 assets = Assets(CONFIG, Artifacts(CONFIG))
@@ -2300,7 +2387,9 @@ class Handler(BaseHTTPRequestHandler):
         except ToolFailure as exc:
             return self.send(400, json.dumps({"error": exc.code, "message": str(exc)}).encode())
         except (ValueError, AttributeError, TypeError) as exc:
-            return self.send(400, json.dumps({"error": "invalid_parameters", "message": str(exc)[:200]}).encode())
+            return self.send(
+                400, json.dumps({"error": "invalid_parameters", "message": str(exc)[:200]}).encode()
+            )
         except Exception as exc:  # pragma: no cover - surface errors to the page
             return self.send(500, json.dumps({"error": "internal", "message": str(exc)[:200]}).encode())
 

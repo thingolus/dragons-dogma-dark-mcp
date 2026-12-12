@@ -54,7 +54,12 @@ def test_copies_clone_records_with_new_identities_at_new_positions(development):
     assets = Assets(development, Artifacts(development))
     scene = build_scene(development, 100)
     light = next(p for p in scene["placements"] if p["archive"] == LOT_ARCHIVE and p["group"] == "light")
-    source = {"archive": light["archive"], "entry": light["entry"], "record": light["record"], "expected": light["position"]}
+    source = {
+        "archive": light["archive"],
+        "entry": light["entry"],
+        "record": light["record"],
+        "expected": light["position"],
+    }
     original = entry_payload((development.game / LOT_ARCHIVE).read_bytes(), light["entry"])
     result = build_move_candidate(
         assets,
@@ -76,8 +81,16 @@ def test_copies_clone_records_with_new_identities_at_new_positions(development):
     assert [values[f"$/{n + 1}/mPosition/{k}"] for k in range(3)] == [-500.0, 7.0, -600.0]
     record = light["record"]
     assert (values[f"$/{record}/mPosition/0"], values[f"$/{record}/mPosition/2"]) == (1.0, 2.0)
-    same = {k.split("/", 2)[2]: v for k, v in values.items() if k.startswith(f"$/{n}/") and "mPosition" not in k and not k.endswith("/index")}
-    source_fields = {k.split("/", 2)[2]: v for k, v in values.items() if k.startswith(f"$/{record}/") and "mPosition" not in k and not k.endswith("/index")}
+    same = {
+        k.split("/", 2)[2]: v
+        for k, v in values.items()
+        if k.startswith(f"$/{n}/") and "mPosition" not in k and not k.endswith("/index")
+    }
+    source_fields = {
+        k.split("/", 2)[2]: v
+        for k, v in values.items()
+        if k.startswith(f"$/{record}/") and "mPosition" not in k and not k.endswith("/index")
+    }
     assert same == source_fields
     stale = {**source, "expected": [9.0, 9.0, 9.0], "position": [0.0, 0.0, 0.0]}
     with pytest.raises(ToolFailure) as failure:
@@ -86,14 +99,22 @@ def test_copies_clone_records_with_new_identities_at_new_positions(development):
     with pytest.raises(ToolFailure):
         build_move_candidate(assets, GameParameters(assets), [], [{**source, "position": [0.0, 0.0]}])
     with pytest.raises(ToolFailure):
-        build_move_candidate(assets, GameParameters(assets), [], [{**source, "position": [1.0, 1.0, 1.0]}] * 21)
+        build_move_candidate(
+            assets, GameParameters(assets), [], [{**source, "position": [1.0, 1.0, 1.0]}] * 21
+        )
 
 
 def test_stale_expected_values_and_bad_moves_are_refused(development):
     synthetic_stage(development)
     assets = Assets(development, Artifacts(development))
     parameters = GameParameters(assets)
-    move = {"archive": LOT_ARCHIVE, "entry": 0, "record": 0, "expected": [9.0, 9.0, 9.0], "position": [1.0, 2.0, 3.0]}
+    move = {
+        "archive": LOT_ARCHIVE,
+        "entry": 0,
+        "record": 0,
+        "expected": [9.0, 9.0, 9.0],
+        "position": [1.0, 2.0, 3.0],
+    }
     with pytest.raises(ToolFailure) as failure:
         build_move_candidate(assets, parameters, [move])
     assert failure.value.code == "parameter_conflict"

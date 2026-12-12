@@ -28,7 +28,9 @@ def parse_nav(raw):
         invalid("Expected a NAV navigation resource.")
     version, _zero, total = struct.unpack_from("<III", raw, 4)
     if version != VERSION:
-        raise ToolFailure("navigation_unsupported", f"Only reviewed NAV version 33 is supported, not {version}.")
+        raise ToolFailure(
+            "navigation_unsupported", f"Only reviewed NAV version 33 is supported, not {version}."
+        )
     name_len = struct.unpack_from("<I", raw, 0x10)[0]
     if name_len > 256 or 0x14 + name_len + 14 > len(raw):
         invalid("Navigation name is out of bounds.")
@@ -396,7 +398,10 @@ def navigation_from_collision(sbc_raw, min_up=0.7, group_flags=None, wall_inset=
     source = collision_vertices(sbc_raw, model)
     wanted = None
     if group_flags is not None:
-        words = [struct.unpack_from("<I", sbc_raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])]
+        words = [
+            struct.unpack_from("<I", sbc_raw, model["groups_off"] + 32 * g)[0]
+            for g in range(model["group_count"])
+        ]
         allowed = {g for g, word in enumerate(words) if word in set(group_flags)}
         wanted = set()
         for face in collision_faces(sbc_raw, model):

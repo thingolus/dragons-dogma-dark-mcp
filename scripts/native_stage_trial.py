@@ -53,10 +53,16 @@ async def main(pairs, minutes, label, force=False):
     config = Config.load(ROOT)
     config.require_development()
     app = Application(config)
-    report = {"archives": [{"target": target, "asset": asset} for target, asset in pairs], "phase": "preflight"}
+    report = {
+        "archives": [{"target": target, "asset": asset} for target, asset in pairs],
+        "phase": "preflight",
+    }
     ok, checks = preflight(config, app.assets, pairs)
     report["offline_check"] = {"ok": ok, "archives": checks}
-    log(f"offline check ok={ok}: " + "; ".join(f"{c['target']}: {c['verdict']} {c['problems']}" for c in checks))
+    log(
+        f"offline check ok={ok}: "
+        + "; ".join(f"{c['target']}: {c['verdict']} {c['problems']}" for c in checks)
+    )
     if not ok and not force:
         report["phase"] = "refused"
         publish(report)
@@ -145,7 +151,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", action="append", default=[])
     parser.add_argument("--asset", action="append", default=[])
-    parser.add_argument("--candidate", help="a prepared candidate from private/native-trial (A, D2, D, DM, E, C2, B, C, P, S, L1, T, T2, W1, R1, R2, R3, N or G)")
+    parser.add_argument(
+        "--candidate",
+        help="a prepared candidate from private/native-trial (A, D2, D, DM, E, C2, B, C, P, S, L1, T, T2, W1, R1, R2, R3, N or G)",
+    )
     parser.add_argument("--force", action="store_true", help="run even if the offline check reports problems")
     parser.add_argument("--minutes", type=float, default=20)
     parser.add_argument("--label", default="Map editor native stage trial")

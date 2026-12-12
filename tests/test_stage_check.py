@@ -61,7 +61,9 @@ def test_refused_entry_is_an_error_and_diff_names_the_change():
     assert result["verdict"] == "errors" and result["finding_totals"] == {"error": 1}
     finding = result["findings"][0]
     assert (finding["code"], finding["format"], finding["pre_existing"]) == ("entry_refused", "sbc", False)
-    assert [e["name"] for e in result["diff"]["content_changed"]["entries"]] == ["scr\\st900\\etc\\st900h_mrg00"]
+    assert [e["name"] for e in result["diff"]["content_changed"]["entries"]] == [
+        "scr\\st900\\etc\\st900h_mrg00"
+    ]
     assert result["diff"]["totals"]["changed_size_or_structure"] == 1
 
 
@@ -124,9 +126,21 @@ def test_preflight_accepts_a_repack_and_refuses_mismatches(development):
 
     synthetic_stage(development)
     assets = Assets(development, Artifacts(development))
-    light = next(p for p in build_scene(development, 100)["placements"] if p["archive"] == LOT_ARCHIVE and p["group"] == "light")
-    move = {"archive": LOT_ARCHIVE, "entry": light["entry"], "record": light["record"], "expected": light["position"], "position": [125.0, 0.0, -40.5]}
-    candidate = build_move_candidate(assets, GameParameters(assets), [move])["archives"][0]["repacked_archive_id"]
+    light = next(
+        p
+        for p in build_scene(development, 100)["placements"]
+        if p["archive"] == LOT_ARCHIVE and p["group"] == "light"
+    )
+    move = {
+        "archive": LOT_ARCHIVE,
+        "entry": light["entry"],
+        "record": light["record"],
+        "expected": light["position"],
+        "position": [125.0, 0.0, -40.5],
+    }
+    candidate = build_move_candidate(assets, GameParameters(assets), [move])["archives"][0][
+        "repacked_archive_id"
+    ]
     ok, reports = preflight(development, assets, [(LOT_ARCHIVE, candidate)])
     assert ok and reports[0]["problems"] == [] and len(reports[0]["changed_entries"]) == 1
     # the installed archive changes after the candidate was built

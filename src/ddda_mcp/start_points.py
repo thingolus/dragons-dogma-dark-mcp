@@ -94,7 +94,11 @@ def edit_start_points(assets, config, stage, edits, base_archives=(), base_limit
             )
         target = [_f32(x), _f32(y), _f32(z)]
         changes = [
-            {"path": f"{point['position_field']}/{axis}", "expected": point["position"][axis], "value": target[axis]}
+            {
+                "path": f"{point['position_field']}/{axis}",
+                "expected": point["position"][axis],
+                "value": target[axis],
+            }
             for axis in range(3)
             if target[axis] != point["position"][axis]
         ]
@@ -105,7 +109,9 @@ def edit_start_points(assets, config, stage, edits, base_archives=(), base_limit
             if point["angle_field"] is None:
                 invalid(f"The {role} record {record} has no angle field.")
             if _f32(angle) != point["angle"]:
-                changes.append({"path": point["angle_field"], "expected": point["angle"], "value": _f32(angle)})
+                changes.append(
+                    {"path": point["angle_field"], "expected": point["angle"], "value": _f32(angle)}
+                )
         if not changes:
             invalid(f"The {role} record {record} would not change.")
         plans.setdefault((point["archive"], point["entry"], point["entry_name"]), []).extend(changes)
@@ -138,9 +144,15 @@ def edit_start_points(assets, config, stage, edits, base_archives=(), base_limit
                 invalid("The start position file moved inside its archive; read the stage again.")
             new, applied = patch(unpack_entry(base, row), changes)
             extracted = assets.extract(opened["artifact_id"], entry)
-            blob = assets.blob(new, {"format": "ddda_start_points_v1", "source_entry": extracted["artifact_id"]})
+            blob = assets.blob(
+                new, {"format": "ddda_start_points_v1", "source_entry": extracted["artifact_id"]}
+            )
             replacements.append(
-                {"index": entry, "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}
+                {
+                    "index": entry,
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": extracted["content_sha256"],
+                }
             )
             changed.append({"entry": entry, "name": name, "fields_changed": len(applied)})
         repacked = assets.repack(opened["artifact_id"], replacements)
@@ -162,7 +174,9 @@ def edit_start_points(assets, config, stage, edits, base_archives=(), base_limit
             "archive is part of this result."
         )
     if any(row["was_unused"] for row in results):
-        warnings.append("A record that was at the origin (unused) now has a position; whether the game reads it is not known.")
+        warnings.append(
+            "A record that was at the origin (unused) now has a position; whether the game reads it is not known."
+        )
     return {
         "stage": stage,
         "points": results,

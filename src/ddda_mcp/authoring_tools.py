@@ -125,5 +125,10 @@ def register_tools(mcp, app):
     ) -> Result:
         """Import a hash-checked 8-bit PNG (grey, RGB or RGBA, same size as the texture) from configured mod_sources: every mip is re-encoded as BC1/BC3 by a plain built-in encoder; TEX metadata and mip offsets are kept. No colour-space conversion."""
         return await app.invoke(
-            "import_texture_png", app.textures.replace_png, entry_id, source_name, relative_path, expected_sha256
+            "import_texture_png",
+            app.textures.replace_png,
+            entry_id,
+            source_name,
+            relative_path,
+            expected_sha256,
         )

@@ -50,14 +50,36 @@ def shared_block():
 def geometry(raw):
     model = parse_mod(raw)
     return [
-        (list(mesh_positions(raw, model, m).values()), strip_triangles([i - m["min_vertex"] for i in mesh_strip(raw, model, m)]))
+        (
+            list(mesh_positions(raw, model, m).values()),
+            strip_triangles([i - m["min_vertex"] for i in mesh_strip(raw, model, m)]),
+        )
         for m in model["meshes"]
     ]
 
 
 def test_strips_are_joined_like_shipped_models():
     packed, starts = stitched_strips([[0, 1, 2], [5, 6, 7, 8], [9, 10, 11]])
-    assert struct.unpack(f"<{len(packed) // 2}H", packed) == (0, 1, 2, 2, 2, 5, 5, 6, 7, 8, 8, 9, 9, 10, 11, 11, 11, 0)
+    assert struct.unpack(f"<{len(packed) // 2}H", packed) == (
+        0,
+        1,
+        2,
+        2,
+        2,
+        5,
+        5,
+        6,
+        7,
+        8,
+        8,
+        9,
+        9,
+        10,
+        11,
+        11,
+        11,
+        0,
+    )
     assert starts == [0, 6, 12]
     raw = three_meshes()
     model = parse_mod(raw)
@@ -84,7 +106,8 @@ def test_removal_keeps_every_other_mesh(build, gone):
     assert out[0x84:mesh_off] == raw[0x84 : struct.unpack_from("<I", raw, 0x30)[0]]
     assert out[0x40:0x70] == raw[0x40:0x70]
     spans = sorted(
-        (m["vertex_start"] + m["min_vertex"] * 28, m["vertex_start"] + (m["max_vertex"] + 1) * 28) for m in model["meshes"]
+        (m["vertex_start"] + m["min_vertex"] * 28, m["vertex_start"] + (m["max_vertex"] + 1) * 28)
+        for m in model["meshes"]
     )
     assert spans == [(0, 112), (112, 224)]
 
@@ -139,18 +162,26 @@ def test_remove_model_meshes_tool(development):
     async def run():
         server, app = create_server(development)
         async with Client(server) as client:
-            opened = await client.call_tool("open_asset_archive", {"relative_path": "nativePC/rom/stage/stage900/stage900.arc"})
+            opened = await client.call_tool(
+                "open_asset_archive", {"relative_path": "nativePC/rom/stage/stage900/stage900.arc"}
+            )
             archive_id = opened.structured_content["data"]["artifact_id"]
-            entry = await client.call_tool("inspect_asset", {"artifact_id": archive_id, "operation": "extract", "index": 0})
+            entry = await client.call_tool(
+                "inspect_asset", {"artifact_id": archive_id, "operation": "extract", "index": 0}
+            )
             entry_id = entry.structured_content["data"]["artifact_id"]
-            result = await client.call_tool("remove_model_meshes", {"model_entry_id": entry_id, "meshes": [2, 0]})
+            result = await client.call_tool(
+                "remove_model_meshes", {"model_entry_id": entry_id, "meshes": [2, 0]}
+            )
             assert not result.is_error
             data = result.structured_content["data"]
             assert data["meshes"] == 1 and [m["mesh"] for m in data["removed"]] == [0, 2]
             _, built = app.assets.read(data["artifact_id"], "asset_blob")
             assert geometry(built) == geometry(three_meshes())[1:2]
             for bad in ([0, 0], [1, 0, 2], [7], []):
-                refused = await client.call_tool("remove_model_meshes", {"model_entry_id": entry_id, "meshes": bad})
+                refused = await client.call_tool(
+                    "remove_model_meshes", {"model_entry_id": entry_id, "meshes": bad}
+                )
                 assert refused.is_error
 
     asyncio.run(run())

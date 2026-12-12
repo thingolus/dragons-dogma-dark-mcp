@@ -50,7 +50,9 @@ def parse_mrl(raw):
         invalid("Expected an MRL material resource.")
     version, material_count, texture_count, _hash, tex_off, mat_off = struct.unpack_from("<6I", raw, 4)
     if version != VERSION:
-        raise ToolFailure("material_unsupported", f"Only reviewed MRL version 32 is supported, not {version}.")
+        raise ToolFailure(
+            "material_unsupported", f"Only reviewed MRL version 32 is supported, not {version}."
+        )
     if material_count > 4096 or texture_count > 4096:
         invalid("Material or texture count is out of bounds.")
     if texture_count and (tex_off != 28 or mat_off != tex_off + TEXTURE_SIZE * texture_count):
@@ -113,7 +115,11 @@ def material_summary(raw, model_materials=None):
                 "name_hash": f"{material['name_hash']:08x}",
                 "type_hash": f"{material['type_hash']:08x}",
                 "textures": [
-                    {"slot_hash": f"{b['slot_hash']:08x}", "texture": b["texture"], "path": paths.get(b["texture"])}
+                    {
+                        "slot_hash": f"{b['slot_hash']:08x}",
+                        "texture": b["texture"],
+                        "path": paths.get(b["texture"]),
+                    }
                     for b in material["bindings"]
                 ],
             }
@@ -191,7 +197,9 @@ def append_materials(host_raw, donor_raw, materials):
         records += record
         body += block
     header = bytearray(host_raw[:28])
-    struct.pack_into("<2I", header, 8, len(host["materials"]) + len(picked), len(host["textures"]) + len(new_textures))
+    struct.pack_into(
+        "<2I", header, 8, len(host["materials"]) + len(picked), len(host["textures"]) + len(new_textures)
+    )
     struct.pack_into("<2I", header, 20, 28, 28 + TEXTURE_SIZE * (len(host["textures"]) + len(new_textures)))
     raw = bytes(header) + host_raw[28:host_mat_off] + b"".join(new_textures) + bytes(records) + bytes(body)
     check = parse_mrl(raw)

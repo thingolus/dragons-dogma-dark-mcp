@@ -58,7 +58,14 @@ def test_other_floor_tiles_are_left_alone_and_drawings_accumulate(stage):  # noq
 
     pairs = [(t["target"], t["repacked_archive_id"]) for t in first["tiles"]]
     again = redraw_map_tiles(
-        config, assets, 900, candidate, "st900_md00", mesh, (1.0, 2.0, 2.0), bases=candidate_bases(config, assets, pairs)
+        config,
+        assets,
+        900,
+        candidate,
+        "st900_md00",
+        mesh,
+        (1.0, 2.0, 2.0),
+        bases=candidate_bases(config, assets, pairs),
     )
     assert all(t["continued_from"] in {a for _t, a in pairs} for t in again["tiles"])
 
@@ -80,7 +87,9 @@ def test_redraw_touches_only_tiles_under_the_new_ground(stage):  # noqa: F811
     built = replace_stage_ground(assets, config, 900, spec())
     candidate = built["archives"][0]["repacked_archive_id"]
     # 1 world unit per pixel, origin at 0: the 6 by 6 ground covers tile (0, 0) only.
-    report = redraw_map_tiles(config, assets, 900, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 0.0, 0.0), 10.0)
+    report = redraw_map_tiles(
+        config, assets, 900, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 0.0, 0.0), 10.0
+    )
     assert [t["tile"] for t in report["tiles"]] == [[0, 0]]
     (drawn,) = report["tiles"]
     assert drawn["verdict"] == "clean" and drawn["pixels_drawn"] == 36
@@ -88,9 +97,13 @@ def test_redraw_touches_only_tiles_under_the_new_ground(stage):  # noqa: F811
     after = decode(unpack_entry(raw, arc_table(raw)[0]))[2]
     assert after != decode(tile())[2]
     with pytest.raises(ToolFailure):
-        redraw_map_tiles(config, assets, 900, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 5000.0, 5000.0))
+        redraw_map_tiles(
+            config, assets, 900, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 5000.0, 5000.0)
+        )
     with pytest.raises(ToolFailure):
-        redraw_map_tiles(config, assets, 901, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 0.0, 0.0))
+        redraw_map_tiles(
+            config, assets, 901, candidate, "st900_md00", built["model"]["new_mesh"], (1.0, 0.0, 0.0)
+        )
     with pytest.raises(ToolFailure):
         redraw_map_tiles(config, assets, 900, candidate, "st900_md99", 0, (1.0, 0.0, 0.0))
     with pytest.raises(ToolFailure):

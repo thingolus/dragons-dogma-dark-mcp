@@ -68,7 +68,8 @@ def _find(raw, type_hash, tail):
     rows = [
         row
         for row in arc_table(raw)
-        if row["type_hash"] == type_hash and row["name"].replace("/", chr(92)).rsplit(chr(92), 1)[-1].lower() == tail
+        if row["type_hash"] == type_hash
+        and row["name"].replace("/", chr(92)).rsplit(chr(92), 1)[-1].lower() == tail
     ]
     if len(rows) != 1:
         return None
@@ -101,6 +102,7 @@ def stage_doors(config, stage, overrides=None):
     """Door records of a stage: destination, walk-in settings and area bounds."""
     from .assets import unpack_entry
     from .game_parameters import parse
+
     target = master_target(config, stage)
     raw = (overrides or {}).get(target) or (config.game / target).read_bytes()
     row = _find(raw, DOOR_TYPE, f"st{stage:03d}_door")
@@ -109,7 +111,11 @@ def stage_doors(config, stage, overrides=None):
     _meta, fields = parse(unpack_entry(raw, row))
     doors = []
     for number, record in sorted(_records(fields, DOOR_ARRAY).items()):
-        box = [record[f"Shape/mZoneBoundingBox/{i}"].value for i in range(8) if f"Shape/mZoneBoundingBox/{i}" in record]
+        box = [
+            record[f"Shape/mZoneBoundingBox/{i}"].value
+            for i in range(8)
+            if f"Shape/mZoneBoundingBox/{i}" in record
+        ]
         doors.append(
             {
                 "record": number,
@@ -265,16 +271,31 @@ def add_entrance(assets, config, door_stage, area, to_stage, arrival, base_archi
     payload, number = append_element(payload, DOOR_ARRAY, template)
     record = _records(parse(payload)[1], DOOR_ARRAY)[number]
     values = {"Arg/mStageNo": to_stage, "Arg/mPosNo": arrival_report["record"]}
-    values.update({f"Arg/{k}" if k in ("mTouchType", "mFlagNo", "mFadeType") else f"Param/{k}": v for k, v in WALK.items()})
+    values.update(
+        {
+            f"Arg/{k}" if k in ("mTouchType", "mFlagNo", "mFadeType") else f"Param/{k}": v
+            for k, v in WALK.items()
+        }
+    )
     for i, (x, z) in enumerate(corners):
-        values.update({f"Shape/mpZone/mVertex/{i}/0": x, f"Shape/mpZone/mVertex/{i}/1": _f32(cy), f"Shape/mpZone/mVertex/{i}/2": z})
+        values.update(
+            {
+                f"Shape/mpZone/mVertex/{i}/0": x,
+                f"Shape/mpZone/mVertex/{i}/1": _f32(cy),
+                f"Shape/mpZone/mVertex/{i}/2": z,
+            }
+        )
     values.update({"Shape/mpZone/mBottom": _f32(cy), "Shape/mpZone/mHeight": _f32(height)})
     low = [min(x for x, _ in corners), _f32(cy), min(z for _, z in corners)]
     high = [max(x for x, _ in corners), _f32(cy + height), max(z for _, z in corners)]
     for axis in range(3):
         values[f"Shape/mZoneBoundingBox/{axis}"] = low[axis]
         values[f"Shape/mZoneBoundingBox/{axis + 4}"] = high[axis]
-    for leaf, value in (("Shape/AngleFlag", False), ("Shape/TowardFlag", False), ("Shape/mpZone/mFlgConvex", True)):
+    for leaf, value in (
+        ("Shape/AngleFlag", False),
+        ("Shape/TowardFlag", False),
+        ("Shape/mpZone/mFlgConvex", True),
+    ):
         if leaf in record:
             values[leaf] = value
     for axis in range(3):
@@ -293,7 +314,11 @@ def add_entrance(assets, config, door_stage, area, to_stage, arrival, base_archi
             extracted = assets.extract(opened["artifact_id"], row["index"])
             blob = assets.blob(new, {"format": kind, "source_entry": extracted["artifact_id"]})
             replacements.append(
-                {"index": row["index"], "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}
+                {
+                    "index": row["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": extracted["content_sha256"],
+                }
             )
             changed.append({"entry": row["index"], "name": row["name"], "bytes": len(new)})
         repacked = assets.repack(opened["artifact_id"], replacements)

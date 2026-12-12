@@ -801,7 +801,8 @@ def terrain_model_layers(
         vertex_format = writable_format(donor_raw, template, fallback=False)
         extra = template_extra(donor_raw, template, fallback=False)
         records = [
-            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format) for i in used
+            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format)
+            for i in used
         ]
         raw = append_static_mesh(raw, records, [tuple(local[i] for i in tri) for tri in tris], template)
         counts[template] = len(tris)
@@ -854,7 +855,8 @@ def append_ground(raw, heights, origin=(0.0, 0.0), uv_repeat=1.0, gentle=None, s
         used = sorted({i for tri in tris for i in tri})
         local = {old: new for new, old in enumerate(used)}
         records = [
-            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format) for i in used
+            encode_vertex(positions[i], normals[i], uvs[i], extra=extra, vertex_format=vertex_format)
+            for i in used
         ]
         raw = append_static_mesh(
             raw, records, [tuple(local[i] for i in tri) for tri in tris], spec["template"], foreign=foreign

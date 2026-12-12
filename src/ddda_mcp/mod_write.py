@@ -122,7 +122,9 @@ def encode_vertex(position, normal, uv=(0.0, 0.0), tangent=None, extra=0xFF, ver
     if vertex_format == 0xA7D7D036:
         return packed_position + packed_normal + packed_uv
     packed_tangent = bytes([_byte(tangent[0]), _byte(tangent[1]), _byte(tangent[2]), 0xFE])
-    return packed_position + packed_normal + packed_tangent + packed_uv * (2 if vertex_format == FORMAT else 1)
+    return (
+        packed_position + packed_normal + packed_tangent + packed_uv * (2 if vertex_format == FORMAT else 1)
+    )
 
 
 def smooth_normals(positions, triangles):
@@ -216,8 +218,14 @@ def build_static_mod(donor_raw, vertex_records, triangles, template_mesh=None):
     mesh's material, which may not render correctly.
     """
     donor = parse_mod(donor_raw)
-    groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
-    if groups_off != 0x84 or vbuf_off != mesh_off + 192 * donor["mesh_count"] or len(donor_raw) != end_off + 4:
+    groups_off, materials_off, mesh_off, vbuf_off, _ibuf_off, end_off = struct.unpack_from(
+        "<6I", donor_raw, 0x28
+    )
+    if (
+        groups_off != 0x84
+        or vbuf_off != mesh_off + 192 * donor["mesh_count"]
+        or len(donor_raw) != end_off + 4
+    ):
         invalid("Donor model does not use the reviewed static layout.")
     if not donor["meshes"]:
         invalid("Donor model has no usable mesh.")
@@ -412,9 +420,9 @@ def deform_heights(raw, delta, gradient_step=4.0):
                         )
                         # A change that depends on the height itself (levelling) also
                         # scales the existing slope by 1 + d(delta)/dy.
-                        keep = 1.0 + (
-                            delta(x, y + gradient_step, z) - delta(x, y - gradient_step, z)
-                        ) / (2 * gradient_step)
+                        keep = 1.0 + (delta(x, y + gradient_step, z) - delta(x, y - gradient_step, z)) / (
+                            2 * gradient_step
+                        )
                         keep = max(0.0, min(2.0, keep))
                         normal = [(raw[at + 12 + k] - 127.0) / 127.0 for k in range(3)]
                         new_normal = [
@@ -546,7 +554,9 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None,
     """
     donor = parse_mod(donor_raw)
     count = donor["mesh_count"]
-    groups_off, materials_off, mesh_off, vbuf_off, ibuf_off, end_off = struct.unpack_from("<6I", donor_raw, 0x28)
+    groups_off, materials_off, mesh_off, vbuf_off, ibuf_off, end_off = struct.unpack_from(
+        "<6I", donor_raw, 0x28
+    )
     if groups_off != 0x84 or vbuf_off != mesh_off + 192 * count or len(donor_raw) != end_off + 4:
         invalid("Donor model does not use the reviewed static layout.")
     if struct.unpack_from("<I", donor_raw, 0x80)[0] != count:
@@ -643,20 +653,17 @@ def append_static_mesh(donor_raw, vertex_records, triangles, template_mesh=None,
     struct.pack_into("<3f", header, 0x60, *box_max)
     struct.pack_into("<I", header, 0x80, count + 1)
     raw = (
-        bytes(header)
-        + donor_raw[groups_off:mesh_off]
-        + entries
-        + envelopes
-        + new_vbuf
-        + new_ibuf
-        + b"\0" * 4
+        bytes(header) + donor_raw[groups_off:mesh_off] + entries + envelopes + new_vbuf + new_ibuf + b"\0" * 4
     )
 
     verified = parse_mod(raw)
     if verified["mesh_count"] != count + 1:
         invalid("Appended model did not read back with one more mesh.")
     for before, after in zip(donor["meshes"], verified["meshes"], strict=False):
-        if mesh_strip(donor_raw, donor, before) != mesh_strip(raw, verified, after) or before["format"] != after["format"]:
+        if (
+            mesh_strip(donor_raw, donor, before) != mesh_strip(raw, verified, after)
+            or before["format"] != after["format"]
+        ):
             invalid("An existing mesh changed while appending.")
     added = verified["meshes"][-1]
     if not same_triangles(strip_triangles(mesh_strip(raw, verified, added)), triangles):
@@ -732,7 +739,9 @@ def remove_static_mesh(raw, mesh_index):
         ):
             strip = [index - dropped for index in strip]
             struct.pack_into("<I", entries, at + 12, mesh["vertex_position"] - dropped)
-            struct.pack_into("<2H", entries, at + 40, mesh["min_vertex"] - dropped, mesh["max_vertex"] - dropped)
+            struct.pack_into(
+                "<2H", entries, at + 40, mesh["min_vertex"] - dropped, mesh["max_vertex"] - dropped
+            )
         else:
             invalid("The vertex blocks of this model are not laid out in the reviewed way.")
         kept.append(mesh)
@@ -770,7 +779,15 @@ def remove_static_mesh(raw, mesh_index):
     )
     struct.pack_into("<3I", header, 0x34, new_vbuf_off, new_ibuf_off, new_end_off)
     struct.pack_into("<I", header, 0x80, count - 1)
-    out = bytes(header) + raw[0x84:mesh_off] + bytes(entries) + bytes(envelopes) + new_vbuf + new_ibuf + b"\0" * 4
+    out = (
+        bytes(header)
+        + raw[0x84:mesh_off]
+        + bytes(entries)
+        + bytes(envelopes)
+        + new_vbuf
+        + new_ibuf
+        + b"\0" * 4
+    )
 
     verified = parse_mod(out)
     if verified["mesh_count"] != count - 1 or len(verified["meshes"]) != count - 1:
@@ -779,9 +796,10 @@ def remove_static_mesh(raw, mesh_index):
         first, last = span(new)
         vertices, strip = before[old["mesh"]]
         shift = old["min_vertex"] - new["min_vertex"]
-        if out[new_vbuf_off + first : new_vbuf_off + last] != vertices or tuple(
-            index + shift for index in mesh_strip(out, verified, new)
-        ) != strip:
+        if (
+            out[new_vbuf_off + first : new_vbuf_off + last] != vertices
+            or tuple(index + shift for index in mesh_strip(out, verified, new)) != strip
+        ):
             invalid("A remaining mesh does not read back unchanged.")
     return out
 

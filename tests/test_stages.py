@@ -45,7 +45,9 @@ def synthetic_game(development):
             [("scr\\st100\\etc\\st100_47m35n_e145", 0x15302EF4, b"cell-lot")]
         ),
         "dl1/stage/stage443/stage443_set.arc": arc([("scr\\st443\\etc\\set", 0x15302EF4, b"set")]),
-        "map/st100/map100_0001_ID.arc": arc([("id\\p_map\\map_pic\\map100\\map100_0001_ID", 0x241F5DEB, b"t")]),
+        "map/st100/map100_0001_ID.arc": arc(
+            [("id\\p_map\\map_pic\\map100\\map100_0001_ID", 0x241F5DEB, b"t")]
+        ),
         "quest/f00/q0001.arc": arc([("quest\\q0001_b00", 0x66B45610, b"fsm")]),
         "quest/f00/q0003_st002.arc": arc([("quest\\q0003_st002", 0x66B45610, b"fsm2")]),
     }

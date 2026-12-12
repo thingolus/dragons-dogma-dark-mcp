@@ -151,7 +151,9 @@ def collision_faces(raw, model):
     out = []
     for part in model["parts"]:
         for index in range(part["face_start"], part["face_start"] + part["face_count"]):
-            first, second, _count, _shared, group = struct.unpack_from("<5H", raw, model["faces_off"] + 10 * index)
+            first, second, _count, _shared, group = struct.unpack_from(
+                "<5H", raw, model["faces_off"] + 10 * index
+            )
             triangles = [first] if second == 0xFFFF else [first, second]
             if max(triangles) >= part["triangle_count"]:
                 invalid(f"Collision face {index} references a triangle outside its part.")
@@ -590,7 +592,10 @@ def remove_collision_part(raw, part_index):
     lo, hi = _root_box(bounds)
 
     def without(start, size, first, number):
-        return raw[start : start + size * first] + raw[start + size * (first + number) : start + size * model_total[size]]
+        return (
+            raw[start : start + size * first]
+            + raw[start + size * (first + number) : start + size * model_total[size]]
+        )
 
     model_total = {32: model["triangle_count"], 16: model["vertex_count"], 10: model["face_count"]}
     header = bytearray(raw[:0x54])
@@ -639,7 +644,9 @@ def cut_collision(raw, drop):
     (bytes, stats). Synthetic until a native trial.
     """
     model = parse_sbc(raw)
-    words = [struct.unpack_from("<I", raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])]
+    words = [
+        struct.unpack_from("<I", raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])
+    ]
     plan, removed = [], 0
     for part, rows in sorted(_part_positions(raw, model).items()):
         kept = []

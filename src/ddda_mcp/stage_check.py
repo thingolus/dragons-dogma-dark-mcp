@@ -93,7 +93,11 @@ def check_model(raw):
         excess = _outside(box, declared, margin=1.0)
         if excess > 0:
             findings.append(
-                ("warning", "geometry_outside_model_bounds", f"Float-position vertices leave the model box by {excess:.1f} units.")
+                (
+                    "warning",
+                    "geometry_outside_model_bounds",
+                    f"Float-position vertices leave the model box by {excess:.1f} units.",
+                )
             )
     stats = {"meshes": len(model["meshes"]), "reviewed_meshes": reviewed, "triangles": triangles}
     return stats, findings, declared if all(math.isfinite(c) for c in (*declared[0], *declared[1])) else None
@@ -108,12 +112,22 @@ def check_collision(raw):
     findings = []
     for part, part_leaves in zip(model["parts"], leaves, strict=False):
         if sorted(part_leaves) != list(range(part["face_count"])):
-            findings.append(("error", "collision_tree_incomplete", f"Part {part['part']} tree does not cover each face exactly once."))
+            findings.append(
+                (
+                    "error",
+                    "collision_tree_incomplete",
+                    f"Part {part['part']} tree does not cover each face exactly once.",
+                )
+            )
     if any(face["group"] >= model["group_count"] for face in faces):
-        findings.append(("error", "collision_group_missing", "A face names a surface group that does not exist."))
+        findings.append(
+            ("error", "collision_group_missing", "A face names a surface group that does not exist.")
+        )
     used = Counter(index for face in faces for index in [(face["part"], t) for t in face["triangles"]])
     if len(used) != len(triangles) or any(n != 1 for n in used.values()):
-        findings.append(("warning", "collision_triangle_coverage", "Faces do not use every triangle exactly once."))
+        findings.append(
+            ("warning", "collision_triangle_coverage", "Faces do not use every triangle exactly once.")
+        )
     flat = 0
     for triangle in triangles:
         a, b, c = (vertices[i] for i in triangle["indices"])
@@ -123,7 +137,12 @@ def check_collision(raw):
         flat += math.sqrt(sum(x * x for x in cross)) < 1e-6
     if flat:
         findings.append(("info", "collision_degenerate_triangles", f"{flat} triangles have no area."))
-    stats = {"parts": model["part_count"], "triangles": len(triangles), "vertices": len(vertices), "groups": model["group_count"]}
+    stats = {
+        "parts": model["part_count"],
+        "triangles": len(triangles),
+        "vertices": len(vertices),
+        "groups": model["group_count"],
+    }
     return stats, findings, _box(vertices)
 
 
@@ -139,7 +158,9 @@ def check_navigation(raw):
     bucketed = {node for cell in tree["cells"] for node in cell}
     missing = model["node_count"] - len(bucketed)
     if missing:
-        findings.append(("warning", "navigation_nodes_not_in_tree", f"{missing} nodes are in no tree bucket."))
+        findings.append(
+            ("warning", "navigation_nodes_not_in_tree", f"{missing} nodes are in no tree bucket.")
+        )
     stats = {"nodes": model["node_count"], "vertices": model["vertex_count"], "links": len(links)}
     return stats, findings, _box(vertices)
 
@@ -151,7 +172,13 @@ def check_layout(raw):
     counts = Counter(row["index"] for row in rows)
     repeated = sorted(index for index, n in counts.items() if n > 1)
     if repeated:
-        findings.append(("warning", "layout_duplicate_identity", f"Record identities used more than once: {repeated[:8]}."))
+        findings.append(
+            (
+                "warning",
+                "layout_duplicate_identity",
+                f"Record identities used more than once: {repeated[:8]}.",
+            )
+        )
     for row in rows:
         position = [values.get(f"$/{row['record']}/mPosition/{axis}") for axis in range(3)]
         if all(isinstance(c, (int, float)) and math.isfinite(c) for c in position):
@@ -179,7 +206,11 @@ def check_waypoints(raw):
 def check_materials(raw):
     model = parse_mrl(raw)
     bound = sum(1 for m in model["materials"] for b in m["bindings"] if b["texture"])
-    return {"materials": len(model["materials"]), "textures": len(model["textures"]), "bound_textures": bound}, [], None
+    return (
+        {"materials": len(model["materials"]), "textures": len(model["textures"]), "bound_textures": bound},
+        [],
+        None,
+    )
 
 
 def check_parameters(raw):
@@ -249,7 +280,14 @@ def scan_archive(raw, cell_local=False):
             stats = copy.deepcopy(stats)
         except ToolFailure as exc:
             findings.append(
-                {"severity": "error", "code": "entry_refused", "entry": row["index"], "name": row["name"], "format": fmt, "detail": f"{exc.code}: {exc}"[:200]}
+                {
+                    "severity": "error",
+                    "code": "entry_refused",
+                    "entry": row["index"],
+                    "name": row["name"],
+                    "format": fmt,
+                    "detail": f"{exc.code}: {exc}"[:200],
+                }
             )
             record["refused"] = exc.code
             continue
@@ -262,7 +300,16 @@ def scan_archive(raw, cell_local=False):
         if box is not None and fmt in BOX_ROLE:
             boxes[BOX_ROLE[fmt]] = _union(boxes.get(BOX_ROLE[fmt]), box)
         for severity, code, detail in found:
-            findings.append({"severity": severity, "code": code, "entry": row["index"], "name": row["name"], "format": fmt, "detail": detail})
+            findings.append(
+                {
+                    "severity": severity,
+                    "code": code,
+                    "entry": row["index"],
+                    "name": row["name"],
+                    "format": fmt,
+                    "detail": detail,
+                }
+            )
     for name, (index, names) in model_materials.items():
         hashes = material_hashes.get(name)
         if hashes is None:
@@ -279,18 +326,30 @@ def scan_archive(raw, cell_local=False):
                     "detail": f"Materials with no record in the same-named material file: {missing[:6]}.",
                 }
             )
-    collision, placements, navigation = boxes.get("collision"), boxes.get("placements"), boxes.get("navigation")
+    collision, placements, navigation = (
+        boxes.get("collision"),
+        boxes.get("placements"),
+        boxes.get("navigation"),
+    )
     if collision and placements and not cell_local:
         excess = _outside(placements, collision, axes=(0, 2))
         if excess > 0:
             findings.append(
-                {"severity": "info", "code": "placements_outside_collision", "detail": f"Placements leave the collision footprint by {excess:.0f} units."}
+                {
+                    "severity": "info",
+                    "code": "placements_outside_collision",
+                    "detail": f"Placements leave the collision footprint by {excess:.0f} units.",
+                }
             )
     if collision and navigation:
         excess = _outside(navigation, collision)
         if excess > 0:
             findings.append(
-                {"severity": "warning", "code": "navigation_outside_collision", "detail": f"Navigation leaves the collision bounds by {excess:.0f} units."}
+                {
+                    "severity": "warning",
+                    "code": "navigation_outside_collision",
+                    "detail": f"Navigation leaves the collision bounds by {excess:.0f} units.",
+                }
             )
     return {
         "entries": entries,
@@ -313,7 +372,11 @@ def diff_scans(base, candidate):
         before = base["entries"].get(key)
         if before is None:
             added.append({"name": record["name"], "format": record["format"], "bytes": record["bytes"]})
-        elif (before["bytes"], before.get("stats"), before.get("refused")) != (record["bytes"], record.get("stats"), record.get("refused")):
+        elif (before["bytes"], before.get("stats"), before.get("refused")) != (
+            record["bytes"],
+            record.get("stats"),
+            record.get("refused"),
+        ):
             changed.append(
                 {
                     "name": record["name"],
@@ -361,7 +424,9 @@ def validate(raw, base_raw=None, cell_local=False):
             "findings": findings[:MAX_FINDINGS],
             "finding_totals": dict(Counter(f["severity"] for f in new)),
             "pre_existing_findings": len(findings) - len(new),
-            "verdict": "errors" if any(f["severity"] == "error" for f in new) else ("warnings" if any(f["severity"] == "warning" for f in new) else "clean"),
+            "verdict": "errors"
+            if any(f["severity"] == "error" for f in new)
+            else ("warnings" if any(f["severity"] == "warning" for f in new) else "clean"),
             "native_acceptance": "unverified",
             "limitations": "Structural checks with this project's readers only. A clean result does not "
             "show that the engine loads, renders or collides with the archive; shipped archives "
@@ -385,10 +450,16 @@ def archive_root_sha256(assets, data):
         if parent is None or "changes" not in data:
             return data["sha256"]
         previous, _raw = assets.read(parent, "asset_archive")
-        if previous["sha256"] != data.get("base_sha256") or previous.get("game_path") != data.get("game_path"):
-            raise ToolFailure("asset_conflict", "A candidate's recorded base does not match its parent archive.")
+        if previous["sha256"] != data.get("base_sha256") or previous.get("game_path") != data.get(
+            "game_path"
+        ):
+            raise ToolFailure(
+                "asset_conflict", "A candidate's recorded base does not match its parent archive."
+            )
         data = previous
-    raise ToolFailure("asset_invalid", "Candidate was continued more than 32 times; rebuild it in fewer steps.")
+    raise ToolFailure(
+        "asset_invalid", "Candidate was continued more than 32 times; rebuild it in fewer steps."
+    )
 
 
 def candidate_bases(config, assets, pairs, limit=16):
@@ -412,7 +483,9 @@ def candidate_bases(config, assets, pairs, limit=16):
         if not installed.is_file() or data.get("game_path") != name:
             raise ToolFailure("asset_conflict", f"Base archive {asset_id} was not built for {name}.")
         if archive_root_sha256(assets, data) != hashlib.sha256(installed.read_bytes()).hexdigest():
-            raise ToolFailure("asset_conflict", f"Base archive {asset_id} was not built from the installed {name}.")
+            raise ToolFailure(
+                "asset_conflict", f"Base archive {asset_id} was not built from the installed {name}."
+            )
         bases[name] = (asset_id, raw)
     return bases
 
@@ -436,7 +509,9 @@ def preflight(config, assets, pairs):
     loose = [pair for pair in pairs if str(pair[0]).lower().endswith(".tex")]
     archives = len(pairs) - len(loose)
     if not 1 <= archives <= 32 or len(loose) > 96 or len({target for target, _ in pairs}) != len(pairs):
-        raise ToolFailure("invalid_parameters", "Give 1-32 distinct target archives (and up to 96 loose textures).")
+        raise ToolFailure(
+            "invalid_parameters", "Give 1-32 distinct target archives (and up to 96 loose textures)."
+        )
     reports, ok = [], True
     for target, asset_id in pairs:
         name = relative_name(target)
@@ -464,7 +539,14 @@ def preflight(config, assets, pairs):
                 problems.append("the bytes are not the installed area pack's entry")
             ok = ok and not problems
             reports.append(
-                {"target": name, "asset": asset_id, "problems": problems, "verdict": "clean", "new_file": True, "loose": True}
+                {
+                    "target": name,
+                    "asset": asset_id,
+                    "problems": problems,
+                    "verdict": "clean",
+                    "new_file": True,
+                    "loose": True,
+                }
             )
             continue
         data, raw = assets.read(asset_id, "asset_archive")
@@ -486,7 +568,13 @@ def preflight(config, assets, pairs):
                     problems, changed = check_pack(raw, installed)
             ok = ok and not problems
             reports.append(
-                {"target": name, "asset": asset_id, "problems": problems, "verdict": "clean", "changed_entries": changed}
+                {
+                    "target": name,
+                    "asset": asset_id,
+                    "problems": problems,
+                    "verdict": "clean",
+                    "changed_entries": changed,
+                }
             )
             continue
         if data.get("format") == "ddda_new_archive_v1":
@@ -500,11 +588,15 @@ def preflight(config, assets, pairs):
             try:
                 paths = (cell_target, cell_lot_target, cell_way_target, cell_sub_target)
                 if name not in [path(*parse_cell(cell)) for path in paths]:
-                    problems.append(f"{name} is not a terrain, layout, waypoint or detail archive path of cell {cell}")
+                    problems.append(
+                        f"{name} is not a terrain, layout, waypoint or detail archive path of cell {cell}"
+                    )
             except ToolFailure:
                 problems.append("candidate names no open-world cell")
             if path.exists():
-                problems.append("a file already exists at this path; a new archive may only fill an empty one")
+                problems.append(
+                    "a file already exists at this path; a new archive may only fill an empty one"
+                )
             result = validate(raw, None, True)
             if result["verdict"] == "errors":
                 problems.append("validation found errors")
@@ -524,7 +616,12 @@ def preflight(config, assets, pairs):
         if not path.is_file():
             ok = False
             reports.append(
-                {"target": name, "asset": asset_id, "problems": ["no installed archive at this path to replace"], "verdict": None}
+                {
+                    "target": name,
+                    "asset": asset_id,
+                    "problems": ["no installed archive at this path to replace"],
+                    "verdict": None,
+                }
             )
             continue
         installed = path.read_bytes()
@@ -579,19 +676,31 @@ def named_candidate(folder, key):
             rows = [data["split"], *data["waypoints"]]
             return [(row["target"], row["asset"]) for row in rows]
         data = json.loads((folder / "candidates.json").read_text(encoding="utf-8-sig"))
-        matches = [value for name, value in data.items() if name.split("_", 1)[0].upper() == key.upper() and isinstance(value, str)]
+        matches = [
+            value
+            for name, value in data.items()
+            if name.split("_", 1)[0].upper() == key.upper() and isinstance(value, str)
+        ]
         if len(matches) != 1:
             raise ToolFailure("invalid_parameters", f"No single prepared candidate is named {key}.")
         return [(data["target"], matches[0])]
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise ToolFailure("invalid_parameters", "Prepared candidate notes are missing or unreadable.") from exc
+        raise ToolFailure(
+            "invalid_parameters", "Prepared candidate notes are missing or unreadable."
+        ) from exc
 
 
 def _content_changes(base_raw, raw):
     import hashlib
 
     def hashes(blob):
-        return {f"{row['name']}|{row['type_hash']:08x}": (row, hashlib.sha256(unpack_entry(blob, row)).hexdigest()) for row in arc_table(blob)}
+        return {
+            f"{row['name']}|{row['type_hash']:08x}": (
+                row,
+                hashlib.sha256(unpack_entry(blob, row)).hexdigest(),
+            )
+            for row in arc_table(blob)
+        }
 
     before, after = hashes(base_raw), hashes(raw)
     changed = [

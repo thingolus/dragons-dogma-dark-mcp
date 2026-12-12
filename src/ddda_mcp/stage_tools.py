@@ -114,7 +114,9 @@ class AreaGuard(Contract):
 class AreaProps(Contract):
     cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
     donor: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
-    entries: Annotated[list[Annotated[str, Field(pattern=r"^[pts][0-9]{1,3}$")]], Field(max_length=64)] | None = None
+    entries: (
+        Annotated[list[Annotated[str, Field(pattern=r"^[pts][0-9]{1,3}$")]], Field(max_length=64)] | None
+    ) = None
 
 
 class TowerStone(Contract):
@@ -144,7 +146,10 @@ class AreaLandform(Contract):
 class AreaForest(Contract):
     like: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")] | None = None
     trees: Annotated[int, Field(ge=1, le=400)] = 120
-    kinds: Annotated[list[Annotated[str, Field(pattern=r"^om[0-9]{4,5}$")]], Field(min_length=1, max_length=16)] | None = None
+    kinds: (
+        Annotated[list[Annotated[str, Field(pattern=r"^om[0-9]{4,5}$")]], Field(min_length=1, max_length=16)]
+        | None
+    ) = None
     max_slope: Annotated[float, Field(ge=0.05, le=5)] = 0.5
     min_height: Coordinate | None = None
     spacing: Annotated[float, Field(ge=100, le=5000)] = 450.0
@@ -1009,9 +1014,17 @@ def register_tools(mcp, app):
             if save_as is not None:
                 from . import map_candidates
 
-                rows = [{"target": a["target"], "archive_id": a["repacked_archive_id"]} for a in report["archives"]]
+                rows = [
+                    {"target": a["target"], "archive_id": a["repacked_archive_id"]}
+                    for a in report["archives"]
+                ]
                 report["candidate"] = map_candidates.save(
-                    app.config, app.assets, save_as, 100, rows, f"Scenery area on {cell} through build_scenery_area"
+                    app.config,
+                    app.assets,
+                    save_as,
+                    100,
+                    rows,
+                    f"Scenery area on {cell} through build_scenery_area",
                 )
             return report
 

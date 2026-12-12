@@ -11,7 +11,12 @@ def shape(kind, name=b""):
     out = name + b"\0" + struct.pack("<3f", 0.0, 0.0, 0.0) + b"\0\0"
     out += struct.pack("<if", kind, 1.0) + b"\0"
     if kind == 1:
-        out += struct.pack("<2f", 50.0, 0.0) + struct.pack("<20f", *([1.0] * 20)) + b"\x01" + struct.pack("<i", 0)
+        out += (
+            struct.pack("<2f", 50.0, 0.0)
+            + struct.pack("<20f", *([1.0] * 20))
+            + b"\x01"
+            + struct.pack("<i", 0)
+        )
     elif kind == 2:
         out += struct.pack("<4f", 1.0, 2.0, 3.0, 40.0)
     else:
@@ -110,7 +115,14 @@ def test_unit_operations_resplice_and_reparse():
     raw, _ = edit_units(
         SAMPLE,
         [
-            {"op": "set", "group_index": 0, "unit": 0, "expected_name": "em0101", "name": "em5800", "is_belong": 1},
+            {
+                "op": "set",
+                "group_index": 0,
+                "unit": 0,
+                "expected_name": "em0101",
+                "name": "em5800",
+                "is_belong": 1,
+            },
             {"op": "add", "group_index": 1, "name": "em01020", "is_belong": 1},
             {"op": "remove", "group_index": 0, "unit": 1, "expected_name": "em0100"},
         ],
@@ -126,7 +138,9 @@ def test_unit_operations_resplice_and_reparse():
 
 def test_unit_operations_refuse_conflicts_and_bad_names():
     with pytest.raises(ToolFailure) as failure:
-        edit_units(SAMPLE, [{"op": "set", "group_index": 0, "unit": 0, "expected_name": "em9999", "name": "em5800"}])
+        edit_units(
+            SAMPLE, [{"op": "set", "group_index": 0, "unit": 0, "expected_name": "em9999", "name": "em5800"}]
+        )
     assert failure.value.code == "parameter_conflict"
     with pytest.raises(ToolFailure):
         edit_units(SAMPLE, [{"op": "add", "group_index": 0, "name": "../x"}])

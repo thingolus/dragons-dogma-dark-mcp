@@ -75,7 +75,9 @@ def _walk(raw, classes, pos, path, found, chain, budget):
             elif field_type == 56:
                 pos += 4
             else:
-                raise ToolFailure("parameter_unsupported", f"XFS serialized type {field_type} is not reviewed.")
+                raise ToolFailure(
+                    "parameter_unsupported", f"XFS serialized type {field_type} is not reviewed."
+                )
             spans.append((start, pos))
         if field_type in (1, 2) and flags & 0x20:
             found[field_path] = (count_at, spans, here)

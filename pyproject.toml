@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dragons-dogma-dark-mcp"
-version = "0.11.1"
+version = "0.12.0"
 description = "Thingolus's local MCP development toolkit for Dragon's Dogma: Dark Arisen"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -37,7 +37,7 @@ ddda-mcp = "ddda_mcp.__main__:main"
 packages = ["src/ddda_mcp"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/scripts", "/docs", "/config/local.example.json", "/pyproject.toml", "/uv.lock", "/README.md", "/LICENSE", "/CREDITS.md", "/THIRD_PARTY_NOTICES.md", "/AGENTS.md", "/IMPLEMENTATION_PLAN.md", "/reuse-manifest.json", "/CONTRIBUTING.md", "/SECURITY.md", "/CHANGELOG.md"]
+include = ["/src", "/tests", "/scripts", "/docs", "/config/local.example.json", "/pyproject.toml", "/uv.lock", "/README.md", "/LICENSE", "/CREDITS.md", "/THIRD_PARTY_NOTICES.md", "/AGENTS.md", "/IMPLEMENTATION_PLAN.md", "/MAP_EDITOR_PLAN.md", "/reuse-manifest.json", "/CONTRIBUTING.md", "/SECURITY.md", "/CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

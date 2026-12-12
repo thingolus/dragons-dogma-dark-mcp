@@ -1,9 +1,10 @@
-DRAGONS DOGMA DARK MCP 0.11.1 - EXPERIMENTAL
+DRAGONS DOGMA DARK MCP 0.12.0 - EXPERIMENTAL
 Created by Thingolus. MIT license; retain the included notices.
 
 A local mod-development toolkit for Dragon's Dogma: Dark Arisen.
-Connect an MCP-compatible AI client to 103 typed research, asset-editing,
-SDK and diagnostic tools. This download is a Python source package.
+Connect an MCP-compatible AI client to 164 typed research, asset-editing,
+map-editing, SDK and diagnostic tools. New in 0.12: an experimental map
+editor for the open world. This download is a Python source package.
 
 MANUAL INSTALLATION
 
@@ -37,6 +38,21 @@ MANUAL INSTALLATION
    .venv/Scripts/python.exe scripts/connect_codex.py
 
 7. Start with project_status, verify_upstream and lookup_symbol.
+
+MAP EDITOR (NEW IN 0.12, EXPERIMENTAL)
+
+Set profile to "development" (read docs/OPERATIONS.md first), then run:
+
+   .venv/Scripts/python.exe scripts/stage_viewer.py --port 8787
+
+and open http://127.0.0.1:8787/ in a browser. The New land tab has ready
+examples; the Try tab puts a saved build into the game directory and takes
+it out again (close the game first; saves are backed up). AI clients can
+do the same with build_new_land, build_scenery_area, preview_land_shape,
+map_editor_examples and the *_map_candidate tools. Read docs/MAP_EDITOR.md:
+it says for each part what was seen in the game and what does not work
+yet (the minimap on new areas; enemies and place-name banners on land
+built over empty cells).
 
 DEVELOPMENT AND LIVE FEATURES
 

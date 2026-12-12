@@ -19,7 +19,9 @@ def build(classes, root):
         at += size
         descriptors += struct.pack("<III", 0x1000 + len(offsets), 16, len(fields))
         for name, kind, is_array in fields:
-            descriptors += struct.pack("<IBBH", names_at + len(names), KINDS[kind], 0x20 if is_array else 0, 4)
+            descriptors += struct.pack(
+                "<IBBH", names_at + len(names), KINDS[kind], 0x20 if is_array else 0, 4
+            )
             descriptors += b"\0" * 16
             names += name.encode() + b"\0"
     block = b"".join(struct.pack("<I", o) for o in offsets) + bytes(descriptors) + bytes(names)
@@ -62,7 +64,15 @@ ENTRY_CLASSES = [
 def entry_file(points):
     """points: [(x, y, z, angle, party spread)]"""
     records = [
-        (2, [[x, y, z, 0.0], angle, [[spread, 0.0, 0.0, 0.0], [0.0, 0.0, spread, 0.0], [-spread, 0.0, 0.0, 0.0]], [0.0, 0.0, 0.0]])
+        (
+            2,
+            [
+                [x, y, z, 0.0],
+                angle,
+                [[spread, 0.0, 0.0, 0.0], [0.0, 0.0, spread, 0.0], [-spread, 0.0, 0.0, 0.0]],
+                [0.0, 0.0, 0.0],
+            ],
+        )
         for x, y, z, angle, spread in points
     ]
     return build(ENTRY_CLASSES, (0, [2, (1, [False, records])]))
@@ -72,7 +82,12 @@ DOOR_CLASSES = [
     [("mQuality", "u32", False), ("mArray", "object", False)],
     [("mAutoDelete", "bool", False), ("mpArray", "object", True)],
     [("Param", "object", False), ("Shape", "object", False), ("Arg", "object", False)],
-    [("mTaskType", "s32", False), ("mBootType", "s32", False), ("mGsfNo", "s32", False), ("mStatus", "s32", False)],
+    [
+        ("mTaskType", "s32", False),
+        ("mBootType", "s32", False),
+        ("mGsfNo", "s32", False),
+        ("mStatus", "s32", False),
+    ],
     [
         ("Name", "string", False),
         ("AngleFlag", "bool", False),
@@ -80,8 +95,19 @@ DOOR_CLASSES = [
         ("mpZone", "object", False),
         ("mZoneBoundingBox", "box", False),
     ],
-    [("mVertex", "vec", True), ("mBottom", "f32", False), ("mHeight", "f32", False), ("mFlgConvex", "bool", False)],
-    [("mStageNo", "s32", False), ("mPosNo", "s32", False), ("mFadeType", "s32", False), ("mTouchType", "s32", False), ("mFlagNo", "s32", False)],
+    [
+        ("mVertex", "vec", True),
+        ("mBottom", "f32", False),
+        ("mHeight", "f32", False),
+        ("mFlgConvex", "bool", False),
+    ],
+    [
+        ("mStageNo", "s32", False),
+        ("mPosNo", "s32", False),
+        ("mFadeType", "s32", False),
+        ("mTouchType", "s32", False),
+        ("mFlagNo", "s32", False),
+    ],
 ]
 
 

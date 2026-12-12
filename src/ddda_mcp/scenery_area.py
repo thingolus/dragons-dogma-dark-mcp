@@ -247,14 +247,21 @@ def far_view_models(
             for tower in towers:
                 tx, tz = tower["at"]
                 foot = ground(tx, tz)
-                if (50 + math.floor(tz / 10000.0), 50 + math.floor(tx / 10000.0)) not in inside or foot is None:
+                if (
+                    50 + math.floor(tz / 10000.0),
+                    50 + math.floor(tx / 10000.0),
+                ) not in inside or foot is None:
                     continue
                 shape = tower_far_geometry(tower)
                 vertex_format = writable_format(model, stone["mesh"], fallback=False)
                 extra = template_extra(model, stone["mesh"], fallback=False)
                 records = [
-                    encode_vertex((x + tx, y + foot, z + tz), normal, uv, extra=extra, vertex_format=vertex_format)
-                    for (x, y, z), normal, uv in zip(shape["positions"], shape["normals"], shape["uvs"], strict=True)
+                    encode_vertex(
+                        (x + tx, y + foot, z + tz), normal, uv, extra=extra, vertex_format=vertex_format
+                    )
+                    for (x, y, z), normal, uv in zip(
+                        shape["positions"], shape["normals"], shape["uvs"], strict=True
+                    )
                 ]
                 model = append_static_mesh(model, records, shape["triangles"], stone["mesh"])
             model = refit_static_bounds(model)
@@ -310,7 +317,9 @@ def grass_step(
         path = config.game / target
         if current is None and not path.is_file():
             return None
-        raw = assets.read(current["repacked_archive_id"], "asset_archive")[1] if current else path.read_bytes()
+        raw = (
+            assets.read(current["repacked_archive_id"], "asset_archive")[1] if current else path.read_bytes()
+        )
         row = next((r for r in arc_table(raw) if r["type_hash"] == GRASS_TYPE), None)
         return None if row is None else (current, raw, row, unpack_entry(raw, row))
 
@@ -368,7 +377,9 @@ def grass_step(
                 }
             ],
         )
-        check = validate(assets.read(packed["artifact_id"], "asset_archive")[1], (config.game / target).read_bytes())
+        check = validate(
+            assets.read(packed["artifact_id"], "asset_archive")[1], (config.game / target).read_bytes()
+        )
         made = {
             **(current or {"target": target, "shipped": True}),
             "repacked_archive_id": packed["artifact_id"],

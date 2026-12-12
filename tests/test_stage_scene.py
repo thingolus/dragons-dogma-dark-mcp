@@ -94,7 +94,12 @@ def test_scene_lists_start_points_by_role_with_unused_records_marked(config, mon
         table = {"$/0:mQuality": 2}
         for record, (x, y, z, angle) in enumerate(points):
             base = f"$/1:InfoList/1:mpArray/{record}"
-            table |= {f"{base}/0:Pos/0": x, f"{base}/0:Pos/1": y, f"{base}/0:Pos/2": z, f"{base}/1:Ang": angle}
+            table |= {
+                f"{base}/0:Pos/0": x,
+                f"{base}/0:Pos/1": y,
+                f"{base}/0:Pos/2": z,
+                f"{base}/1:Ang": angle,
+            }
             table[f"{base}/2:OfsPos/0/0"] = 55.0
         return repr(table).encode()
 
@@ -130,5 +135,8 @@ def test_scene_lists_start_points_by_role_with_unused_records_marked(config, mon
         ("entry", 0, [1.0, 2.0, 3.0], 0.5, True),
         ("entry", 1, [4.0, 5.0, 6.0], -0.5, True),
     ]
-    assert points[2]["archive"] == "nativePC/rom/game_main.arc" and points[2]["entry_name"] == "scr\\st100\\etc\\st100"
+    assert (
+        points[2]["archive"] == "nativePC/rom/game_main.arc"
+        and points[2]["entry_name"] == "scr\\st100\\etc\\st100"
+    )
     assert scene_summary(scene)["start_points"] == 3

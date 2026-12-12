@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.12.0
+
+The map editor release (12 December 2026): 164 typed tools, a local editor page, and new areas, land and towers seen working in the game. Details below.
+
 - Scenery areas take `landform` (and a tower at `"summit"`) and up to eight cells; `build_scenery_area` and the viewer pass them on. New example `highland` (`scripts/scenery_area.py --example highland`, the viewer, `map_editor_examples`): the largest block of scenery cells, eight in the far west, as a generated land with forest, grass, goblins on it, a name and a tower. Seen in game (HL1): loads, forest and grass, the goblins fight. Candidates may now be saved when an archive carries only info-level notes; ground builders accept up to 464 hills.
 - Whole areas through MCP (164 tools): `build_new_land` (everything the `new_land` spec takes, typed: landform, towers with `"summit"`, forest, grass, entrance, guards, far view), `preview_land_shape`, `map_editor_examples`, `save_map_candidate`, `list_map_candidates`, `check_map_candidate`, `apply_map_candidate`, `restore_map_candidate`, `map_candidate_status`; `build_scenery_area` takes `save_as`. New modules `map_tools.py`, `map_candidates.py` (the check/apply/restore route of `scripts/stage_profile.py`, now shared) and `map_examples.py` (the example specs, shared by the scripts, the viewer and the tool). A build, save, check, apply and restore ran through the tools against the installed game with the save unchanged.
 - Viewer: a sixth tab, **Try**, lists saved candidates and checks them, puts one into the game directory (after a confirmation; same journaled route) and takes it out again; the form is kept between visits; narrow windows stack the panel over the map. All six tabs were clicked through in a browser: map picks, hills, Esc, an object move, a sculpt, new ground and the continent preview each built or filled as expected.

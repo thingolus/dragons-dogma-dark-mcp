@@ -1527,12 +1527,18 @@ def test_new_land_takes_a_forest_and_a_tower_held_where_the_land_is_held(develop
     assert forest["trees"] == 30 and forest["host"] == cell_sub_target(51, 51)
     (tower,) = report["towers"]
     (host,) = report["collision_hosts"]
-    assert tower["cell"] == "50m51n" and tower["host"] == host["cell"] and tower["foot"] == pytest.approx(10.0, abs=1.0)
+    assert (
+        tower["cell"] == "50m51n"
+        and tower["host"] == host["cell"]
+        and tower["foot"] == pytest.approx(10.0, abs=1.0)
+    )
     held = next(a for a in report["archives"] if a["target"] == cell_target(*parse_cell(host["cell"])))
     assert held["repacked_archive_id"] == host["repacked_archive_id"] and held["hosts"] == ["50m51n"]
     raw = assets.read(held["repacked_archive_id"], "asset_archive")[1]
     model = model_summary(
-        unpack_entry(raw, next(r for r in arc_table(raw) if r["type_hash"] == MOD and r["name"].endswith(host["cell"])))
+        unpack_entry(
+            raw, next(r for r in arc_table(raw) if r["type_hash"] == MOD and r["name"].endswith(host["cell"]))
+        )
     )
     assert model["box_max"][1] == pytest.approx(10.0 + 2000.0 + 242.0, abs=2.0)
     with pytest.raises(ToolFailure):  # off the new land

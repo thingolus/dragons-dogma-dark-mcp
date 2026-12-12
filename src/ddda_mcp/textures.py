@@ -200,7 +200,9 @@ def read_png(data):
         if kind == b"IHDR":
             header = payload
         elif kind == b"tRNS":
-            raise ToolFailure("texture_unsupported", "PNG transparency chunks are not read; save with an alpha channel.")
+            raise ToolFailure(
+                "texture_unsupported", "PNG transparency chunks are not read; save with an alpha channel."
+            )
         elif kind == b"IDAT":
             idat += payload
         elif kind == b"IEND":
@@ -245,9 +247,12 @@ def read_png(data):
         for x in range(w):
             p = line[x * channels : (x + 1) * channels]
             r, g, b, a = (
-                (p[0], p[0], p[0], 255) if channels == 1
-                else (p[0], p[0], p[0], p[1]) if channels == 2
-                else (p[0], p[1], p[2], 255) if channels == 3
+                (p[0], p[0], p[0], 255)
+                if channels == 1
+                else (p[0], p[0], p[0], p[1])
+                if channels == 2
+                else (p[0], p[1], p[2], 255)
+                if channels == 3
                 else (p[0], p[1], p[2], p[3])
             )
             out[(y * w + x) * 4 : (y * w + x) * 4 + 4] = bytes((r, g, b, a))
@@ -424,7 +429,8 @@ def from_image(original, w, h, rgba):
     spec = texture(original)
     if (w, h) != (spec["width"], spec["height"]):
         raise ToolFailure(
-            "texture_incompatible", f"The image is {w} by {h}; the texture is {spec['width']} by {spec['height']}."
+            "texture_incompatible",
+            f"The image is {w} by {h}; the texture is {spec['width']} by {spec['height']}.",
         )
     result = bytearray(original)
     bc3 = spec["fourcc"] == "DXT5"
@@ -432,10 +438,15 @@ def from_image(original, w, h, rgba):
         # The encoder writes BC1 opaque (four-colour blocks). A cut-out texture, or an image with
         # transparent pixels, would silently turn transparent texels black: refuse instead.
         if any(rgba[i] < 128 for i in range(3, len(rgba), 4)):
-            raise ToolFailure("texture_unsupported", "This BC1 texture is written opaque; the image has transparent pixels.")
+            raise ToolFailure(
+                "texture_unsupported", "This BC1 texture is written opaque; the image has transparent pixels."
+            )
         _w, _h, before = decode(original)
         if any(before[i] < 128 for i in range(3, len(before), 4)):
-            raise ToolFailure("texture_unsupported", "This BC1 texture uses cut-out transparency, which the encoder does not write.")
+            raise ToolFailure(
+                "texture_unsupported",
+                "This BC1 texture uses cut-out transparency, which the encoder does not write.",
+            )
     cw, ch, current = w, h, rgba
     for level, (offset, size, mw, mh) in enumerate(spec["spans"]):
         if level:

@@ -24,7 +24,11 @@ def tex(width=8, height=8, mips=4, bc3=False):
         offsets.append(at)
         at += size
     header = struct.pack(
-        "<4s3I", b"TEX\0", 0x20000099, mips + (width << 6) + (height << 19), 1 + ((24 if bc3 else 20) << 8) + (1 << 16)
+        "<4s3I",
+        b"TEX\0",
+        0x20000099,
+        mips + (width << 6) + (height << 19),
+        1 + ((24 if bc3 else 20) << 8) + (1 << 16),
     )
     return header + struct.pack(f"<{mips}I", *offsets) + bytes(sum(sizes))
 
@@ -33,7 +37,9 @@ def gradient(w, h, alpha=False):
     out = bytearray()
     for y in range(h):
         for x in range(w):
-            out += bytes((x * 255 // max(1, w - 1), y * 255 // max(1, h - 1), 128, (x * 32) % 256 if alpha else 255))
+            out += bytes(
+                (x * 255 // max(1, w - 1), y * 255 // max(1, h - 1), 128, (x * 32) % 256 if alpha else 255)
+            )
     return bytes(out)
 
 
@@ -59,7 +65,9 @@ def filtered_png(w, h, rgba, filters):
         previous = line
 
     def chunk(kind, payload):
-        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+        return (
+            struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+        )
 
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -129,7 +137,9 @@ def test_png_chunk_order_and_transparency_chunks_are_refused():
     body = png(2, 2, gradient(2, 2))
 
     def chunk(kind, payload):
-        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+        return (
+            struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+        )
 
     header_end = 8 + 25
     with_trns = body[:header_end] + chunk(b"tRNS", b"\0\0") + body[header_end:]
@@ -153,7 +163,9 @@ def test_bc1_textures_refuse_transparency():
 
 
 def test_downsample_averages():
-    w, h, out = downsample(2, 2, bytes((0, 0, 0, 0, 100, 100, 100, 100, 200, 200, 200, 200, 100, 100, 100, 100)))
+    w, h, out = downsample(
+        2, 2, bytes((0, 0, 0, 0, 100, 100, 100, 100, 200, 200, 200, 200, 100, 100, 100, 100))
+    )
     assert (w, h, out) == (1, 1, bytes((100, 100, 100, 100)))
 
 

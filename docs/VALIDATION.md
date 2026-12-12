@@ -1,8 +1,16 @@
 # Validation and remaining acceptance
 
-Version **0.11.1**, release preparation on 25 October 2026; native observations were validated on 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+Version **0.12.0**, release preparation on 12 December 2026; the map editor's in-game observations are from 10-12 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
 
-## Unreleased main branch (15 November 2026)
+## Map editor (v0.12, 12 December 2026)
+
+The release preparation passes **887 Windows Python tests** with Ruff lint and format checks; the real-project stdio smoke exposes **164 typed tools**. The map editor's tests are synthetic (generated archives, no game files).
+
+In-game observations were made by hand-driven trials on the supported Steam build, without the co-op runtime, each restored afterwards with the save matching the original; they are listed one by one in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md). Seen: sculpted and replaced ground, new areas on scenery cells (ground, grass, forest, enemies, objects, place name, map drawing, far view), new land and a sixteen-cell generated continent on empty cells, towers with a walked ramp, an eight-cell generated highland with enemies. Not working: the minimap on new areas; enemies and the place-name banner on land over empty cells. Not observed: playing after `apply_map_candidate` with the game started normally (trials used a private launcher), anything with the co-op runtime loaded, and Linux or Proton.
+
+A build, save, check, apply and restore ran through the MCP tools and through the editor page's server against the installed game with the save unchanged; that shows the tools work, not anything in the game.
+
+## Main branch before the map editor (15 November 2026)
 
 The working tree after the 15 November review passes **521 Windows Python tests** (3 skipped) with Ruff lint and format checks. The read-only real-project stdio smoke exposes **105 typed tools** with output schemas and eight prompts, verifies the unchanged 50-file reuse inventory and reports the supported executable. `scripts/public_install_smoke.py` passes from the project environment in an empty temporary project (105 tools, bundled research, SDK generation); it was not repeated from a built wheel, and hosted Linux CI has not run on these changes. The two real-project offline smokes also pass with 105 tools: `offline_workbench_smoke.py` repeated the private ITL2 round trip (item 43 `mAddHp` 120 to 121, one change, zero unmodeled bytes, reversal byte-identical, installed archive unchanged, profile composed but not applied), and `future_workflows_smoke.py` repeated the synthetic diagnostic replay, timeline and feature investigations. No DDDA launch, attachment, input, deployment, profile application or save change was performed. The defects found and the offline real-data checks made for them are listed under [defects found and corrected](#defects-found-and-corrected-with-real-checks); none of them adds native gameplay acceptance.
 

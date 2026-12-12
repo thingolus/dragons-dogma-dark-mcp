@@ -64,9 +64,7 @@ def draw_tile(rgba, w, h, row, col, calibration, height_at, contour=50.0, streng
             length = math.sqrt(nx * nx + ny * ny + nz * nz)
             shade = max(0.0, (nx * lx + ny * ly + nz * lz) / (length * norm))
             band = math.floor(here / contour)
-            line = any(
-                other is not None and math.floor(other / contour) != band for other in (east, south)
-            )
+            line = any(other is not None and math.floor(other / contour) != band for other in (east, south))
             at = (py * w + px) * 4
             alpha = out[at + 3]
             # Tiles fade to transparent beyond the drawn area; new ground there is drawn on parchment.
@@ -81,7 +79,16 @@ def draw_tile(rgba, w, h, row, col, calibration, height_at, contour=50.0, streng
 
 
 def redraw_map_tiles(
-    config, assets, stage, candidate, model_name, mesh, calibration=None, contour=50.0, bases=None, offset=(0.0, 0.0)
+    config,
+    assets,
+    stage,
+    candidate,
+    model_name,
+    mesh,
+    calibration=None,
+    contour=50.0,
+    bases=None,
+    offset=(0.0, 0.0),
 ):
     """Draw a candidate model's mesh onto the stage's map tiles; returns private repacked tile archives.
 
@@ -109,7 +116,9 @@ def redraw_map_tiles(
     if (
         not isinstance(calibration, (list, tuple))
         or len(calibration) != 3
-        or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in calibration)
+        or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in calibration
+        )
     ):
         invalid("A calibration is three numbers: units per pixel, x at column 0, z at row 0.")
     scale, x0, z0 = calibration
@@ -118,7 +127,11 @@ def redraw_map_tiles(
     if not 1.0 <= contour <= 100000:
         invalid("Contour spacing is between 1 and 100,000 units.")
     data, raw = assets.read(candidate, "asset_archive")
-    rows = [r for r in arc_table(raw) if r["type_hash"] == 0x58A15856 and r["name"].lower().endswith(model_name.lower())]
+    rows = [
+        r
+        for r in arc_table(raw)
+        if r["type_hash"] == 0x58A15856 and r["name"].lower().endswith(model_name.lower())
+    ]
     if len(rows) != 1:
         invalid(f"The candidate holds no single model called {model_name}.")
     meshes = set(mesh) if isinstance(mesh, (list, tuple, set)) else {mesh}  # one mesh or several
@@ -170,7 +183,13 @@ def redraw_map_tiles(
         blob = assets.blob(new_tex, {"format": "ddda_tex_0099", "source_entry": extracted["artifact_id"]})
         repacked = assets.repack(
             opened["artifact_id"],
-            [{"index": table[0]["index"], "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}],
+            [
+                {
+                    "index": table[0]["index"],
+                    "artifact_id": blob["artifact_id"],
+                    "expected_sha256": extracted["content_sha256"],
+                }
+            ],
         )
         _, packed = assets.read(repacked["artifact_id"], "asset_archive")
         check = validate(packed, installed)
@@ -186,7 +205,9 @@ def redraw_map_tiles(
             }
         )
     if not results:
-        raise ToolFailure("map_untouched", "The new ground lies on no map tile of this stage with that calibration.")
+        raise ToolFailure(
+            "map_untouched", "The new ground lies on no map tile of this stage with that calibration."
+        )
     return {
         "stage": stage,
         "candidate": candidate,
@@ -200,4 +221,3 @@ def redraw_map_tiles(
         "drawings under the new ground stay visible through it. Not seen in the game.",
         "native_acceptance": "unverified",
     }
-

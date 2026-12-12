@@ -25,7 +25,9 @@ WALL_TRIANGLES = [(0, 1, 2), (2, 1, 3)]
 def three_parts():
     """A floor grid (groups 0x1 and 0x2050 alternating), a wall part and a far floor part."""
     vertices, triangles = grid(4)
-    raw = build_sbc(vertices, triangles, group_flags=[1, 0x2050], triangle_groups=[i % 2 for i in range(len(triangles))])
+    raw = build_sbc(
+        vertices, triangles, group_flags=[1, 0x2050], triangle_groups=[i % 2 for i in range(len(triangles))]
+    )
     raw = append_collision_part(raw, WALL, WALL_TRIANGLES, group_index=1, part_group_id=7)
     far = [(x + 100.0, y, z) for x, y, z in vertices]
     return append_collision_part(raw, far, triangles, group_index=0, part_group_id=9)
@@ -36,7 +38,9 @@ def soup(raw):
     from ddda_mcp.sbc import _part_positions
 
     model = parse_sbc(raw)
-    words = [struct.unpack_from("<I", raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])]
+    words = [
+        struct.unpack_from("<I", raw, model["groups_off"] + 32 * g)[0] for g in range(model["group_count"])
+    ]
     rows = []
     for part, items in _part_positions(raw, model).items():
         rows += [(positions, words[group], model["parts"][part]["group"]) for positions, group in items]
@@ -58,10 +62,15 @@ def test_removing_a_part_keeps_the_others_byte_for_byte(gone):
             new["box_min"],
             new["box_max"],
         )
-        for start, size, off in (("triangle_start", 32, "triangles_off"), ("vertex_start", 16, "vertices_off"), ("face_start", 10, "faces_off")):
+        for start, size, off in (
+            ("triangle_start", 32, "triangles_off"),
+            ("vertex_start", 16, "vertices_off"),
+            ("face_start", 10, "faces_off"),
+        ):
             count = old[start.replace("start", "count")]
-            assert out[after[off] + size * new[start] : after[off] + size * (new[start] + count)] == (
-                raw[model[off] + size * old[start] : model[off] + size * (old[start] + count)]
+            assert (
+                out[after[off] + size * new[start] : after[off] + size * (new[start] + count)]
+                == (raw[model[off] + size * old[start] : model[off] + size * (old[start] + count)])
             )
     assert sorted(bvh_leaves(out, after)[-1]) == [0, 1]
     assert soup(out) == [row for row in soup(raw) if row[2] != (0, 7, 9)[gone]]
@@ -107,8 +116,14 @@ def test_cut_rebuilds_only_the_parts_that_lose_triangles():
     assert [p["group"] for p in after["parts"]] == [7, 9, 0]  # untouched parts first, the rebuilt one last
     model = parse_sbc(raw)
     wall = model["parts"][1]
-    assert out[after["triangles_off"] : after["triangles_off"] + 32 * wall["triangle_count"]] == (
-        raw[model["triangles_off"] + 32 * wall["triangle_start"] : model["triangles_off"] + 32 * (wall["triangle_start"] + wall["triangle_count"])]
+    assert (
+        out[after["triangles_off"] : after["triangles_off"] + 32 * wall["triangle_count"]]
+        == (
+            raw[
+                model["triangles_off"] + 32 * wall["triangle_start"] : model["triangles_off"]
+                + 32 * (wall["triangle_start"] + wall["triangle_count"])
+            ]
+        )
     )
     groups = {g["flags"]: g["triangles"] for g in collision_summary(out)["groups"]}
     assert groups["0x1"] + groups["0x2050"] == len(expected)
@@ -153,13 +168,21 @@ def test_remove_collision_triangles_tool(development):
     async def run():
         server, app = create_server(development)
         async with Client(server) as client:
-            opened = await client.call_tool("open_asset_archive", {"relative_path": "nativePC/rom/stage/stage900/stage900.arc"})
+            opened = await client.call_tool(
+                "open_asset_archive", {"relative_path": "nativePC/rom/stage/stage900/stage900.arc"}
+            )
             entry = await client.call_tool(
-                "inspect_asset", {"artifact_id": opened.structured_content["data"]["artifact_id"], "operation": "extract", "index": 0}
+                "inspect_asset",
+                {
+                    "artifact_id": opened.structured_content["data"]["artifact_id"],
+                    "operation": "extract",
+                    "index": 0,
+                },
             )
             entry_id = entry.structured_content["data"]["artifact_id"]
             far = await client.call_tool(
-                "remove_collision_triangles", {"collision_entry_id": entry_id, "regions": [{"x": 102.0, "z": 2.0, "radius": 50.0}]}
+                "remove_collision_triangles",
+                {"collision_entry_id": entry_id, "regions": [{"x": 102.0, "z": 2.0, "radius": 50.0}]},
             )
             assert not far.is_error
             data = far.structured_content["data"]
@@ -168,14 +191,27 @@ def test_remove_collision_triangles_tool(development):
             assert soup(built) == [row for row in soup(three_parts()) if row[2] != 9]
             walls = await client.call_tool(
                 "remove_collision_triangles",
-                {"collision_entry_id": entry_id, "regions": [{"x": 2.0, "z": 0.0, "radius": 500.0, "min_y": -1.0, "max_y": 60.0}], "group_flags": [0x2050], "parts": [1]},
+                {
+                    "collision_entry_id": entry_id,
+                    "regions": [{"x": 2.0, "z": 0.0, "radius": 500.0, "min_y": -1.0, "max_y": 60.0}],
+                    "group_flags": [0x2050],
+                    "parts": [1],
+                },
             )
             assert walls.structured_content["data"]["stats"]["removed_triangles"] == 2
             edge = {"collision_entry_id": entry_id, "regions": [{"x": 0.0, "z": 0.0, "radius": 0.5}]}
             assert (await client.call_tool("remove_collision_triangles", edge)).is_error
             touching = await client.call_tool("remove_collision_triangles", {**edge, "touching": True})
             assert touching.structured_content["data"]["stats"]["removed_triangles"] >= 1
-            for bad in ({"regions": []}, {"regions": [{"x": 0.0, "z": 0.0, "radius": 0.0}]}, {"regions": [{"x": 0.0, "z": 0.0, "radius": 5.0}], "parts": []}):
-                assert (await client.call_tool("remove_collision_triangles", {"collision_entry_id": entry_id, **bad})).is_error
+            for bad in (
+                {"regions": []},
+                {"regions": [{"x": 0.0, "z": 0.0, "radius": 0.0}]},
+                {"regions": [{"x": 0.0, "z": 0.0, "radius": 5.0}], "parts": []},
+            ):
+                assert (
+                    await client.call_tool(
+                        "remove_collision_triangles", {"collision_entry_id": entry_id, **bad}
+                    )
+                ).is_error
 
     asyncio.run(run())

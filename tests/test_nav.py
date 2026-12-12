@@ -51,7 +51,14 @@ def test_tree_is_complete_quadtree_with_leaf_buckets():
 
 def test_leaf_buckets_use_morton_order():
     lo, hi = (0.0, 0.0, 0.0), (64.0, 0.0, 64.0)
-    vertices = [(1.2, 0.0, 0.2), (1.8, 0.0, 0.2), (1.2, 0.0, 0.8), (0.2, 0.0, 1.2), (0.8, 0.0, 1.2), (0.2, 0.0, 1.8)]
+    vertices = [
+        (1.2, 0.0, 0.2),
+        (1.8, 0.0, 0.2),
+        (1.2, 0.0, 0.8),
+        (0.2, 0.0, 1.2),
+        (0.8, 0.0, 1.2),
+        (0.2, 0.0, 1.8),
+    ]
     buckets = leaf_buckets(vertices, [(0, 1, 2), (3, 4, 5)], lo, hi)
     assert buckets[1] == [0]  # cell x=1, z=0 -> Morton 1
     assert buckets[2] == [1]  # cell x=0, z=1 -> Morton 2
@@ -130,7 +137,9 @@ def test_wall_inset_is_limited_and_never_folds_a_triangle():
     assert stats["wall_inset"]["border_vertices"] == 16
     assert stats["wall_inset"]["moved_vertices"] + stats["wall_inset"]["undone_moves"] == 16
     shifts = [math.dist(b, a) for b, a in zip(before, after, strict=True)]
-    assert max(shifts) <= 5.0 + 1e-4 and sum(1 for s in shifts if s > 0) == stats["wall_inset"]["moved_vertices"]
+    assert (
+        max(shifts) <= 5.0 + 1e-4 and sum(1 for s in shifts if s > 0) == stats["wall_inset"]["moved_vertices"]
+    )
     for node in parse_nav(deep)["nodes"]:
         a, b, c = (after[i] for i in node["vertices"])
         assert (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]) != 0
@@ -143,7 +152,9 @@ def test_navigation_can_be_limited_to_surface_groups():
     upper = [(x, y + 60.0, z) for x, y, z in vertices]
     shifted = [tuple(i + len(vertices) for i in tri) for tri in triangles]
     groups = [0] * len(triangles) + [1] * len(triangles)
-    collision = build_sbc(vertices + upper, triangles + shifted, group_flags=[1, 0x20], triangle_groups=groups)
+    collision = build_sbc(
+        vertices + upper, triangles + shifted, group_flags=[1, 0x20], triangle_groups=groups
+    )
     both, stats_both = navigation_from_collision(collision)
     floor, stats_floor = navigation_from_collision(collision, group_flags=[1])
     assert stats_both["nodes"] == 2 * stats_floor["nodes"] > 0

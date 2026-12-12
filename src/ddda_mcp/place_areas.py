@@ -59,7 +59,9 @@ def parse_spn(raw):
         raise ToolFailure("place_areas_unsupported", "Expected an spn place-area file.")
     version, count = struct.unpack_from("<II", raw, 4)
     if version != VERSION or count > MAX_RECORDS or len(raw) != 12 + RECORD.size * count:
-        raise ToolFailure("place_areas_unsupported", "Place-area version, count or size is not the observed layout.")
+        raise ToolFailure(
+            "place_areas_unsupported", "Place-area version, count or size is not the observed layout."
+        )
     records = []
     for number in range(count):
         x, y, z, radius, name, flag, message, angle, arc = RECORD.unpack_from(raw, 12 + RECORD.size * number)
@@ -84,7 +86,13 @@ def build_spn(records):
     out = bytearray(MAGIC + struct.pack("<II", VERSION, len(records)))
     for row in records:
         out += RECORD.pack(
-            *row["position"], row["radius"], row["name"], row["flag_word"], row["message_word"], row["angle"], row["arc"]
+            *row["position"],
+            row["radius"],
+            row["name"],
+            row["flag_word"],
+            row["message_word"],
+            row["angle"],
+            row["arc"],
         )
     if parse_spn(bytes(out)) != [{**row, "record": n} for n, row in enumerate(records)]:
         raise ToolFailure("place_areas_invalid", "Place areas did not read back as written.")
@@ -224,11 +232,21 @@ def apply_operations(records, operations, names=None):
             if len(rows) >= MAX_RECORDS:
                 invalid(f"A place-area file holds at most {MAX_RECORDS} records here.")
             rows.append(new)
-            changes.append({"op": "add", "record": len(rows) - 1, "copied_from": number, "after": dict(new), "notes": notes})
+            changes.append(
+                {
+                    "op": "add",
+                    "record": len(rows) - 1,
+                    "copied_from": number,
+                    "after": dict(new),
+                    "notes": notes,
+                }
+            )
         else:
             if new == before:
                 invalid(f"Place area {number} would not change.")
-            changes.append({"op": "set", "record": number, "before": before, "after": dict(new), "notes": notes})
+            changes.append(
+                {"op": "set", "record": number, "before": before, "after": dict(new), "notes": notes}
+            )
     return rows, changes
 
 
@@ -243,7 +261,9 @@ def edit_place_areas(assets, config, stage, operations, base_archives=(), names=
     overrides = {target: raw for target, (_id, raw) in bases.items()}
     files = stage_place_areas(config, stage, overrides)
     if not files:
-        raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
+        raise ToolFailure(
+            "place_areas_missing", f"Stage {stage} has no place-area file in its master archives."
+        )
     if len(files) > 1:
         raise ToolFailure("place_areas_unsupported", f"Stage {stage} has more than one place-area file.")
     target, entry, entry_name, records = files[0]
@@ -262,7 +282,13 @@ def edit_place_areas(assets, config, stage, operations, base_archives=(), names=
     blob = assets.blob(payload, {"format": "ddda_place_areas_v1", "source_entry": extracted["artifact_id"]})
     repacked = assets.repack(
         opened["artifact_id"],
-        [{"index": entry, "artifact_id": blob["artifact_id"], "expected_sha256": extracted["content_sha256"]}],
+        [
+            {
+                "index": entry,
+                "artifact_id": blob["artifact_id"],
+                "expected_sha256": extracted["content_sha256"],
+            }
+        ],
     )
     _, raw = assets.read(repacked["artifact_id"], "asset_archive")
     check = validate(raw, installed)
@@ -337,7 +363,9 @@ def _name_tables(assets, config, bases, texts):
         raise ToolFailure("place_names_missing", "No place-name table was found.")
     languages = {language for _id, _raw, rows in tables.values() for _row, language in rows}
     if texts and set(texts) - languages:
-        invalid(f"texts has languages the tables do not: {sorted(set(texts) - languages)}; they have {sorted(languages)}.")
+        invalid(
+            f"texts has languages the tables do not: {sorted(set(texts) - languages)}; they have {sorted(languages)}."
+        )
     return tables
 
 
@@ -356,9 +384,15 @@ def _write_names(assets, config, tables, bases, slot, text, texts):
             if slot >= len(strings):
                 invalid(f"The {language} place-name table has no slot {slot}.")
             value = (texts or {}).get(language, text)
-            changed = assets.edit_text(entry["artifact_id"], [{"index": slot, "expected": strings[slot], "text": value}])
+            changed = assets.edit_text(
+                entry["artifact_id"], [{"index": slot, "expected": strings[slot], "text": value}]
+            )
             replacements.append(
-                {"index": row["index"], "artifact_id": changed["artifact_id"], "expected_sha256": entry["content_sha256"]}
+                {
+                    "index": row["index"],
+                    "artifact_id": changed["artifact_id"],
+                    "expected_sha256": entry["content_sha256"],
+                }
             )
             written[language] = value
         packed = assets.repack(archive_id, replacements)
@@ -462,7 +496,9 @@ def name_place(
     blanks = [
         i
         for i, value in enumerate(english)
-        if not value.strip() and i not in in_use and all(i < len(tb) and not tb[i].strip() for tb in english_tables)
+        if not value.strip()
+        and i not in in_use
+        and all(i < len(tb) and not tb[i].strip() for tb in english_tables)
     ]
     if slot is None:
         if not blanks:
@@ -475,10 +511,14 @@ def name_place(
     names[slot] = text
     files = stage_place_areas(config, stage, overrides)
     if not files:
-        raise ToolFailure("place_areas_missing", f"Stage {stage} has no place-area file in its master archives.")
+        raise ToolFailure(
+            "place_areas_missing", f"Stage {stage} has no place-area file in its master archives."
+        )
     records = files[0][3]
     if template is None:
-        template = next((i for i, r in enumerate(records) if r["message_word"] == r["name"] + MESSAGE_OFFSET), 0)
+        template = next(
+            (i for i, r in enumerate(records) if r["message_word"] == r["name"] + MESSAGE_OFFSET), 0
+        )
     if isinstance(template, bool) or not isinstance(template, int) or not 0 <= template < len(records):
         invalid(f"template is a place-area record of the stage (0-{len(records) - 1}).")
     operation = {
@@ -490,7 +530,9 @@ def name_place(
         "name": slot,
     }
     stage_bases = [
-        (t, archive_id) for t, (archive_id, _raw) in bases.items() if t not in NAME_TABLES and t != MESSAGE_PACK
+        (t, archive_id)
+        for t, (archive_id, _raw) in bases.items()
+        if t not in NAME_TABLES and t != MESSAGE_PACK
     ]
     area = edit_place_areas(assets, config, stage, [operation], stage_bases[:16], names=names)
     return {

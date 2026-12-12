@@ -216,7 +216,9 @@ def borrow_ground(model_raw, mrl_raw, held_textures, ground, heights, template, 
             wanted.append((source, name))
         specs[part] = {"template": template, "foreign": (ground["model"], mesh, names[source][1])}
     new_mrl, mrl_report = append_materials(mrl_raw, ground["mrl"], wanted)
-    out, parts = append_ground(out, heights, (0.0, 0.0), uv_repeat, specs["gentle"], specs.get("steep"), slope)
+    out, parts = append_ground(
+        out, heights, (0.0, 0.0), uv_repeat, specs["gentle"], specs.get("steep"), slope
+    )
     material_of = {v[1]: v[0] for v in names.values()}
     for part in parts:
         part["material"] = material_of[specs[part["part"]]["foreign"][2]]
@@ -1250,6 +1252,7 @@ def host_objects(assets, config, detail_archive_id, base_archives=(), any_hour=F
         ((m + a, n + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)),
         key=lambda c: (abs(c[0] - m) + abs(c[1] - n), c),
     )
+
     # The host must already hold object layouts. In game (NC83) records added to a rebuilt scenery
     # cell's own detail archive, which shipped with textures only, showed nothing.
     def holds_layouts(c):
@@ -2462,13 +2465,21 @@ def new_land(assets, config, spec):
         if spec.get("forest"):
             options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
             options.setdefault("like", spec["donor_cell"])
-            clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 1000.0) for t in towers]  # canopies are wide
+            clear = [
+                (t["at"][0], t["at"][1], tower_footprint(t) + 1000.0) for t in towers
+            ]  # canopies are wide
             entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
             for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
                 if isinstance(point, (list, tuple)) and len(point) == 2:
                     clear.append((point[0], point[1], 600.0))
             report["forest"], archives = forest_step(
-                assets, config, sorted(parse_cell(c["cell"]) for c in block["cells"]), stood_on, archives, options, clear
+                assets,
+                config,
+                sorted(parse_cell(c["cell"]) for c in block["cells"]),
+                stood_on,
+                archives,
+                options,
+                clear,
             )
             bare = [row["cell"] for row in report["forest"] if row["host"] is None]
             if bare:
@@ -2494,7 +2505,8 @@ def new_land(assets, config, spec):
                     ]
             report["towers"], archives = towers_step(assets, config, towers, stood_on, archives, hosts)
             report["collision_hosts"] = [
-                next((a for a in archives if a["target"] == h["target"]), h) for h in report["collision_hosts"]
+                next((a for a in archives if a["target"] == h["target"]), h)
+                for h in report["collision_hosts"]
             ]
             for row in report["towers"]:
                 row.pop("bound")  # every area texture is added as a loose file below

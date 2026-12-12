@@ -44,9 +44,7 @@ def build_mod(meshes, box=(0.0, 0.0, 0.0, 10.0, 20.0, 30.0)):
     header = bytearray(header_size)
     header[:4] = b"MOD\0"
     struct.pack_into("<HHHH", header, 4, 212, 0, len(entries), 1)
-    struct.pack_into(
-        "<5I", header, 12, sum(e[5] for e in entries), len(ibuf) // 2, 0, len(vbuf), 0
-    )
+    struct.pack_into("<5I", header, 12, sum(e[5] for e in entries), len(ibuf) // 2, 0, len(vbuf), 0)
     struct.pack_into("<2I", header, 0x20, group_count, 0)
     struct.pack_into("<6I", header, 0x28, groups_off, materials_off, mesh_off, vbuf_off, ibuf_off, end_off)
     struct.pack_into("<4f", header, 0x40, 5.0, 10.0, 15.0, 40.0)

@@ -57,7 +57,10 @@ def test_empty_graph_parses():
 
 
 def graph(count=4):
-    nodes = [{"position": (10.0 + 25.0 * i, 5.0, 20.0 + 20.0 * i), "flags": 0, "edges": [], "refs": []} for i in range(count)]
+    nodes = [
+        {"position": (10.0 + 25.0 * i, 5.0, 20.0 + 20.0 * i), "flags": 0, "edges": [], "refs": []}
+        for i in range(count)
+    ]
     for i in range(count - 1):
         cost = edge_cost(nodes[i]["position"], nodes[i + 1]["position"])
         nodes[i]["edges"].append({"target": i + 1, "cost": cost})
@@ -88,7 +91,12 @@ def test_edit_moves_adds_and_links_symmetrically():
     changed = edit_waypoints(
         raw,
         [
-            {"op": "move_node", "node": 1, "expected": list(before[1]["position"]), "position": [90.0, 5.0, 10.0]},
+            {
+                "op": "move_node",
+                "node": 1,
+                "expected": list(before[1]["position"]),
+                "position": [90.0, 5.0, 10.0],
+            },
             {"op": "add_node", "position": [50.0, 5.0, 90.0], "flags": 32},
             {"op": "add_link", "a": 4, "b": 0},
             {"op": "remove_link", "a": 2, "b": 3},
@@ -138,7 +146,14 @@ def test_drape_reseats_nodes_on_a_surface_and_recosts_links():
     positions, triangles, _ = heightfield_geometry([[100.0, 200.0], [100.0, 200.0]], 50.0, 100.0)
     draped, stats = drape_waypoints(raw, surface_query(positions, triangles))
     nodes = parse_way(draped)["nodes"]
-    assert stats == {"nodes": 4, "moved": 2, "no_surface": 2, "held_by_max_shift": 0, "largest_shift": 165.0, "median_shift": 165.0}
+    assert stats == {
+        "nodes": 4,
+        "moved": 2,
+        "no_surface": 2,
+        "held_by_max_shift": 0,
+        "largest_shift": 165.0,
+        "median_shift": 165.0,
+    }
     limited, stats = drape_waypoints(raw, surface_query(positions, triangles), max_shift=120.0)
     assert (stats["moved"], stats["held_by_max_shift"]) == (1, 1)
     assert parse_way(limited)["nodes"][1]["position"] == parse_way(raw)["nodes"][1]["position"]

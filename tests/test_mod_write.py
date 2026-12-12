@@ -141,7 +141,10 @@ def gltf_document(positions, indices):
             {"buffer": 0, "byteOffset": index_at, "byteLength": len(blob) - index_at},
         ],
         "buffers": [
-            {"byteLength": len(blob), "uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode()}
+            {
+                "byteLength": len(blob),
+                "uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode(),
+            }
         ],
     }, blob
 
@@ -242,7 +245,9 @@ def donor_in(vertex_format, stride):
     return bytes(donor)
 
 
-@pytest.mark.parametrize(("vertex_format", "stride", "uv_at"), [(0xA7D7D036, 20, 16), (0xD8297028, 24, 20), (FORMAT, 28, 20)])
+@pytest.mark.parametrize(
+    ("vertex_format", "stride", "uv_at"), [(0xA7D7D036, 20, 16), (0xD8297028, 24, 20), (FORMAT, 28, 20)]
+)
 def test_new_geometry_is_written_in_the_template_mesh_format(vertex_format, stride, uv_at):
     from ddda_mcp.mod_write import append_static_mesh, writable_format
 
@@ -250,7 +255,10 @@ def test_new_geometry_is_written_in_the_template_mesh_format(vertex_format, stri
     assert writable_format(donor) == vertex_format
     record = encode_vertex((1.0, 2.0, 3.0), (0.0, 1.0, 0.0), uv=(0.25, 0.5), vertex_format=vertex_format)
     assert len(record) == stride and struct.unpack_from("<3f", record) == (1.0, 2.0, 3.0)
-    assert record[12:16] == bytes([127, 254, 127, 255]) and struct.unpack_from("<2e", record, uv_at) == (0.25, 0.5)
+    assert record[12:16] == bytes([127, 254, 127, 255]) and struct.unpack_from("<2e", record, uv_at) == (
+        0.25,
+        0.5,
+    )
     if stride >= 24:
         assert record[16:20] == bytes([254, 127, 127, 254])
     if stride == 28:
