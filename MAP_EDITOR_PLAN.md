@@ -12,7 +12,7 @@ Confidence tags used throughout: **[LOCAL]** verified by read-only inspection of
 
 In-game trials ran on 10 and 11 December 2026 with the game launched and driven
 through the owned trial script, saves and files restored after each one (NC1 to
-NC134 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
+NC140 in `docs/MAP_EDITOR_TRIALS.md`; findings in `docs/MAP_EDITOR_RESEARCH.md`).
 This supersedes the table below where they differ.
 
 | Goal | State in the game |
@@ -24,6 +24,7 @@ This supersedes the table below where they differ.
 | Place names | New names and renames show (loose `message.pck`) |
 | Layout, enemy-group, start-point and door edits | Work |
 | Grass | Works on scenery areas and on new land next to a shipped cell with a grass file (`grass`); cells without such a neighbour stay bare |
+| Continents | `landform` generates a landmass with a mountain range for a block of up to 4 by 4 empty cells; the example in the bay east of Gran Soren is seen across the water with its 600 m tower |
 | Forests | Work on scenery areas and new land next to a shipped cell that holds objects (`forest`): a shipped cell's trees scattered at random places, turns and sizes |
 | Built structures | A round tower with a walkable ramp to its top works on scenery areas and new land (`towers`; 300 m walked to the top; rock, or stone blocks borrowed from a shipped paving), and shows from afar with `far_view` |
 | Seen from far away | The cell itself is drawn up to about three cells away; beyond that `far_view` shows the ground's shape (seen from 4.25 cells), without objects |

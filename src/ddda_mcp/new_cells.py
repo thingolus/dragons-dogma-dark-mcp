@@ -2198,6 +2198,10 @@ def new_land(assets, config, spec):
     with cell, of that cell's set) placed on shipped ground, for example just across the border
     (stage_enemies.py); enemies are not set on new land;
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
+    landform: {kind "continent", seed, shore, peak, peaks, roughness} generates hills for the whole
+    block (landforms.continent: a landmass with bays, a mountain range and foothills; give a
+    base_height about 1,000 under the sea), added under the spec's own hills; a tower's at may then
+    be "summit", the highest mountain;
     grass: true or {density, max_slope, min_height, like, seed} plants grass tufts on the new ground, in
     the grass file of a shipped cell beside each new cell (scenery_area.grass_step);
     forest: true or {like, trees, kinds, max_slope, min_height, spacing, scale, seed} scatters the trees of
@@ -2224,12 +2228,34 @@ def new_land(assets, config, spec):
         invalid(
             f"This new land would need {planned} archives before waypoints; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
         )
+    hills, landform = list(spec.get("hills") or ()), None
+    if spec.get("landform") is not None:
+        from .landforms import continent
+
+        form = spec["landform"]
+        if not isinstance(form, dict) or form.get("kind", "continent") != "continent":
+            invalid('landform is {kind: "continent", seed, shore, peak, peaks, roughness}.')
+        m0, n0 = parse_cell(spec["cell"])
+        made, summit = continent(
+            (CELL * (n0 - 50), CELL * (m0 - 50)),
+            (CELL * spec.get("cells_n", 1), CELL * spec.get("cells_m", 1)),
+            {k: v for k, v in form.items() if k != "kind"},
+        )
+        hills = made + hills  # the spec's own hills are added on top of the generated ones
+        landform = {"kind": "continent", "hills": len(made), "summit": list(summit)}
     towers = spec.get("towers") or []
     if towers:
         from .structures import MAX_TOWERS, tower_options
 
         if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
             invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
+        if any(isinstance(t, dict) and t.get("at") == "summit" for t in towers):
+            if landform is None:
+                invalid('A tower at "summit" needs a landform; give at as [x, z].')
+            towers = [
+                {**t, "at": landform["summit"]} if isinstance(t, dict) and t.get("at") == "summit" else t
+                for t in towers
+            ]
         towers = [tower_options(t) for t in towers]
     block = new_world_cells(
         assets,
@@ -2239,7 +2265,7 @@ def new_land(assets, config, spec):
         spec.get("cells_m", 1),
         spec.get("cells_n", 1),
         spec.get("base_height"),
-        spec.get("hills") or (),
+        hills,
         spec.get("edge_blend", 3000.0),
         spec.get("uv_repeat", 8.0),
         ambience=spec.get("ambience", False) is True,
@@ -2254,6 +2280,8 @@ def new_land(assets, config, spec):
     if far_model:
         archives.append(far_model)
     report = {**block, "layout": None, "waypoints": [], "left_out": [], "shipped_tiles": []}
+    if landform:
+        report["landform"] = landform
     layouts = list(spec.get("layouts") or [])
     if spec.get("layout_donor"):
         layouts.insert(

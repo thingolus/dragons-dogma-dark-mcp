@@ -1559,3 +1559,28 @@ def test_new_land_levels_its_ground_under_a_tower(development):
     assert report["towers"][0]["foot"] > 100.0  # the height under the tower's middle, on the hillside
     with pytest.raises(ToolFailure, match="whole foot"):  # at the land's border
         new_land(assets, development, {**spec, "towers": [{"at": [19500.0, 5000.0], "height": 2000.0}]})
+
+
+def test_new_land_takes_a_generated_continent_and_a_tower_on_its_summit(development):
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "50m51n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "landform": {"kind": "continent", "seed": 2, "shore": 400.0, "peak": 1500.0, "peaks": 3},
+        "towers": [{"at": "summit", "height": 2000.0, "radius": 300.0, "ramp_width": 150.0}],
+    }
+    report = new_land(assets, development, spec)
+    form = report["landform"]
+    assert form["kind"] == "continent" and form["hills"] > 20
+    assert report["towers"][0]["at"] == pytest.approx(form["summit"])
+    assert report["towers"][0]["foot"] > 10.0 + 800.0  # on the mountain
+    assert report["heights"]["max"] > 10.0 + 800.0
+    with pytest.raises(ToolFailure, match="landform"):
+        new_land(assets, development, {**spec, "landform": None})
+    with pytest.raises(ToolFailure):
+        new_land(assets, development, {**spec, "landform": {"kind": "moon"}})

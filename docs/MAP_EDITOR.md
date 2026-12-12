@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC134 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC140 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -991,7 +991,7 @@ that hold the new land itself; the ground is levelled under it as on a
 scenery area (synthetic check only: the tower tried in game stood on
 flat ground). With `far_view: true` in the `new_land` spec the new
 ground and a column for each tower go into the models drawn from afar:
-the 300 m tower on 51m60n stood against the sky from 5.5 cells away
+the 300 m tower on 51m60n stood against the sky from 6.3 cells away
 across the bay (NC133). `scripts/new_land.py --example` prints this
 land with grass, forest, tower and `far_view`; as printed it loaded
 with all of them in view from the arrival point (NC134). A stone tower 120 m high stood on 51m60n and
@@ -1022,12 +1022,45 @@ is fine: arrive on 60m53n and walk over.
 Use a scenery cell when the area needs enemies, and empty cells
 (`new_land`) to add land where the world has none.
 
+### A continent
+
+`landform` generates the hills for a whole block instead of placing them
+by hand: `{"kind": "continent", "seed": 2}` makes a landmass with bays, a
+mountain range through its middle with crags around each mountain, and
+foothills. The same seed always gives the same land. `shore` (default
+2,200) is how far the broad middle rises above the base, `peak` (default
+10,000) the highest mountain above the base, `peaks` how many mountains
+the range has, `roughness` (0 to 1) how many small hills and hollows.
+Nothing generated reaches the block's border, so give a `base_height`
+about 1,000 under the sea (29,000 in the bays around Gran Soren): the rim
+is then sea floor and the coast forms by itself. The spec's own `hills`
+are added on top, for example a peninsula to arrive on. A tower's `at`
+may be `"summit"`, the highest point of the generated land.
+
+`python scripts/new_land.py --example continent` prints the one tried in
+the game: sixteen empty cells in the bay east of Gran Soren (51m56n, 4 by
+4), a range 160 m above the sea, a stone tower 600 m high on its summit,
+a watchtower, and `far_view`. From the cliffs below Gran Soren, 2.6
+cells from its coast, the land, its crags and the tower stand across the
+water (NC138, NC140); arriving on its north-east peninsula the party
+stands in grass under the mountain wall (NC136, NC139). It builds in
+about 90 seconds.
+
+What it does not have: trees and grass anywhere but the north-east
+peninsula. Both are kept in a shipped neighbour's detail archive, and
+only 51m58n and 51m59n lie beside one (50m59n). The game can also start
+only on those two cells; the rest is reached on foot. The mountains are
+smooth at the ground's 156-unit grid and too steep to climb.
+
 ### What new land does not have yet
 
 - enemies and NPCs standing on the new land itself (see above for its border);
 - a minimap, and paths on it;
-- its own far-distance model: the world's far model is lowered under it
-  instead, so from a distance the land is not seen.
+- trees and grass on cells with no shipped cell beside them that holds
+  objects or a grass file.
+
+From a distance new land is seen only with `far_view` (see "towers"
+above); without it the world's far model is just lowered under the land.
 
 ## The map screen
 

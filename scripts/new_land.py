@@ -4,6 +4,7 @@ Copyright (c) 2026 Thingolus. MIT.
 
     python scripts/new_land.py spec.json --name MYLAND
     python scripts/new_land.py --example > spec.json
+    python scripts/new_land.py --example continent > continent.json
 
 The spec is new_land's (src/ddda_mcp/new_cells.py): a block of empty registered cells, the material
 cell, heights and hills, a name, a way in and back, enemy sets at the border, objects, waypoint
@@ -59,15 +60,63 @@ EXAMPLE = {
     "far_view": True,
 }
 
+# A continent in the bay east of Gran Soren (NC138, NC139; 12 December 2026): sixteen empty cells, a
+# generated landmass with a mountain range (landform), a 600 m tower on its summit, a watchtower,
+# grass and forest on the north-east peninsula (the only cells beside a shipped cell that can hold
+# them), and far_view so that it stands across the water from Gran Soren's cliffs.
+CONTINENT = {
+    "cell": "51m56n",
+    "cells_m": 4,
+    "cells_n": 4,
+    "donor_cell": "50m46n",
+    "materials": "auto",
+    "slope": 0.4,
+    "base_height": 29000.0,  # about 1,000 under the sea, so the block's rim is sea floor
+    "landform": {"kind": "continent", "seed": 2, "peak": 11000, "peaks": 11},
+    "hills": [  # a peninsula in the north-east corner, to arrive on
+        {"x": 94000.0, "z": 15500.0, "height": 2300.0, "radius": 9000.0},
+        {"x": 88500.0, "z": 19000.0, "height": 900.0, "radius": 6000.0},
+    ],
+    "grass": True,
+    "forest": {"trees": 110},
+    "towers": [
+        {
+            "at": "summit",
+            "height": 60000.0,
+            "radius": 1100.0,
+            "stone": {"cell": "50m61n", "texture": "stone10"},
+        },
+        {"at": [91500.0, 17500.0], "height": 5000.0, "stone": {"cell": "50m61n", "texture": "stone10"}},
+    ],
+    "far_view": True,
+    "map": True,
+    "entrance": {
+        "door": {
+            "stage": 100,
+            "center": [26268.0, 32100.0, 59347.0],
+            "size": [800.0, 800.0],
+            "height": 600.0,
+        },
+        "arrive": [91200.0, 15300.0],
+        "angle": -0.5,
+    },
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("spec", nargs="?", help="JSON file with the new_land spec")
     parser.add_argument("--name", help="save the result as candidate_<name>.json in private/native-trial")
-    parser.add_argument("--example", action="store_true", help="print an example spec and stop")
+    parser.add_argument(
+        "--example",
+        nargs="?",
+        const="land",
+        choices=("land", "continent"),
+        help="print an example spec and stop: land (one cell, the default) or continent (sixteen)",
+    )
     args = parser.parse_args()
     if args.example:
-        print(json.dumps(EXAMPLE, indent=1))
+        print(json.dumps(CONTINENT if args.example == "continent" else EXAMPLE, indent=1))
         return
     if not args.spec:
         parser.error("give a spec file, or --example")
@@ -97,6 +146,7 @@ def main():
         "seconds": round(time.time() - started),
         "cells": [(c["cell"], c["verdict"]) for c in report["cells"]],
         "heights": {k: report["heights"][k] for k in ("base_height", "min", "max")},
+        "landform": report.get("landform"),
         "fitted_to": (report["heights"].get("edge_blend") or {}).get("joined"),
         "layouts": [e["entry"] for item in report["layouts"] for e in item["entries"]],
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
