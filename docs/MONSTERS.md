@@ -15,7 +15,7 @@ size and strength changed.
 | Strength (`hp`, `attack`, `defence`, `magic`, `magic_defence`, ratios of the creature's own values) | Written to the record's reviewed fields, in the form shipped records use (153 of 19,771 shipped enemy records set a health ratio, from 0.1 to 7; attack 0.2 to 3). Not confirmed in game: two trials at 30 and 50 times showed no clear effect (MON4, MON6). Stay within the shipped range |
 | How far it senses (`sense`) | Written; not measured |
 | Pack size and place | One to twelve in a ring on shipped ground, out at all hours unless `any_hour` is false |
-| Which creatures | Seen working: the goblins of stage-wide set 25 (`em0101`, `em0100`). Creatures taken from a cell's own enemy set (a cyclops, wolves) did not appear in three trials (MON7 to MON9); the tool warns when the base is a cell's set |
+| Which creatures | Seen working: the goblins of stage-wide set 25 (`em0101`, `em0100`). Creatures taken from a cell's own enemy set (a cyclops, wolves) did not appear in four trials (MON7 to MON9, MON11); the tool warns when the base is a cell's set |
 | A new model, new moves or a new shown name | Not possible here: the look, moves and name are the base creature's. The game's list of creature kinds is not extended |
 | Packs on new land over empty cells | Not possible: the game sets enemies only over ground it shipped with. Scenery areas and shipped land work |
 
