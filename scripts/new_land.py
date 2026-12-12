@@ -26,81 +26,11 @@ from ddda_mcp.artifacts import Artifacts  # noqa: E402
 from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
+from ddda_mcp.map_examples import CONTINENT  # noqa: E402
+from ddda_mcp.map_examples import NEW_LAND as EXAMPLE  # noqa: E402
 from ddda_mcp.new_cells import new_land  # noqa: E402
 from ddda_mcp.new_place import save_candidate_record  # noqa: E402
 from ddda_mcp.stage_check import preflight  # noqa: E402
-
-# The setup walked in the game on 11 December 2026 (NC58): grass and rock land west of Gran Soren, a
-# walk-in door beside the west gate leading onto it, a door leading back, and goblins at its border.
-EXAMPLE = {
-    "cell": "51m60n",
-    "donor_cell": "50m46n",
-    "materials": "auto",
-    "slope": 0.35,
-    "base_height": 38400.0,
-    "hills": [{"x": 106000.0, "z": 16000.0, "height": 900.0, "radius": 2500.0}],
-    "name": {"text": "The New Hills", "radius": 5000.0},
-    "entrance": {
-        "door": {
-            "stage": 100,
-            "center": [26268.0, 32100.0, 59347.0],
-            "size": [800.0, 800.0],
-            "height": 600.0,
-        },
-        "arrive": [104000.0, 11500.0],
-        "back": {"at": [104000.0, 13500.0], "to_stage": 100, "to_entry": 9},
-    },
-    "guards": [{"set": 25, "at": [104000.0, 9300.0], "any_hour": True}],
-    "grass": True,  # tufts on the gentle ground (NC117)
-    "forest": {"trees": 100},  # the donor cell's trees, scattered (NC125)
-    # a round stone tower 300 m high with a ramp to its top (NC127); far_view shows it from afar (NC133)
-    "towers": [
-        {"at": [102500.0, 16500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
-    ],
-    "far_view": True,
-}
-
-# A continent in the bay east of Gran Soren (NC138, NC139; 12 December 2026): sixteen empty cells, a
-# generated landmass with a mountain range (landform), a 600 m tower on its summit, a watchtower,
-# grass and forest on the north-east peninsula (the only cells beside a shipped cell that can hold
-# them), and far_view so that it stands across the water from Gran Soren's cliffs.
-CONTINENT = {
-    "cell": "51m56n",
-    "cells_m": 4,
-    "cells_n": 4,
-    "donor_cell": "50m46n",
-    "materials": "auto",
-    "slope": 0.4,
-    "base_height": 29000.0,  # about 1,000 under the sea, so the block's rim is sea floor
-    "landform": {"kind": "continent", "seed": 2, "peak": 11000, "peaks": 11},
-    "hills": [  # a peninsula in the north-east corner, to arrive on
-        {"x": 94000.0, "z": 15500.0, "height": 2300.0, "radius": 9000.0},
-        {"x": 88500.0, "z": 19000.0, "height": 900.0, "radius": 6000.0},
-    ],
-    "grass": True,
-    "forest": {"trees": 110},
-    "towers": [
-        {
-            "at": "summit",
-            "height": 60000.0,
-            "radius": 1100.0,
-            "stone": {"cell": "50m61n", "texture": "stone10"},
-        },
-        {"at": [91500.0, 17500.0], "height": 5000.0, "stone": {"cell": "50m61n", "texture": "stone10"}},
-    ],
-    "far_view": True,
-    "map": True,
-    "entrance": {
-        "door": {
-            "stage": 100,
-            "center": [26268.0, 32100.0, 59347.0],
-            "size": [800.0, 800.0],
-            "height": 600.0,
-        },
-        "arrive": [91200.0, 15300.0],
-        "angle": -0.5,
-    },
-}
 
 
 def main():

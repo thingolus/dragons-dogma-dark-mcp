@@ -44,8 +44,9 @@ uv run python scripts/native_stage_trial.py --candidate MYAREA
 `--example island` is an island on two open-sea cells. Edit the JSON
 (cell, height, hills, enemy set, name) and build again. The trial
 script launches the game with the area applied and restores saves and
-files afterwards. The same is the MCP tool `build_scenery_area` and the
-viewer's New land panel; details under
+files afterwards. The same is the MCP tool `build_scenery_area` (with
+`save_as` and then `apply_map_candidate`) and the viewer's New land tab
+(with *save as* and then the Try tab); details under
 [A new area on a scenery cell](#a-new-area-on-a-scenery-cell).
 
 ## Quick start: new ground inside an existing stage
@@ -111,7 +112,7 @@ or agent-driven work.
 Open `http://127.0.0.1:8787/`. The map opens on the open world (stage
 100); the stage list is at the top left. Drag to pan, wheel to zoom, **F**
 or **fit** shows the whole stage, and the line at the bottom left gives the
-world position and cell under the mouse. The side panel has five tabs:
+world position and cell under the mouse. The side panel has six tabs:
 
 | Tab | For |
 | --- | --- |
@@ -120,14 +121,24 @@ world position and cell under the mouse. The side panel has five tabs:
 | **Sculpt** | Brushes that raise, lower or level existing ground. |
 | **Ground** | New ground inside a stage or one open-world cell, and rebuilding a block of cells. |
 | **New land** | New land on empty cells or a new area on scenery cells, in numbered steps. |
+| **Try** | The saved candidates: check one, put it into the game, take it out again. |
 
 Buttons marked **pick on map** (and *add hills by clicking the map*) turn
 the next map click into a value for the fields beside them; a chip at the
 top of the map names the active tool, and **Esc** or **done** ends it.
 While something is being built a marker at the top right counts the
 seconds; results that were refused show in red. Every build makes a private
-candidate: the viewer binds to localhost only, never writes to the game
-directory and never deploys.
+candidate, and the form is kept in the browser between visits. The viewer
+binds to localhost only and writes to the game directory only from the
+**Try** tab, after a confirmation.
+
+**Try** lists every build that was saved under a name (*save as*), newest
+first. **check** runs the offline check. **put into the game** runs the
+check, backs up the save and replaces the game's files through a journaled
+profile with a recovery marker; the game must be closed, and it is refused
+while another profile is applied. Start the game yourself, look, close it,
+and press **take out again**: the original files come back, and the save
+backup too if the save changed. The page does not start or drive the game.
 
 In **Objects**, click a marker to see its archive, entry, record and
 identity. To move it, type a position and press **queue this move**, or
@@ -214,6 +225,40 @@ x in `[10000*(n-50), +10000)` and z in `[10000*(m-50), +10000)`; terrain and
 collision inside a cell archive are cell-local. Interior stages are in world
 coordinates. About 100 units make one metre by the look of the data; that
 scale is an inference.
+
+## Whole areas through MCP tools
+
+The same builders the page and the scripts use are MCP tools, so an agent
+can make an area from start to finish:
+
+```text
+map_editor_examples()                      → specs walked in the game (land, continent, highmoor, island)
+list_world_cells()                         → empty cells beside land, and scenery cells
+preview_land_shape(cell, cells_m, cells_n, base_height, hills, landform, sea)
+                                           → lowest and highest point, share above the sea, summit, a coarse height grid
+build_new_land(..., save_as="MYLAND")      → new land on empty cells, saved as a candidate
+build_scenery_area(..., save_as="MYAREA")  → a new area on scenery cells, saved as a candidate
+save_map_candidate(name, archives)         → the same for any other builder's archives
+list_map_candidates(query) / check_map_candidate(name)
+apply_map_candidate(name)                  → check, save backup, journaled profile; the game must be closed
+map_candidate_status() / restore_map_candidate()
+```
+
+`build_new_land` takes what the `new_land` spec takes as typed arguments:
+the block, `base_height`, `hills`, a `landform` (`seed`, `shore`, `peak`,
+`peaks`, `roughness`), `shape_from`, materials, `grass`, `forest`,
+`towers` (a tower's `at` is `[x, z]` or `"summit"`), `entrance`, `guards`,
+`props`, `layouts`, `name`, `draw_on_map`, `far_view` and `waypoints`. Its
+answer is a summary (cells, heights, landform, towers, tree and tuft
+counts, warnings); builds of more than 40 archives list them only in the
+saved candidate, so give `save_as`. `apply_map_candidate` and
+`restore_map_candidate` are the same journaled route as
+`scripts/stage_profile.py apply|restore`: the game must be closed, a
+pending recovery marker is never bypassed, and nothing starts the game.
+Seen on 12 December 2026 against the installed game: a one-cell continent
+with a summit tower built, saved, checked, applied and restored through
+these tools, the save unchanged (candidates MCP2, MCP3). That shows the
+tools work, not anything in the game.
 
 ## Editing through MCP tools
 
@@ -1179,7 +1224,9 @@ the trial; it then always closes the game, restores the original archive and
 restores the save backup. Repeat `--target`/`--asset` in pairs for an edit
 that spans several archives, such as a terrain cell plus its waypoint tiles.
 `scripts/stage_profile.py check|apply|restore|status` does the check, apply
-and restore steps on their own; `check` changes nothing and never starts the
+and restore steps on their own (the MCP tools `check_map_candidate`,
+`apply_map_candidate`, `restore_map_candidate`, `map_candidate_status` and the
+viewer's Try tab do the same for saved candidates); `check` changes nothing and never starts the
 game. Menu navigation and looking at the
 result need a person (or an approved game window) — the scripts do not press
 buttons.

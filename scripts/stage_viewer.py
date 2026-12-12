@@ -127,6 +127,7 @@ PAGE = """<!doctype html>
  @keyframes spin { to { transform:rotate(360deg); } }
  #mapbuttons { position:absolute; left:10px; top:10px; display:flex; gap:6px; }
  .tabhide { display:none !important; }
+ @media (max-width: 820px) { body { flex-direction:column; } #side { width:100%; min-width:0; height:58vh; border-right:0; border-bottom:1px solid var(--line); } #helpline { display:none; } }
  pre { font-size:8px; line-height:8px; overflow-x:auto; }
 </style>
 <div id="side">
@@ -142,6 +143,7 @@ PAGE = """<!doctype html>
   <button data-tab="sculpt" title="Raise, lower or level existing ground with brushes">Sculpt</button>
   <button data-tab="ground" title="Lay new ground inside a stage, or rebuild open-world cells">Ground</button>
   <button data-tab="land" title="New land on empty cells, or a new area on scenery cells">New land</button>
+  <button data-tab="trials" title="Saved candidates: check them, put one into the game, take it out again">Try</button>
  </div>
  <div id="panels">
 
@@ -335,6 +337,21 @@ PAGE = """<!doctype html>
   <div id="lresult" class="result"></div>
  </div>
 
+ <div class="card" data-tabs="trials">
+  <h3>Try a candidate in the game</h3>
+  <div class="hint">Every build saved under a name is listed here, newest first. <b>Put into the game</b> checks the candidate,
+   backs up the save and replaces the game's files through a journaled profile; close the game first. Play, close the game,
+   then press <b>take out again</b>: the original files come back, and the save too if it changed.</div>
+  <div id="tstatus" class="result"></div>
+  <div class="row"><button id="trestore" class="primary">take out again</button> <button id="trefresh">refresh</button></div>
+ </div>
+ <div class="card" data-tabs="trials">
+  <h3>Saved candidates</h3>
+  <div class="row"><input id="tquery" size="14" placeholder="filter by name"> <span id="ttotal" class="k"></span></div>
+  <div id="tlist"></div>
+  <div class="row"><button id="tmore" style="display:none">show more</button></div>
+  <div id="tresult" class="result"></div>
+ </div>
  <select id="gmode" style="display:none"><option value="off">off</option><option value="area">area</option><option value="hill">hill</option>
   <option value="newcell">newcell</option><option value="door">door</option><option value="arrive">arrive</option>
   <option value="back">back</option><option value="guard">guard</option><option value="tower">tower</option></select>
@@ -1188,6 +1205,7 @@ function showTab(name){
   document.getElementById(name === 'land' ? 'shapecard' : 'areacard').after(document.getElementById('hillcard'));
   currentTab = name;
   setTool('off');
+  if (name === 'trials'){ loadTrials(false); trialStatus(); }
   if (name === 'land' && scene && scene.stage !== 100 && document.getElementById('lresult').textContent === '')
     document.getElementById('lresult').textContent = 'New land is built in the open world: switch the map to stage 100.';
 }
@@ -1341,6 +1359,91 @@ function drawRelief(){
     ctx.strokeStyle = ctx.fillStyle = '#ffd866'; ctx.beginPath(); ctx.arc(sx, sz, 5, 0, 7); ctx.stroke(); ctx.fillText('tower', sx + 8, sz + 4);
   }
 }
+// ---- trials: saved candidates, into the game and out again ----
+const trials = {offset: 0, rows: []};
+async function postJson(path, body){
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  return [r.ok, await r.json()];
+}
+async function trialStatus(){
+  const el = document.getElementById('tstatus');
+  try {
+    const s = await (await fetch('/api/trial/status')).json();
+    const state = (s.profile && s.profile.state) || 'unknown';
+    el.innerHTML = state === 'applied' || s.applied_candidate
+      ? `<b>${esc(s.applied_candidate || 'a profile')}</b> is in the game directory (${esc(state)}). Save ${s.save_matches_original ? 'unchanged' : 'changed since'}.`
+      : 'The game directory holds the original files.';
+    document.getElementById('trestore').disabled = !(state === 'applied' || s.applied_candidate);
+  } catch (err) { el.textContent = 'unavailable: the state could not be read'; }
+}
+function showTrials(){
+  const el = document.getElementById('tlist');
+  el.innerHTML = trials.rows.map((c, i) => `<div class="row" style="border-top:1px solid var(--line);padding-top:4px"><b>${esc(c.candidate)}</b>` +
+    `<span class="k">${c.archives ?? '?'} files</span><button data-check="${i}">check</button><button data-apply="${i}">put into the game</button>` +
+    `<div class="hint" style="flex-basis:100%">${esc(c.edit || '')}</div></div>`).join('') || '<div class="hint">No saved candidates yet: give a build a name under "save as".</div>';
+  const out = document.getElementById('tresult');
+  for (const b of el.querySelectorAll('button[data-check]')) b.onclick = async () => {
+    const name = trials.rows[parseInt(b.dataset.check)].candidate;
+    out.textContent = 'checking ' + name + '…';
+    const [ok, res] = await postJson('/api/trial/check', {name});
+    out.textContent = !ok ? 'refused: ' + (res.message || res.error)
+      : res.ok ? `${name}: offline check ok (${res.archives} files).`
+      : 'refused: ' + name + ' fails the offline check: ' + res.problems.map(p => p.problems.join('; ')).join('; ').slice(0, 400);
+  };
+  for (const b of el.querySelectorAll('button[data-apply]')) b.onclick = async () => {
+    const name = trials.rows[parseInt(b.dataset.apply)].candidate;
+    if (!confirm(`Put ${name} into the game directory?\n\nThe game must be closed. The save is backed up first, and "take out again" restores the original files.`)) return;
+    out.textContent = 'putting ' + name + ' into the game…';
+    const [ok, res] = await postJson('/api/trial/apply', {name});
+    out.textContent = ok ? `${name} is in the game (${res.applied.files} files). Start the game, look, close it, then press "take out again".`
+      : 'refused: ' + (res.message || res.error);
+    trialStatus();
+  };
+}
+async function loadTrials(more){
+  if (!more){ trials.offset = 0; trials.rows = []; }
+  const q = encodeURIComponent(document.getElementById('tquery').value.trim().replace(/[^A-Za-z0-9_]/g, ''));
+  const res = await (await fetch(`/api/trial/list?offset=${trials.offset}&query=${q}`)).json();
+  trials.rows = trials.rows.concat(res.candidates || []);
+  trials.offset = res.next_offset || 0;
+  document.getElementById('tmore').style.display = res.next_offset ? '' : 'none';
+  document.getElementById('ttotal').textContent = (res.total ?? 0) + ' saved';
+  showTrials();
+}
+document.getElementById('trefresh').onclick = () => { loadTrials(false); trialStatus(); };
+document.getElementById('tmore').onclick = () => loadTrials(true);
+document.getElementById('tquery').oninput = () => loadTrials(false);
+document.getElementById('trestore').onclick = async () => {
+  const out = document.getElementById('tresult');
+  if (!confirm('Take the candidate out of the game directory again? The game must be closed.')) return;
+  out.textContent = 'restoring…';
+  const [ok, res] = await postJson('/api/trial/restore', {});
+  out.textContent = ok ? `Original files restored${res.save_restore ? ', and the save from before' : ''}. Save matches the original: ${res.save_matches_original}.`
+    : 'refused: ' + (res.message || res.error);
+  trialStatus();
+};
+
+// ---- the land form is kept between visits ----
+const KEPT = [...document.querySelectorAll('#panels input[id], #panels select[id]')].filter(e => e.id !== 'gmode' && e.id !== 'tquery' && e.id !== 'brushmode');
+function keepForm(){
+  const values = {};
+  for (const e of KEPT) values[e.id] = e.type === 'checkbox' ? e.checked : e.value;
+  try { localStorage.setItem('ddda-map-editor', JSON.stringify({values, hills: ground.hills, towers: land.moreTowers})); } catch (err) { /* private mode */ }
+}
+function recallForm(){
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem('ddda-map-editor') || 'null'); } catch (err) { return; }
+  if (!kept || !kept.values) return;
+  for (const e of KEPT){
+    if (!(e.id in kept.values) || e.tagName === 'SELECT') continue;
+    if (e.type === 'checkbox') e.checked = Boolean(kept.values[e.id]); else e.value = kept.values[e.id];
+  }
+  ground.hills.length = 0; for (const h of kept.hills || []) ground.hills.push(h); showHills();
+  land.moreTowers = kept.towers || []; showMoreTowers();
+}
+document.getElementById('panels').addEventListener('change', keepForm);
+window.addEventListener('beforeunload', keepForm);
+recallForm();
 showTab('explore');
 
 async function load(stage){
@@ -1826,74 +1929,65 @@ def new_land_request(body):
     return result
 
 
-def load_examples():
-    """The specs the example scripts print: one cell of new land, the continent, the island scenery area."""
-    import importlib.util
+APP = None
 
-    found = {}
-    for script, names in (("new_land", {"land": "EXAMPLE", "continent": "CONTINENT"}), ("scenery_area", {"island": "ISLAND"})):
-        module_spec = importlib.util.spec_from_file_location(f"_example_{script}", ROOT / "scripts" / f"{script}.py")
-        module = importlib.util.module_from_spec(module_spec)
-        module_spec.loader.exec_module(module)
-        for key, name in names.items():
-            found[key] = getattr(module, name)
-    return found
+
+def trial_app():
+    """The application object whose journaled profiles and save backups put a candidate into the game."""
+    global APP
+    if APP is None:
+        from ddda_mcp.server import Application
+
+        APP = Application(CONFIG)
+    return APP
+
+
+def trial_request(path, body):
+    from ddda_mcp import map_candidates
+
+    CONFIG.require_development()
+    app = trial_app()
+    if path == "/api/trial/restore":
+        return map_candidates.restore(CONFIG, app.mods, app.saves)
+    name = body.get("name") if isinstance(body, dict) else None
+    if not isinstance(name, str):
+        raise ToolFailure("invalid_parameters", "Expected a candidate name.")
+    if path == "/api/trial/check":
+        return map_candidates.check(CONFIG, app.assets, name)
+    return map_candidates.apply(CONFIG, app.assets, app.mods, app.saves, name=name)
+
+
+def load_examples():
+    """The example specs the form can be filled from."""
+    from ddda_mcp.map_examples import EXAMPLES
+
+    return {key: item["spec"] for key, item in EXAMPLES.items()}
 
 
 def relief_request(body):
     """A shaded picture of the ground a land form would have: base height, hills and a generated landform."""
     import base64
 
-    from ddda_mcp.landforms import continent, hill_height
-    from ddda_mcp.new_cells import check_hills, parse_cell
+    from ddda_mcp.landforms import relief, relief_image
 
     if not isinstance(body, dict):
         raise ToolFailure("invalid_parameters", "Expected an object.")
-    m, n = parse_cell(body.get("cell"))
-    cm, cn = body.get("cells_m", 1), body.get("cells_n", 1)
-    if type(cm) is not int or type(cn) is not int or not (1 <= cm <= 4 and 1 <= cn <= 4):
-        raise ToolFailure("invalid_parameters", "The block is 1 to 4 cells each way.")
-    base, sea = body.get("base_height") or 0.0, body.get("sea")
-    for value in (base, 0.0 if sea is None else sea):
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-            raise ToolFailure("invalid_parameters", "Heights are finite numbers.")
-    hills = body.get("hills") or []
-    if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills) or len(hills) > 64:
-        raise ToolFailure("invalid_parameters", "Hills are up to 64 objects.")
-    check_hills(hills)
-    x0, z0, sx, sz = 10000.0 * (n - 50), 10000.0 * (m - 50), 10000.0 * cn, 10000.0 * cm
-    summit = None
-    if isinstance(body.get("landform"), dict):
-        made, summit = continent((x0, z0), (sx, sz), {k: v for k, v in body["landform"].items() if k != "kind"})
-        hills = made + hills
-    per = 36
-    w, h = per * cn + 1, per * cm + 1
-    grid = [[base + hill_height(hills, x0 + sx * c / (w - 1), z0 + sz * r / (h - 1)) for c in range(w)] for r in range(h)]
-    step = sx / (w - 1)
-    out = bytearray()
-    above = 0
-    for r in range(h):
-        for c in range(w):
-            y = grid[r][c]
-            if sea is not None and y < sea:
-                depth = min(1.0, (sea - y) / 1200.0)
-                out += bytes((int(52 - 24 * depth), int(104 - 44 * depth), int(150 - 40 * depth), 255))
-                continue
-            above += 1
-            dx = (grid[r][min(w - 1, c + 1)] - grid[r][max(0, c - 1)]) / (2 * step)
-            dz = (grid[min(h - 1, r + 1)][c] - grid[max(0, r - 1)][c]) / (2 * step)
-            light = max(0.3, min(1.15, 0.8 - 0.8 * dx - 0.5 * dz))
-            colour = (124, 118, 110) if math.hypot(dx, dz) > 0.5 else (84, 142, 70)
-            out += bytes((*(min(255, int(v * light)) for v in colour), 255))
-    flat = [v for row in grid for v in row]
-    return {
-        "png": base64.b64encode(png(w, h, bytes(out))).decode(),
-        "min": min(flat),
-        "max": max(flat),
-        "land_share": above / len(flat),
-        "summit": None if summit is None else list(summit),
-        "hills": len(hills),
-    }
+    sea = body.get("sea")
+    shape = relief(
+        body.get("cell"),
+        body.get("cells_m", 1),
+        body.get("cells_n", 1),
+        body.get("base_height") or 0.0,
+        body.get("hills") or [],
+        body.get("landform") if isinstance(body.get("landform"), dict) else None,
+        sea,
+    )
+    w, h, pixels = relief_image(shape, sea)
+    del shape["grid"]
+    shape["png"] = base64.b64encode(png(w, h, pixels)).decode()
+    if shape["land_share"] is None:
+        shape["land_share"] = 1.0
+    return shape
 
 
 def scenery_area_request(body):
@@ -2057,6 +2151,17 @@ class Handler(BaseHTTPRequestHandler):
                     assets = Assets(CONFIG, Artifacts(CONFIG))
                     found = candidate_points(assets, match.group(1).split(","))
                 return self.send(200, json.dumps(found).encode())
+            if self.path == "/api/trial/status":
+                from ddda_mcp import map_candidates
+
+                app = trial_app()
+                return self.send(200, json.dumps(map_candidates.status(CONFIG, app.mods, app.saves), default=str).encode())
+            match = re.fullmatch(r"/api/trial/list\?offset=(\d{1,6})&query=([A-Za-z0-9_]{0,24})", self.path)
+            if match:
+                from ddda_mcp import map_candidates
+
+                found = map_candidates.listing(CONFIG, None, False, match.group(2), int(match.group(1)), 25)
+                return self.send(200, json.dumps(found).encode())
             if self.path == "/api/examples":
                 return self.send(200, json.dumps(load_examples()).encode())
             if self.path == "/api/world_cells":
@@ -2153,7 +2258,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/relief", "/api/scenery_area") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/relief", "/api/trial/check", "/api/trial/apply", "/api/trial/restore", "/api/scenery_area") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -2170,6 +2275,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(new_region(body)).encode())
             if self.path == "/api/scenery_area":
                 return self.send(200, json.dumps(scenery_area_request(body)).encode())
+            if self.path.startswith("/api/trial/"):
+                with LOCK:
+                    return self.send(200, json.dumps(trial_request(self.path, body), default=str).encode())
             if self.path == "/api/relief":
                 return self.send(200, json.dumps(relief_request(body)).encode())
             if self.path == "/api/new_land":

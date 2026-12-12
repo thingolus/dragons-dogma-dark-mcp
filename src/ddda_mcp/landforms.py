@@ -141,3 +141,69 @@ def continent(origin, size, options=None):
             if h > best:
                 best, summit = h, (round(px, 1), round(pz, 1))
     return hills, summit
+
+
+def relief(cell, cells_m=1, cells_n=1, base_height=0.0, hills=(), landform=None, sea=None, per_cell=36):
+    """The ground a land spec's numbers give, on a grid: base height, hills and a generated landform.
+
+    Returns {grid (rows from the lowest z), x0, z0, step, min, max, land_share (cells above sea, or
+    None), summit, hills}. The fit to the land around and the levelling under towers are not in it.
+    """
+    from .new_cells import check_hills, parse_cell
+
+    m, n = parse_cell(cell)
+    if type(cells_m) is not int or type(cells_n) is not int or not (1 <= cells_m <= 4 and 1 <= cells_n <= 4):
+        raise ToolFailure("invalid_parameters", "The block is 1 to 4 cells each way.")
+    for value in (base_height, 0.0 if sea is None else sea):
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            raise ToolFailure("invalid_parameters", "Heights are finite numbers.")
+    hills = list(hills or [])
+    if not all(isinstance(h, dict) for h in hills) or len(hills) > 64:
+        raise ToolFailure("invalid_parameters", "Hills are up to 64 objects.")
+    if type(per_cell) is not int or not 4 <= per_cell <= 64:
+        raise ToolFailure("invalid_parameters", "The grid has 4 to 64 steps a cell.")
+    check_hills(hills)
+    x0, z0, sx, sz = 10000.0 * (n - 50), 10000.0 * (m - 50), 10000.0 * cells_n, 10000.0 * cells_m
+    summit = None
+    if landform is not None:
+        if not isinstance(landform, dict) or landform.get("kind", "continent") != "continent":
+            raise ToolFailure("invalid_parameters", 'A landform is {kind: "continent", ...}.')
+        made, summit = continent((x0, z0), (sx, sz), {k: v for k, v in landform.items() if k != "kind"})
+        hills = made + hills
+    w, h = per_cell * cells_n + 1, per_cell * cells_m + 1
+    grid = [
+        [base_height + hill_height(hills, x0 + sx * c / (w - 1), z0 + sz * r / (h - 1)) for c in range(w)]
+        for r in range(h)
+    ]
+    flat = [v for row in grid for v in row]
+    return {
+        "grid": grid,
+        "x0": x0,
+        "z0": z0,
+        "step": sx / (w - 1),
+        "min": min(flat),
+        "max": max(flat),
+        "land_share": None if sea is None else sum(v >= sea for v in flat) / len(flat),
+        "summit": None if summit is None else list(summit),
+        "hills": len(hills),
+    }
+
+
+def relief_image(shape, sea=None):
+    """RGBA bytes (width, height, pixels) of a relief: green gentle ground, grey rock, blue under the sea."""
+    grid, step = shape["grid"], shape["step"]
+    h, w = len(grid), len(grid[0])
+    out = bytearray()
+    for r in range(h):
+        for c in range(w):
+            y = grid[r][c]
+            if sea is not None and y < sea:
+                depth = min(1.0, (sea - y) / 1200.0)
+                out += bytes((int(52 - 24 * depth), int(104 - 44 * depth), int(150 - 40 * depth), 255))
+                continue
+            dx = (grid[r][min(w - 1, c + 1)] - grid[r][max(0, c - 1)]) / (2 * step)
+            dz = (grid[min(h - 1, r + 1)][c] - grid[max(0, r - 1)][c]) / (2 * step)
+            light = max(0.3, min(1.15, 0.8 - 0.8 * dx - 0.5 * dz))
+            colour = (124, 118, 110) if math.hypot(dx, dz) > 0.5 else (84, 142, 70)
+            out += bytes((*(min(255, int(v * light)) for v in colour), 255))
+    return w, h, bytes(out)

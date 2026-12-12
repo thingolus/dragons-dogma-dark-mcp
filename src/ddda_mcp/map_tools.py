@@ -1,0 +1,304 @@
+"""Map editor tools for whole areas and their candidates: new land, shape preview, examples, trials.
+
+Copyright (c) 2026 Thingolus. MIT.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from .gameplay_data import Contract
+from .stage_tools import (
+    AreaEntrance,
+    AreaForest,
+    AreaGuard,
+    AreaProps,
+    BaseArchive,
+    Coordinate,
+    Hill,
+    TowerStone,
+)
+
+Cell = Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
+CandidateName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,23}$")]
+
+
+class Landform(Contract):
+    kind: Literal["continent"] = "continent"
+    seed: Annotated[int, Field(ge=0, le=1000000)] = 1
+    shore: Annotated[float, Field(ge=500, le=10000)] = 2200.0
+    peak: Annotated[float, Field(ge=500, le=30000)] = 10000.0
+    peaks: Annotated[int, Field(ge=0, le=24)] = 9
+    roughness: Annotated[float, Field(ge=0, le=1)] = 0.5
+
+
+class LandTower(Contract):
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)] | Literal["summit"]
+    height: Annotated[float, Field(ge=500, le=60000)] = 30000.0
+    radius: Annotated[float, Field(ge=200, le=3000)] = 900.0
+    ramp_width: Annotated[float, Field(ge=150, le=1500)] = 450.0
+    gradient: Annotated[float, Field(ge=0.05, le=0.5)] = 0.28
+    start_angle: Annotated[float, Field(ge=-7, le=7)] = 0.0
+    stone: TowerStone | None = None
+
+
+class LandLayout(Contract):
+    cell: Cell
+    donor: Cell
+    entries: (
+        Annotated[list[Annotated[str, Field(pattern=r"^[a-z][0-9]{2,3}$")]], Field(max_length=32)] | None
+    ) = None
+    keep_set_numbers: bool = False
+
+
+class LandName(Contract):
+    text: Annotated[str, Field(min_length=1, max_length=60)]
+    radius: Annotated[float, Field(gt=0, le=1000000)] | None = None
+
+
+def trim(report):
+    """A build report short enough to return inline: counts instead of long lists."""
+    archives = report["archives"]
+    out = {
+        "cells": [(c["cell"], c.get("verdict")) for c in report.get("cells", [])],
+        "heights": {
+            k: report["heights"][k] for k in ("base_height", "min", "max") if k in report.get("heights", {})
+        },
+        "landform": report.get("landform"),
+        "towers": [
+            {k: t[k] for k in ("cell", "host", "at", "foot", "top", "ramp_turns") if k in t}
+            for t in report.get("towers", [])
+        ],
+        "forest": [(f["cell"], f["trees"]) for f in report.get("forest", [])],
+        "grass": [(g["cell"], g["tufts"]) for g in report.get("grass", [])],
+        "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
+        "far_view_models": len(report.get("far_view") or []),
+        "name": (report.get("name") or {}).get("slot"),
+        "left_out": report.get("left_out"),
+        "warnings": report.get("warnings"),
+        "limitations": report.get("limitations"),
+        "native_acceptance": report.get("native_acceptance", "unverified"),
+        "archive_count": len(archives),
+    }
+    if len(archives) <= 40:
+        out["archives"] = [{"target": a["target"], "archive_id": a["repacked_archive_id"]} for a in archives]
+    else:
+        out["archives_note"] = (
+            "Too many archives to list here; build with save_as to keep them as a candidate."
+        )
+    return out
+
+
+def register_tools(mcp, app):
+    from . import map_candidates
+    from .server import Read, Replace, Result, Write
+
+    def saved(report, save_as, stage, edit):
+        if save_as is None:
+            return None
+        pairs = [{"target": a["target"], "archive_id": a["repacked_archive_id"]} for a in report["archives"]]
+        return map_candidates.save(app.config, app.assets, save_as, stage, pairs, edit)
+
+    @mcp.tool(annotations=Write)
+    async def build_new_land(
+        cell: Cell,
+        donor_cell: Cell,
+        cells_m: Annotated[int, Field(ge=1, le=4)] = 1,
+        cells_n: Annotated[int, Field(ge=1, le=4)] = 1,
+        base_height: Coordinate | None = None,
+        hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
+        landform: Landform | None = None,
+        shape_from: Cell | None = None,
+        edge_blend: Annotated[float, Field(ge=0, le=10000)] = 3000.0,
+        uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 8.0,
+        auto_materials: bool = True,
+        slope: Annotated[float, Field(gt=0, le=20)] = 0.6,
+        donor_ground: bool = False,
+        ambience: bool = True,
+        grass: bool = False,
+        grass_min_height: Annotated[float, Field(ge=-1000000, le=1000000)] | None = None,
+        forest: AreaForest | None = None,
+        towers: Annotated[list[LandTower], Field(max_length=2)] | None = None,
+        entrance: AreaEntrance | None = None,
+        guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
+        props: Annotated[list[AreaProps], Field(max_length=4)] | None = None,
+        layouts: Annotated[list[LandLayout], Field(max_length=4)] | None = None,
+        name: LandName | None = None,
+        draw_on_map: bool = False,
+        far_view: bool = False,
+        waypoints: bool = False,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Build new land on a block of empty registered open-world cells (list_world_cells: empty cells beside land), up to 4 by 4, as private candidate archives; nothing is deployed. donor_cell lends the ground materials. The ground is base_height (default: the median of the land around; for an island give about 1,000 under the sea, 29,000 near Gran Soren) plus hills, plus a generated landform (a landmass with bays, a mountain range and foothills from a seed; preview_land_shape shows it first), or the shape of shape_from. A tower's at may be "summit" with a landform. entrance adds a walk-in door in any stage leading to an arrival on the land (arrive on a cell next to shipped land) and optionally a way back. save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. Seen in game: walkable ground in two materials, grass, forest and towers on cells next to shipped land, doors, far view, the world-map drawing. Not working in game on new land: enemies standing on it (guards must stand on shipped ground beside it), the minimap, the place-name banner; build_scenery_area has those. A sixteen-cell build takes one to two minutes."""
+
+        def run():
+            from .new_cells import new_land
+
+            app.config.require_development()
+            spec = {
+                "cell": cell,
+                "donor_cell": donor_cell,
+                "cells_m": cells_m,
+                "cells_n": cells_n,
+                "hills": [h.model_dump() for h in hills or []],
+                "edge_blend": edge_blend,
+                "uv_repeat": uv_repeat,
+                "slope": slope,
+                "ambience": ambience,
+                "waypoints": waypoints,
+                "map": draw_on_map,
+                "far_view": far_view,
+            }
+            if auto_materials:
+                spec["materials"] = "auto"
+            elif donor_ground:
+                spec["ground"] = "donor"
+            if base_height is not None:
+                spec["base_height"] = base_height
+            if landform is not None:
+                spec["landform"] = landform.model_dump()
+            if shape_from is not None:
+                spec["shape_from"] = shape_from
+            if grass:
+                spec["grass"] = True if grass_min_height is None else {"min_height": grass_min_height}
+            if forest is not None:
+                spec["forest"] = forest.model_dump(exclude_none=True)
+            if towers:
+                spec["towers"] = [t.model_dump(exclude_none=True) for t in towers]
+            if entrance is not None:
+                spec["entrance"] = entrance.model_dump(exclude_none=True)
+            if guards:
+                spec["guards"] = [g.model_dump(exclude_none=True) for g in guards]
+            if props:
+                spec["props"] = [p.model_dump(exclude_none=True) for p in props]
+            if layouts:
+                spec["layouts"] = [item.model_dump(exclude_none=True) for item in layouts]
+            if name is not None:
+                spec["name"] = name.model_dump(exclude_none=True)
+            full = new_land(app.assets, app.config, spec)
+            report = trim(full)
+            note = saved(
+                full, save_as, 100, f"New land on {cell} ({cells_m} by {cells_n}) through build_new_land"
+            )
+            if note:
+                report["candidate"] = note
+            return report
+
+        return await app.invoke("build_new_land", run)
+
+    @mcp.tool(annotations=Read)
+    async def preview_land_shape(
+        cell: Cell,
+        cells_m: Annotated[int, Field(ge=1, le=4)] = 1,
+        cells_n: Annotated[int, Field(ge=1, le=4)] = 1,
+        base_height: Coordinate = 0.0,
+        hills: Annotated[list[Hill], Field(max_length=64)] | None = None,
+        landform: Landform | None = None,
+        sea: Coordinate | None = None,
+        rows: Annotated[int, Field(ge=4, le=16)] = 8,
+    ) -> Result:
+        """The ground that a land spec's numbers give, before anything is built: lowest and highest point, the share above the sea height (30,013 near Gran Soren), the summit a tower's "summit" would use, and a coarse grid of heights (rows a cell, row 0 at the lowest z, the north). Computed from base_height, hills and the landform alone; the fit to the land around and the levelling under towers are not in it. Reads no game file."""
+
+        def run():
+            from .landforms import relief
+
+            shape = relief(
+                cell,
+                cells_m,
+                cells_n,
+                base_height,
+                [h.model_dump() for h in hills or []],
+                None if landform is None else landform.model_dump(),
+                sea,
+                per_cell=rows,
+            )
+            grid = shape.pop("grid")
+            shape["heights"] = [[round(v) for v in row] for row in grid]
+            if sea is not None:
+                shape["picture"] = [
+                    "".join("~" if v < sea else "^" if v > sea + 4000 else "." for v in row) for row in grid
+                ]
+            shape["limitations"] = "Numbers only: no edge fit, no tower levelling, no game data."
+            return shape
+
+        return await app.invoke("preview_land_shape", run)
+
+    @mcp.tool(annotations=Read)
+    async def map_editor_examples() -> Result:
+        """Ready specs that were walked in the game: land and continent (for build_new_land) and highmoor and island (for build_scenery_area), each with a line on what it builds. The keys are those of the builders' specs (materials "auto" is auto_materials, map is draw_on_map, base_height "border" is join_border)."""
+        from .map_examples import EXAMPLES
+
+        return await app.invoke("map_editor_examples", lambda: {"examples": EXAMPLES})
+
+    @mcp.tool(annotations=Write)
+    async def save_map_candidate(
+        name: CandidateName,
+        archives: Annotated[list[BaseArchive], Field(min_length=1, max_length=96)],
+        stage: Annotated[int, Field(ge=0, le=999)] = 100,
+        note: Annotated[str, Field(max_length=300)] = "",
+    ) -> Result:
+        """Save built archives (target path and private archive id, as any map builder reports them) under a name, after the offline check against the installed files. The name is then accepted by check_map_candidate and apply_map_candidate. Names are not reused."""
+
+        def run():
+            app.config.require_development()
+            rows = [a.model_dump() for a in archives]
+            return map_candidates.save(
+                app.config, app.assets, name, stage, rows, note or "Saved through save_map_candidate"
+            )
+
+        return await app.invoke("save_map_candidate", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_map_candidates(
+        query: Annotated[str, Field(max_length=24)] = "",
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=50)] = 25,
+        check: bool = False,
+    ) -> Result:
+        """The saved map candidates, newest first, with their archive count and note, and which one is applied. query filters by name; check also runs the offline check on each listed one (slow)."""
+
+        def run():
+            app.config.require_development()
+            return map_candidates.listing(app.config, app.assets, check, query, offset, limit)
+
+        return await app.invoke("list_map_candidates", run)
+
+    @mcp.tool(annotations=Read)
+    async def check_map_candidate(name: CandidateName) -> Result:
+        """Offline check of a saved candidate against the installed files: every archive must belong to its target, be a repack of the installed archive and add no error. Changes nothing. A pass is not native acceptance."""
+
+        def run():
+            app.config.require_development()
+            return map_candidates.check(app.config, app.assets, name)
+
+        return await app.invoke("check_map_candidate", run)
+
+    @mcp.tool(annotations=Replace)
+    async def apply_map_candidate(name: CandidateName, force: bool = False) -> Result:
+        """Put a saved candidate into the game directory to try it: offline check, save backup, then a journaled profile with a recovery marker. The game must be closed, and no other profile may be applied. Refused when the check fails unless force is set. Afterwards play, close the game and call restore_map_candidate; do not delete the recovery marker."""
+
+        def run():
+            app.config.require_development()
+            return map_candidates.apply(app.config, app.assets, app.mods, app.saves, name=name, force=force)
+
+        return await app.invoke("apply_map_candidate", run)
+
+    @mcp.tool(annotations=Replace)
+    async def restore_map_candidate() -> Result:
+        """Take the applied candidate out of the game directory again (profile restore) and, when the save file changed while it was applied, restore the save backup made before. The game must be closed."""
+
+        def run():
+            app.config.require_development()
+            return map_candidates.restore(app.config, app.mods, app.saves)
+
+        return await app.invoke("restore_map_candidate", run)
+
+    @mcp.tool(annotations=Read)
+    async def map_candidate_status() -> Result:
+        """Which candidate is applied, the profile and save-backup state, and whether the save still matches the one from before the apply."""
+
+        def run():
+            app.config.require_development()
+            return map_candidates.status(app.config, app.mods, app.saves)
+
+        return await app.invoke("map_candidate_status", run)

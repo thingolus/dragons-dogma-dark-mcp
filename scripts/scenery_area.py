@@ -27,73 +27,11 @@ from ddda_mcp.artifacts import Artifacts  # noqa: E402
 from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
+from ddda_mcp.map_examples import ISLAND  # noqa: E402
+from ddda_mcp.map_examples import SCENERY_AREA as EXAMPLE  # noqa: E402
 from ddda_mcp.new_place import save_candidate_record  # noqa: E402
 from ddda_mcp.scenery_area import scenery_area  # noqa: E402
 from ddda_mcp.stage_check import preflight  # noqa: E402
-
-# The setup walked in the game on 11 December 2026 (NC84): scenery cell 45m51n rebuilt at the height
-# of the level walked ground east of it, so the party walks between the two; a door beside Gran
-# Soren's west gate also leads onto it and one leads back; goblins on the hill, a forest copied from
-# 50m46n, and the banner "Highmoor" on walking into the named circle.
-EXAMPLE = {
-    "cell": "45m51n",
-    "base_height": "border",
-    "materials": "auto",
-    "hills": [{"x": 14000.0, "z": -46000.0, "height": 700.0, "radius": 2500.0}],
-    "entrance": {
-        "door": {
-            "stage": 100,
-            "center": [26268.0, 32100.0, 59347.0],
-            "size": [800.0, 800.0],
-            "height": 600.0,
-        },
-        "arrive": [17500.0, -47000.0],
-        "back": {"at": [16000.0, -44500.0], "to_stage": 100, "to_entry": 9},
-    },
-    "guards": [{"set": 25, "at": [14500.0, -45000.0], "any_hour": True}],
-    "props": [{"cell": "45m51n", "donor": "50m46n"}],
-    "name": {"text": "Highmoor", "at": [15500.0, -46500.0], "radius": 1500.0},
-    "map": True,
-}
-
-# The island walked in the game on 11 December 2026 (NC87, NC90): two open-sea cells built a little
-# above the water in the grass and rock of forest cell 50m46n, with that cell's objects on the
-# first cell, goblins on the hill and a name. The arrival point is on the cell nearer the mainland;
-# arriving on the outer cell did not finish loading.
-ISLAND = {
-    "cell": "60m53n",
-    "cells_n": 2,
-    "base_height": 30300.0,
-    "ground_from": "50m46n",
-    "hills": [
-        {"x": 40000.0, "z": 105000.0, "height": 1500.0, "radius": 4500.0},
-        {"x": 34500.0, "z": 105000.0, "height": 600.0, "radius": 2500.0},
-        {"x": 46000.0, "z": 104000.0, "height": 500.0, "radius": 2500.0},
-    ],
-    "entrance": {
-        "door": {
-            "stage": 100,
-            "center": [26268.0, 32100.0, 59347.0],
-            "size": [800.0, 800.0],
-            "height": 600.0,
-        },
-        "arrive": [35500.0, 103000.0],
-        "angle": 0.05,  # facing the tower
-        "back": {"at": [36500.0, 102000.0], "to_stage": 100, "to_entry": 9},
-    },
-    "forest": {"like": "50m46n", "trees": 120},  # that cell's trees, scattered (NC119)
-    # a round tower 300 m high with a ramp winding up to its top (NC118); far_view shows it from afar (NC120)
-    # in the stone blocks of 50m61n's paving (NC123, NC124); without "stone" it is the island's rock
-    "towers": [
-        {"at": [35000.0, 106500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
-    ],
-    # an enemy set at the tower's middle stands on its top (NC129)
-    "guards": [{"set": 25, "at": [35000.0, 106500.0], "any_hour": True}],
-    "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
-    "map": True,
-    "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
-    "grass": {"min_height": 30120.0},  # grass tufts above the beach (NC114); the outer cell stays bare
-}
 
 
 def main():
