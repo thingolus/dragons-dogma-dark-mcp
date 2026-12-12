@@ -63,134 +63,300 @@ TOKEN = secrets.token_hex(16)
 
 PAGE = """<!doctype html>
 <meta charset="utf-8">
-<title>DDDA stage viewer</title>
+<title>DDDA map editor</title>
 <style>
- body { margin:0; font:13px system-ui; background:#14161a; color:#d8dce2; display:flex; height:100vh; }
- #side { width:320px; padding:10px; overflow-y:auto; background:#1c1f26; border-right:1px solid #30343d; }
- #wrap { flex:1; position:relative; }
- canvas { position:absolute; inset:0; width:100%; height:100%; }
- select,label { width:100%; margin-bottom:6px; }
- .k { color:#8a93a3; }
+ :root { --bg:#14161a; --panel:#1c1f26; --card:#232730; --line:#30343d; --text:#d8dce2; --dim:#8a93a3;
+         --accent:#7ee787; --blue:#7ee0ff; --warn:#ff9f1c; --bad:#ff6b6b; }
+ * { box-sizing:border-box; }
+ body { margin:0; font:13px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); display:flex; height:100vh; }
+ #side { width:400px; min-width:400px; display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--line); }
+ #head { padding:10px 12px 8px; border-bottom:1px solid var(--line); }
+ #head h1 { margin:0 0 6px; font-size:15px; font-weight:600; }
+ #head .row { margin:0; }
+ #tabs { display:flex; border-bottom:1px solid var(--line); }
+ #tabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; color:var(--dim); padding:8px 2px;
+   font:inherit; cursor:pointer; border-radius:0; }
+ #tabs button:hover { color:var(--text); background:#20242c; }
+ #tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+ #panels { flex:1; overflow-y:auto; padding:10px 12px 30px; }
+ #wrap { flex:1; position:relative; overflow:hidden; }
+ canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; }
+ canvas.tool { cursor:crosshair; }
+ .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:10px; }
+ details.card > summary { cursor:pointer; font-weight:600; margin:-2px 0; list-style:none; display:flex; align-items:center; gap:6px; }
+ details.card > summary::before { content:'▸'; color:var(--dim); width:10px; }
+ details.card[open] > summary::before { content:'▾'; }
+ details.card[open] > summary { margin-bottom:6px; }
+ .card h3, h3 { margin:0 0 6px; font-size:13px; font-weight:600; }
+ .step { display:inline-block; min-width:18px; height:18px; line-height:18px; text-align:center; border-radius:9px;
+   background:#2f3b33; color:var(--accent); font-size:11px; }
+ .row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin:4px 0; }
+ .row > label { display:inline-flex; align-items:center; gap:4px; }
+ label { cursor:pointer; }
+ .k, .hint { color:var(--dim); }
+ .hint { font-size:12px; margin:3px 0; }
+ input, select, button { font:inherit; color:var(--text); background:#15181d; border:1px solid #3a404b; border-radius:5px; padding:2px 5px; }
+ input[type=checkbox] { accent-color:var(--accent); }
+ input:focus, select:focus { outline:1px solid var(--accent); border-color:var(--accent); }
+ select { max-width:100%; }
+ button { cursor:pointer; background:#2a2f39; padding:3px 9px; }
+ button:hover { background:#353b47; }
+ button.primary { background:#238636; border-color:#2ea043; color:#fff; font-weight:600; padding:5px 12px; }
+ button.primary:hover { background:#2ea043; }
+ button.pick { padding:2px 7px; color:var(--blue); border-color:#2d5563; }
+ button.pick.on { background:#0f4a5c; color:#fff; border-color:var(--blue); }
+ .result { margin-top:6px; color:var(--dim); font-size:12px; word-break:break-word; }
+ .result:not(:empty) { background:#181b20; border:1px solid var(--line); border-radius:6px; padding:6px 8px; color:var(--text); }
+ .result.err:not(:empty) { border-color:var(--bad); color:var(--bad); }
+ .result b { color:var(--accent); }
+ .result a { color:var(--blue); }
  #detail div { padding:1px 0; }
- .legend span { display:inline-block; width:10px; height:10px; border-radius:5px; margin-right:4px; }
- h3 { margin:8px 0 4px; font-size:13px; }
- #status { color:#8a93a3; margin:6px 0; }
+ .legend { display:grid; grid-template-columns:1fr 1fr; gap:2px 10px; }
+ .legend span { display:inline-block; width:10px; height:10px; border-radius:5px; margin-right:5px; }
+ #status { color:var(--dim); font-size:12px; margin-top:4px; }
+ .hud { position:absolute; background:rgba(20,22,26,.88); border:1px solid var(--line); border-radius:6px; padding:4px 9px;
+   font-size:12px; pointer-events:none; }
+ #coords { left:10px; bottom:10px; font-variant-numeric:tabular-nums; }
+ #helpline { right:10px; bottom:10px; color:var(--dim); }
+ #toolchip { left:50%; top:10px; transform:translateX(-50%); color:#fff; background:#0f4a5c; border-color:var(--blue);
+   pointer-events:auto; display:none; }
+ #toolchip button { margin-left:8px; padding:0 6px; }
+ #busy { right:10px; top:10px; color:#fff; background:#5a3d0a; border-color:var(--warn); display:none; }
+ #busy::before { content:''; display:inline-block; width:9px; height:9px; margin-right:7px; border:2px solid var(--warn);
+   border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-1px; }
+ @keyframes spin { to { transform:rotate(360deg); } }
+ #mapbuttons { position:absolute; left:10px; top:10px; display:flex; gap:6px; }
+ .tabhide { display:none !important; }
+ pre { font-size:8px; line-height:8px; overflow-x:auto; }
 </style>
 <div id="side">
- <h3>DDDA stage viewer</h3>
- <select id="stage"></select>
- <div><a id="open3d" href="/3d" target="_blank" style="color:#7ee0ff">open 3D preview</a></div>
- <label><input type="checkbox" id="tiles" checked> minimap tiles (st100)</label>
- <label><input type="checkbox" id="geom"> geometry footprint</label>
- <label><input type="checkbox" id="coll"> collision footprint</label>
- <label><input type="checkbox" id="nav"> navmesh</label>
- <label><input type="checkbox" id="starts" checked> start positions</label>
- <label><input type="checkbox" id="areas" checked> place areas</label>
- <div class="legend">
-  <div><span style="background:#e5484d"></span>enemy</div>
-  <div><span style="background:#46a758"></span>npc</div>
-  <div><span style="background:#4f8cff"></span>placeable</div>
-  <div><span style="background:#f5d90a"></span>light</div>
-  <div><span style="background:#8a93a3"></span>target-only</div>
-  <div><span style="background:#fff;border-radius:0;transform:rotate(45deg)"></span>start position (entry, autosave, restart)</div>
+ <div id="head">
+  <h1>DDDA map editor</h1>
+  <div class="row"><select id="stage" title="The stage shown on the map. Stage 100 is the open world."></select>
+   <a id="open3d" href="/3d" target="_blank" style="color:var(--blue)">3D preview</a></div>
+  <div id="status">loading…</div>
  </div>
- <div id="status">loading…</div>
- <h3>Selection</h3>
- <div id="detail">click a placement</div>
- <div id="mover" style="display:none">
-  <div>x <input id="mx" size="9"> y <input id="my" size="9"></div>
-  <div>z <input id="mz" size="9"> <button id="queue">queue move</button></div>
-  <label><input type="checkbox" id="dragmode"> drag selected placement (x/z)</label>
-  <div><button id="copyat">copy to next map click</button></div>
+ <div id="tabs">
+  <button data-tab="explore" class="on" title="Look around: layers, what is placed where">Explore</button>
+  <button data-tab="objects" title="Move or copy placed enemies, NPCs and objects">Objects</button>
+  <button data-tab="sculpt" title="Raise, lower or level existing ground with brushes">Sculpt</button>
+  <button data-tab="ground" title="Lay new ground inside a stage, or rebuild open-world cells">Ground</button>
+  <button data-tab="land" title="New land on empty cells, or a new area on scenery cells">New land</button>
  </div>
- <h3>Queued moves and copies <span id="qcount">0</span></h3>
- <div><button id="build">build private candidate</button> <button id="clear">clear</button></div>
- <div id="result" class="k"></div>
- <h3>Terrain brushes <span id="bcount">0</span></h3>
- <label><input type="checkbox" id="brushmode"> brush mode: click the map to add a brush</label>
- <div><select id="bkind" style="width:auto"><option value="height">raise / lower by</option>
-  <option value="level">level to height</option></select> <input id="bh" size="7" value="200"></div>
- <div>radius <input id="br" size="7" value="1500"></div>
- <div>flat top radius <input id="bi" size="7" value="0"></div>
- <div>only between y <input id="bmin" size="6" placeholder="any"> and <input id="bmax" size="6" placeholder="any"></div>
- <div id="ground" class="k"></div>
- <div id="brushes"></div>
- <div>name <input id="bname" size="9" placeholder="optional"></div>
- <div><button id="sculpt">build sculpt candidate</button> <button id="bclear">clear</button></div>
- <div id="sresult" class="k"></div>
- <h3>New ground</h3>
- <div><button id="gload">load stage parts</button> <input id="gcell" size="7" placeholder="cell (st100)"></div>
- <div id="gparts" class="k"></div>
- <div>model <select id="gmodel" style="width:auto"></select></div>
- <div>material from mesh <select id="gtemplate" style="width:auto"></select></div>
- <div class="k">remove meshes</div><div id="gremove"></div>
- <div class="k">add to collision</div><div id="gcoll"></div>
- <div>map clicks <select id="gmode" style="width:auto"><option value="off">do nothing here</option>
-  <option value="area">drag the ground area</option><option value="hill">add a hill</option>
-  <option value="newcell">pick the new-land cell</option>
-  <option value="door">new land: put the way-in door here</option>
-  <option value="arrive">new land: arrive here</option>
-  <option value="back">new land: put the way back here</option>
-  <option value="guard">new land: put the enemies here</option></select></div>
- <div>grid <select id="gside" style="width:auto"><option>17</option><option selected>33</option>
-  <option>65</option></select> base height <input id="gbase" size="6" value="0"></div>
- <div>hill height <input id="ghh" size="6" value="200"> radius <input id="ghr" size="6" value="500"></div>
- <div id="ghills"></div>
- <div>texture repeats <input id="guv" size="6" placeholder="auto"></div>
- <div>blend into old ground over <input id="gblend" size="6" placeholder="0"> units at the edge</div>
- <label><input type="checkbox" id="gcut" checked> cut the old floor inside the area</label>
- <label><input type="checkbox" id="gtouch"> also floor triangles that only reach into it (large floors)</label>
- <label><input type="checkbox" id="gnav"> regenerate navmesh, wall inset <input id="ginset" size="4" value="30"></label>
- <label><input type="checkbox" id="greseat" checked> move placements onto the new ground</label>
- <label><input type="checkbox" id="gsnap" checked> move start positions onto the new ground</label>
- <label><input type="checkbox" id="gdrape" checked> open world: move AI waypoints onto the new ground</label>
- <label><input type="checkbox" id="gmap" checked> draw it on the map screen (stages with a measured map)</label>
- <div>name <input id="gname" size="9" placeholder="optional"></div>
- <div><button id="gbuild">build new ground candidate</button> <button id="gclear">clear</button></div>
- <div id="gresult" class="k"></div>
- <h3>World region (stage 100)</h3>
- <div>cells m <input id="rm0" size="3"> to <input id="rm1" size="3">, n <input id="rn0" size="3"> to <input id="rn1" size="3"></div>
- <div class="k">starts from the current ground; the hills above are added; at most 4 by 4 cells</div>
- <div>blend into old ground over <input id="rblend" size="6" value="1500"> name <input id="rname" size="9" placeholder="optional"></div>
- <div><button id="rbuild">build region candidate</button></div>
- <div id="rresult" class="k"></div>
- <h3>New land (stage 100, empty cells)</h3>
- <div class="k">for registered cells that ship no terrain; <button id="lcells">list them</button></div>
- <div>first cell <input id="lcell" size="6" placeholder="48m48n"> block <input id="lcm" size="2" value="1"> by <input id="lcn" size="2" value="1"></div>
- <div>material from <input id="ldonor" size="6" placeholder="49m48n"> height <input id="lbase" size="7" placeholder="auto"></div>
- <div>shape copied from <input id="lshape" size="6" placeholder="flat"> <span class="k">(a cell with land; good with its objects)</span></div>
- <div>fit to the land around over <input id="lblend" size="6" value="3000"></div>
- <div class="k">map clicks "pick the new-land cell" (New ground above) choose the first cell; the "new land:" choices there fill the door, arrival, way back and enemy fields below;
-  <label title="Orange dashes: empty cells beside land, for new land. Blue dots: scenery cells, for a scenery area"><input type="checkbox" id="lshow" checked> show empty and scenery cells on the map</label></div>
- <div>texture repeats <input id="luv" size="4" value="8"> <label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
- <div><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
- <div><label title="Without grass and rock: use the donor cell's ground material instead of the neighbouring cell's"><input type="checkbox" id="lgdonor"> one material: the donor's</label></div>
- <div class="k">in the game so far: ground, materials, objects, doors and the world map work; enemies do not appear and the minimap stays blank</div>
- <div>enemies from <input id="llot" size="6" placeholder="optional"> onto <input id="llotto" size="6" placeholder="first cell"> <button id="llist">list groups</button></div>
- <div id="lgroups" class="k"></div>
- <div>objects from <input id="lprop" size="6" placeholder="optional"> onto <input id="lpropto" size="6" placeholder="first cell"></div>
- <div class="k">trees, rocks, buildings and lights of that cell, moved onto the new ground; 50m46n and 63m53n have many</div>
- <div><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>
- <div><label><input type="checkbox" id="lway" checked> waypoints</label> every <input id="lsp" size="4" value="540">
-  max slope <input id="lslope" size="3" value="1"></div>
- <div><label><input type="checkbox" id="lmini" checked> minimap</label> walkable up to slope <input id="lwalk" size="4" value="0.45"></div>
- <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
-  <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
- <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label> <label><input type="checkbox" id="lfar"> seen from afar</label> <label><input type="checkbox" id="lgrass"> grass</label> above <input id="lgrassmin" size="6" placeholder="any height"></div>
- <div title="A forest scatters the trees of a shipped cell over the area; a tower is a round shaft with a ramp winding up to its top">forest like <input id="lforest" size="6" placeholder="cell"> trees a cell <input id="ltrees" size="4" value="120"> &nbsp; tower at x <input id="ltx" size="7" placeholder="none"> z <input id="ltz" size="7"> height <input id="lth" size="6" value="30000"> stone of <input id="ltscell" size="6" placeholder="rock" title="A shipped cell whose terrain has the wanted material, such as 50m61n"> <input id="ltstex" size="7" placeholder="texture" title="A word of the texture name that material binds, such as stone10"></div>
- <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
- <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
- <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
- <div title="A copy of a stage-wide enemy set, placed on shipped ground next to the new land; the game sets no enemy on the new land itself">enemies at the border: set <input id="lgset" size="3" placeholder="none"> of cell <input id="lgcell" size="6" placeholder="stage-wide" title="Leave empty for a stage-wide set (25 is goblins); or a cell and one of its enemy set numbers, as list groups shows them"> at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <label><input type="checkbox" id="lghour" checked> any hour</label> <span class="k">(shipped ground; set 25 is goblins)</span></div>
- <div>name <input id="lname" size="9" placeholder="optional"> <button id="lbuild">build new land</button></div>
- <div class="k">the hills above are added; at most 4 by 4 cells; at most 32 archives in one candidate</div>
- <div title="For a scenery cell: a shipped cell with terrain that nothing walks on. Its ground is rebuilt, and enemies placed on it are set by the game."><button id="sbuild">build scenery area</button>
-  <span class="k">on shipped scenery cells ("list them" names them), at most four: uses first cell, block, height, hills, fit, texture repeats, grass and rock, "material from" (that cell's grass and rock instead of the area's own), "seen from afar" (a coarse copy of the ground in the distant-terrain models), "grass" (grass tufts on the new ground, above the given height), "objects from", "call it", "draw on the world map", way in, way back and the enemy set, which here stands on the area itself</span></div>
- <div id="lresult" class="k"></div>
- <p class="k">Structural view of serialized LOT layouts; runtime loading and
- set selection are not verified. Positions are serialized values.</p>
+ <div id="panels">
+
+ <div class="card" data-tabs="explore">
+  <h3>Layers</h3>
+  <div class="row">
+   <label><input type="checkbox" id="dots" checked> placements</label>
+   <label><input type="checkbox" id="tiles" checked> minimap</label>
+   <label><input type="checkbox" id="starts" checked> start positions</label>
+   <label><input type="checkbox" id="areas" checked> place names</label>
+  </div>
+  <div class="row">
+   <label><input type="checkbox" id="geom"> geometry</label>
+   <label><input type="checkbox" id="coll"> collision</label>
+   <label><input type="checkbox" id="nav"> navmesh</label>
+   <label title="Orange dashes: empty cells beside land, for new land. Blue dots: scenery cells, for a scenery area"><input type="checkbox" id="lshow" checked> buildable cells</label>
+  </div>
+ </div>
+ <div class="card" data-tabs="explore">
+  <h3>Legend</h3>
+  <div class="legend">
+   <div><span style="background:#e5484d"></span>enemy</div>
+   <div><span style="background:#46a758"></span>npc</div>
+   <div><span style="background:#4f8cff"></span>placeable</div>
+   <div><span style="background:#f5d90a"></span>light</div>
+   <div><span style="background:#8a93a3"></span>target-only</div>
+   <div><span style="background:#fff;border-radius:0;transform:rotate(45deg)"></span>start position</div>
+  </div>
+  <div class="hint">Drag the map to pan, wheel to zoom, click a dot to inspect it. Positions are the values in the files;
+   which sets the game loads at run time is not verified.</div>
+ </div>
+
+ <div class="card" data-tabs="explore objects">
+  <h3>Selection</h3>
+  <div id="detail">click a placement</div>
+  <div id="mover" style="display:none">
+   <div class="row">x <input id="mx" size="9"> y <input id="my" size="9"> z <input id="mz" size="9"></div>
+   <div class="row"><button id="queue">queue this move</button> <button id="copyat">copy to next map click</button></div>
+   <div class="row"><label><input type="checkbox" id="dragmode"> drag the selected placement on the map (x/z)</label></div>
+  </div>
+ </div>
+ <div class="card" data-tabs="objects">
+  <h3>Queued moves and copies: <span id="qcount">0</span></h3>
+  <div class="hint">Select a dot, change its position or drag it, then build. The result is a private candidate; nothing is deployed.</div>
+  <div class="row"><button id="build" class="primary">build candidate</button> <button id="clear">clear</button></div>
+  <div id="result" class="result"></div>
+ </div>
+
+ <div class="card" data-tabs="sculpt">
+  <h3>Terrain brushes: <span id="bcount">0</span></h3>
+  <div class="hint">Click the map to drop a brush. Each brush raises, lowers or levels the existing ground inside its circle.</div>
+  <div class="row"><label><input type="checkbox" id="brushmode"> map clicks add a brush</label></div>
+  <div class="row"><select id="bkind"><option value="height">raise / lower by</option>
+   <option value="level">level to height</option></select> <input id="bh" size="7" value="200"></div>
+  <div class="row">radius <input id="br" size="7" value="1500"> flat top radius <input id="bi" size="7" value="0"></div>
+  <div class="row">only ground between y <input id="bmin" size="6" placeholder="any"> and <input id="bmax" size="6" placeholder="any"></div>
+  <div id="ground" class="hint"></div>
+  <div id="brushes"></div>
+  <div class="row">save as <input id="bname" size="10" placeholder="optional name"></div>
+  <div class="row"><button id="sculpt" class="primary">build sculpt candidate</button> <button id="bclear">clear</button></div>
+  <div id="sresult" class="result"></div>
+ </div>
+
+ <div class="card" data-tabs="ground">
+  <h3><span class="step">1</span> Stage parts</h3>
+  <div class="row"><button id="gload">load stage parts</button> <input id="gcell" size="8" placeholder="cell (st100)" title="The open world needs a cell, for example 49m47n"></div>
+  <div id="gparts" class="hint"></div>
+  <div class="row">model <select id="gmodel"></select></div>
+  <div class="row">material from mesh <select id="gtemplate"></select></div>
+  <div class="k">remove meshes</div><div id="gremove"></div>
+  <div class="k">add to collision</div><div id="gcoll"></div>
+ </div>
+ <div class="card" data-tabs="ground" id="areacard">
+  <h3><span class="step">2</span> Area</h3>
+  <div class="row"><button class="pick" data-tool="area">drag the area on the map</button></div>
+  <div class="row">grid <select id="gside"><option>17</option><option selected>33</option><option>65</option></select>
+   base height <input id="gbase" size="7" value="0"></div>
+  <div class="row">texture repeats <input id="guv" size="6" placeholder="auto"> blend into old ground over <input id="gblend" size="6" placeholder="0"></div>
+ </div>
+
+ <div class="card" data-tabs="ground land" id="hillcard">
+  <h3>Hills</h3>
+  <div class="row"><button class="pick" data-tool="hill">add hills by clicking the map</button>
+   height <input id="ghh" size="6" value="200" title="Negative digs a hollow"> radius <input id="ghr" size="6" value="500"></div>
+  <div id="ghills"></div>
+  <div class="row"><button id="hclear">remove all hills</button></div>
+ </div>
+
+ <div class="card" data-tabs="ground">
+  <h3><span class="step">3</span> Build new ground</h3>
+  <div class="row"><label><input type="checkbox" id="gcut" checked> cut the old floor inside the area</label></div>
+  <div class="row"><label><input type="checkbox" id="gtouch"> also floor triangles that only reach into it (large floors)</label></div>
+  <div class="row"><label><input type="checkbox" id="gnav"> regenerate navmesh</label> wall inset <input id="ginset" size="4" value="30"></div>
+  <div class="row"><label><input type="checkbox" id="greseat" checked> move placements onto the new ground</label></div>
+  <div class="row"><label><input type="checkbox" id="gsnap" checked> move start positions onto it</label></div>
+  <div class="row"><label><input type="checkbox" id="gdrape" checked> open world: move AI waypoints onto it</label></div>
+  <div class="row"><label><input type="checkbox" id="gmap" checked> draw it on the map screen (stages with a measured map)</label></div>
+  <div class="row">save as <input id="gname" size="10" placeholder="optional name"></div>
+  <div class="row"><button id="gbuild" class="primary">build new ground</button> <button id="gclear">clear</button></div>
+  <div id="gresult" class="result"></div>
+ </div>
+ <details class="card" data-tabs="ground">
+  <summary>Rebuild a block of open-world cells</summary>
+  <div class="hint">Stage 100. Starts from the current ground and adds the hills above; at most 4 by 4 cells.</div>
+  <div class="row">cells m <input id="rm0" size="3"> to <input id="rm1" size="3"> n <input id="rn0" size="3"> to <input id="rn1" size="3"></div>
+  <div class="row">blend into old ground over <input id="rblend" size="6" value="1500"> save as <input id="rname" size="9" placeholder="optional"></div>
+  <div class="row"><button id="rbuild" class="primary">build region</button></div>
+  <div id="rresult" class="result"></div>
+ </details>
+
+ <div class="card" data-tabs="land">
+  <h3>Start from an example</h3>
+  <div class="row"><button id="exland" title="One cell of grass and rock hills west of Gran Soren, with forest, tower and doors">hills (1 cell)</button>
+   <button id="excontinent" title="Sixteen cells in the bay east of Gran Soren: generated landmass, mountain range, 600 m tower">continent (16 cells)</button>
+   <button id="exisland" title="A scenery area: an island on two open-sea cells">island (scenery)</button>
+   <button id="exreset">clear form</button></div>
+  <div class="hint">Each fills the form below with a setup that was walked in the game. <b>New land</b> goes on empty cells
+   (orange dashes on the map); a <b>scenery area</b> rebuilds shipped cells nothing walks on (blue dots), where enemies and place names also work.</div>
+ </div>
+ <details class="card" data-tabs="land" open>
+  <summary><span class="step">1</span> Where</summary>
+  <div class="row">first cell <input id="lcell" size="7" placeholder="48m48n"> <button class="pick" data-tool="newcell">pick on map</button>
+   <button id="lcells" title="List the empty cells beside land and the scenery cells">list cells</button></div>
+  <div class="row">block <input id="lcm" size="2" value="1" title="Cells southwards (m)"> south by <input id="lcn" size="2" value="1" title="Cells eastwards (n)"> east <span class="k">(at most 4 by 4; 1 cell = 100 m)</span></div>
+ </details>
+ <details class="card" data-tabs="land" open id="shapecard">
+  <summary><span class="step">2</span> Height and shape</summary>
+  <div class="row">height <input id="lbase" size="7" placeholder="auto" title="Empty: the median of the ground around. For an island or continent give a height about 1,000 under the sea (29,000 near Gran Soren). Scenery areas also take the word border"> fit to the land around over <input id="lblend" size="6" value="3000"></div>
+  <div class="row">shape copied from <input id="lshape" size="7" placeholder="flat" title="A cell with land whose shape the new ground copies; good with its objects"></div>
+  <div class="row"><label title="Generates the hills of a landmass with bays, a mountain range and foothills over the whole block (new land only)"><input type="checkbox" id="lfon"> generate a continent</label>
+   seed <input id="lfseed" size="4" value="1" title="Another seed, another land"> <button id="lfdice" title="Try another seed">🎲</button></div>
+  <div class="row">summit <input id="lfpeak" size="6" value="10000" title="The highest mountain above the base height"> mountains <input id="lfpeaks" size="3" value="9">
+   roughness <input id="lfrough" size="4" value="0.5" title="0 to 1: how many small hills and hollows"></div>
+  <div class="row"><button id="lpreview">preview the shape on the map</button> sea at <input id="lsea" size="6" value="30013" title="Only for the preview: ground below this height is drawn as water"></div>
+  <div id="lpreviewinfo" class="hint">Hills from the Hills card are added on top.</div>
+ </details>
+ <details class="card" data-tabs="land" open>
+  <summary><span class="step">3</span> Surface</summary>
+  <div class="row">material from <input id="ldonor" size="7" placeholder="auto" title="A cell with land whose ground material (and trees, by default) the new land takes. Scenery areas: that cell's grass and rock instead of the area's own"></div>
+  <div class="row"><label><input type="checkbox" id="lmat" checked> grass and rock</label> rock above slope <input id="lrock" size="4" value="0.6"></div>
+  <div class="row"><label title="Without grass and rock: use the donor cell's ground material instead of the neighbouring cell's"><input type="checkbox" id="lgdonor"> one material: the donor's</label>
+   texture repeats <input id="luv" size="4" value="8"></div>
+  <div class="row"><label title="Grass tufts on the gentle ground; needs a shipped cell beside the new cell that has a grass file"><input type="checkbox" id="lgrass"> grass tufts</label> above height <input id="lgrassmin" size="6" placeholder="any"></div>
+  <div class="row" title="Scatters the trees of a shipped cell; needs a shipped cell beside the new cell that holds objects">forest like <input id="lforest" size="7" placeholder="none"> trees a cell <input id="ltrees" size="4" value="120"></div>
+  <div class="row"><label><input type="checkbox" id="lamb" checked> ambient sound and effects</label></div>
+ </details>
+ <details class="card" data-tabs="land">
+  <summary><span class="step">4</span> Tower</summary>
+  <div class="hint">A round tower with a ramp winding up to its top; the ground is levelled under it.</div>
+  <div class="row">at x <input id="ltx" size="7" placeholder="none"> z <input id="ltz" size="7"> <button class="pick" data-tool="tower">pick on map</button></div>
+  <div class="row"><label title="With a generated continent: on its highest point"><input type="checkbox" id="ltsummit"> on the continent's summit</label></div>
+  <div class="row">height <input id="lth" size="6" value="30000" title="30,000 is 300 m; at most 60,000"> radius <input id="ltr" size="5" value="900"></div>
+  <div class="row">stone of <input id="ltscell" size="7" placeholder="rock" title="A shipped cell whose terrain has the wanted material"> <input id="ltstex" size="8" placeholder="texture" title="A word of the texture name that material binds">
+   <button id="ltstone" title="The square paving of 50m61n, which reads as masonry">stone blocks</button></div>
+  <div id="lmoretowers" class="hint"></div>
+ </details>
+ <details class="card" data-tabs="land">
+  <summary><span class="step">5</span> Way in and back</summary>
+  <div class="hint">A box the player walks into (in any stage) takes the party to the arrival spot. No door model is added.</div>
+  <div class="row" title="Switch the map to the stage the door is in, then pick">door in stage <input id="ldstage" size="3" value="100"> size <input id="ldsize" size="4" value="600"> <button class="pick" data-tool="door">pick on map</button></div>
+  <div class="row">x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6" title="The floor under the door"> z <input id="ldz" size="7"> <button id="ldgate" title="Just outside Gran Soren's west gate">west gate</button></div>
+  <div class="row">arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7"> <button class="pick" data-tool="arrive">pick on map</button></div>
+  <div class="row">facing <input id="laang" size="5" placeholder="0" title="Radians; 0 faces south (+z), 1.57 east"> <span class="k">(arrive on a cell next to shipped land)</span></div>
+  <div class="row" title="A second box, on the new land, leading to an existing entry point of a stage">way back at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> <button class="pick" data-tool="back">pick on map</button></div>
+  <div class="row">to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="9"></div>
+ </details>
+ <details class="card" data-tabs="land">
+  <summary><span class="step">6</span> Enemies, objects, names</summary>
+  <div class="row" title="A copy of an enemy set. On new land it must stand on shipped ground beside it; on a scenery area it stands on the area itself">enemy set <input id="lgset" size="3" placeholder="none" title="25 is goblins"> of cell <input id="lgcell" size="7" placeholder="stage-wide" title="Leave empty for a stage-wide set; or a cell and one of its set numbers"></div>
+  <div class="row">at x <input id="lgx" size="7"> z <input id="lgz" size="7"> <button class="pick" data-tool="guard">pick on map</button> <label><input type="checkbox" id="lghour" checked> any hour</label></div>
+  <div class="row" title="Trees, rocks, buildings and lights of that cell, moved onto the new ground; 50m46n and 63m53n have many">objects from <input id="lprop" size="7" placeholder="none"> onto <input id="lpropto" size="7" placeholder="first cell"></div>
+  <div class="row">call it <input id="lplace" size="16" placeholder="optional place name" title="Shows as a banner on scenery areas; not on new land"></div>
+  <div class="row"><label><input type="checkbox" id="lmap"> draw on the world map</label> <label title="A coarse copy of the ground, and a column per tower, in the models drawn from far away"><input type="checkbox" id="lfar"> seen from afar</label></div>
+ </details>
+ <details class="card" data-tabs="land">
+  <summary>Advanced: layouts and waypoints (new land)</summary>
+  <div class="hint">In the game so far, enemies copied onto new land do not appear and its minimap stays blank.</div>
+  <div class="row">enemies from <input id="llot" size="7" placeholder="none"> onto <input id="llotto" size="7" placeholder="first cell"> <button id="llist">list groups</button></div>
+  <div id="lgroups" class="hint"></div>
+  <div class="row"><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>
+  <div class="row"><label><input type="checkbox" id="lway"> waypoints</label> every <input id="lsp" size="4" value="540"> max slope <input id="lslope" size="3" value="1"></div>
+  <div class="row"><label><input type="checkbox" id="lmini" checked> minimap</label> walkable up to slope <input id="lwalk" size="4" value="0.45"></div>
+  <div class="row"><label><input type="checkbox" id="llink" checked> join to the tiles around</label> <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
+ </details>
+ <div class="card" data-tabs="land">
+  <h3><span class="step">7</span> Build</h3>
+  <div class="row">save as <input id="lname" size="12" placeholder="candidate name" title="Saves the result as private/native-trial/candidate_NAME.json for scripts/stage_profile.py"></div>
+  <div class="row"><button id="lbuild" class="primary" title="For empty cells (orange dashes)">build new land</button>
+   <button id="sbuild" class="primary" title="For shipped scenery cells (blue dots), at most four">build scenery area</button></div>
+  <div class="hint">Builds a private candidate and checks it offline; nothing is deployed. A continent takes about 90 seconds.</div>
+  <div id="lresult" class="result"></div>
+ </div>
+
+ <select id="gmode" style="display:none"><option value="off">off</option><option value="area">area</option><option value="hill">hill</option>
+  <option value="newcell">newcell</option><option value="door">door</option><option value="arrive">arrive</option>
+  <option value="back">back</option><option value="guard">guard</option><option value="tower">tower</option></select>
+ </div>
 </div>
-<div id="wrap"><canvas id="c"></canvas></div>
+<div id="wrap"><canvas id="c"></canvas>
+ <div id="mapbuttons"><button id="fitbtn" title="Show the whole stage (F)">fit</button><button id="helpbtn" title="How to use the editor">?</button></div>
+ <div id="toolchip" class="hud"><span id="toolname"></span><button id="toolstop" title="Esc">done</button></div>
+ <div id="busy" class="hud">working…</div>
+ <div id="coords" class="hud">move the mouse over the map</div>
+ <div id="helpline" class="hud">drag: pan · wheel: zoom · click: select · F: fit · Esc: stop a map tool</div>
+ <div id="help" class="card" style="display:none;position:absolute;left:10px;top:44px;max-width:460px;z-index:5">
+  <h3>How to use the editor</h3>
+  <div class="hint"><b>Explore</b> shows what the game's files place where. <b>Objects</b> moves or copies a placement.
+   <b>Sculpt</b> reshapes existing ground with brushes. <b>Ground</b> lays a new floor inside a stage.
+   <b>New land</b> adds land to the open world: pick an example, change what you like, press build.</div>
+  <div class="hint">Buttons marked <span style="color:var(--blue)">pick on map</span> wait for a click on the map and fill the fields beside them.
+   Every build makes a private candidate under <span class="k">private/</span>; to try one in the game run
+   <span class="k">python scripts/stage_profile.py check --candidate NAME</span> and follow docs/MAP_EDITOR.md.</div>
+  <div class="row"><button id="helpclose">close</button></div>
+ </div>
+</div>
 <script>
 const canvas = document.getElementById('c'), wrap = document.getElementById('wrap');
 const ctx = canvas.getContext('2d');
@@ -277,12 +443,18 @@ function draw(){
     ctx.strokeStyle = '#2a2e37'; ctx.strokeRect(sx, sz, s, s);
     if (s > 40){ ctx.fillStyle = '#566070'; ctx.fillText(cell.m+'m'+cell.n, sx+3, sz+12); }
   }
+  // placements: small when zoomed out, faint while building ground or land so the map stays readable
+  const showDots = document.getElementById('dots').checked;
+  const dotSize = view.scale < 0.006 ? 1.3 : view.scale < 0.015 ? 2 : 3;
+  const faint = typeof currentTab === 'string' && (currentTab === 'land' || currentTab === 'ground');
   for (const p of scene.placements){
-    if (p.position[0] === null) continue;
+    if (p.position[0] === null || (!showDots && p !== selected && !p.orig)) continue;
     const [sx, sz] = worldToScreen(p.position[0], p.position[2]);
     if (sx < -8 || sz < -8 || sx > canvas.width+8 || sz > canvas.height+8) continue;
     ctx.fillStyle = colors[p.group] || '#fff';
-    ctx.beginPath(); ctx.arc(sx, sz, p === selected ? 6 : 3, 0, 7); ctx.fill();
+    ctx.globalAlpha = faint && p !== selected ? 0.3 : 1;
+    ctx.beginPath(); ctx.arc(sx, sz, p === selected ? 6 : dotSize, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
     if (p === selected){ ctx.strokeStyle = '#fff'; ctx.stroke(); }
     if (p.orig){
       const [ox, oz] = worldToScreen(p.orig[0], p.orig[2]);
@@ -319,6 +491,7 @@ function draw(){
       if (view.scale > 0.02){ ctx.fillStyle = '#e8ecf2'; ctx.fillText(p.role + ' ' + p.record + ' y ' + Math.round(p.position[1]), sx + 9, sz + 4); }
     }
   }
+  drawRelief();
   drawGround();
   drawLand();
   for (const c of copies){
@@ -571,7 +744,7 @@ canvas.addEventListener('click', e => {
   if (moved) return;
   if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (groundMode() === 'newcell' && scene){ pickLandCell(...screenToWorld(e.offsetX, e.offsetY)); return; }
-  if (['door', 'arrive', 'back', 'guard'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (['door', 'arrive', 'back', 'guard', 'tower'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (copySource && scene){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
     if (copies.length >= 100){ document.getElementById('result').textContent = 'at most 100 copies'; return; }
@@ -783,10 +956,12 @@ function drawLand(){
     ctx.fillStyle = '#7ee787'; ctx.fillText((land.scenery.has(cellName(b.m, b.n)) ? 'scenery area ' : 'new land ') + b.cm + ' x ' + b.cn, ax + 4, az + 14);
   }
 }
-const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies']};
+const LAND_SPOTS = {door: ['ldx', 'ldz', 'way in'], arrive: ['lax', 'laz', 'arrive'], back: ['lbx', 'lbz', 'way back'], guard: ['lgx', 'lgz', 'enemies'], tower: ['ltx', 'ltz', 'tower']};
 async function pickLandSpot(kind, x, z){
   const out = document.getElementById('lresult'), [fx, fz] = LAND_SPOTS[kind];
   document.getElementById(fx).value = Math.round(x); document.getElementById(fz).value = Math.round(z);
+  if (kind === 'tower') document.getElementById('ltsummit').checked = false;
+  if (kind !== 'guard') setTool('off');
   draw();
   if (kind !== 'door' && scene.stage !== 100){ out.textContent = 'this spot is in the open world: load stage 100 to pick it'; return; }
   if (kind === 'guard' && !document.getElementById('lgset').value) document.getElementById('lgset').value = 25;
@@ -812,7 +987,7 @@ function drawLandSpots(){
     if (!isFinite(x) || !isFinite(z)) continue;
     if (kind === 'door' ? parseInt(document.getElementById('ldstage').value) !== scene.stage : scene.stage !== 100) continue;
     const [px, py] = worldToScreen(x, z);
-    ctx.strokeStyle = ctx.fillStyle = kind === 'guard' ? '#ff5d5d' : '#7ee0ff'; ctx.lineWidth = 2;
+    ctx.strokeStyle = ctx.fillStyle = kind === 'guard' ? '#ff5d5d' : kind === 'tower' ? '#ffd866' : '#7ee0ff'; ctx.lineWidth = 2;
     ctx.strokeRect(px - 6, py - 6, 12, 12); ctx.font = '11px sans-serif'; ctx.fillText(label, px + 9, py + 4);
   }
 }
@@ -824,7 +999,7 @@ function pickLandCell(x, z){
     out.textContent = 'first cell ' + name + ': a scenery cell, for "build scenery area"'; draw(); return;
   }
   if (land.built && land.built.has(name)){ out.textContent = name + ' already has land; pick an empty cell or a scenery cell (dotted blue)'; return; }
-  document.getElementById('lcell').value = name;
+  document.getElementById('lcell').value = name; setTool('off');
   if (!document.getElementById('ldonor').value.trim() && land.built){
     const next = [[1,0],[0,1],[-1,0],[0,-1]].map(([a, b]) => cellName(m + a, n + b)).find(c => land.built.has(c));
     if (next) document.getElementById('ldonor').value = next;
@@ -867,7 +1042,7 @@ document.getElementById('sbuild').onclick = async () => {
   if (document.getElementById('lfar').checked) body.far_view = true;
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
-  if (text('ltx') && text('ltz')) body.towers = [{at: [gnum('ltx'), gnum('ltz')], height: gnum('lth') ?? 30000, ...(text('ltscell') && text('ltstex') ? {stone: {cell: text('ltscell'), texture: text('ltstex')}} : {})}];
+  { const towers = towersFromForm(); if (towers.length) body.towers = towers; }
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -876,6 +1051,7 @@ document.getElementById('sbuild').onclick = async () => {
     if (door.center.some(v => v === null || v === undefined)){ out.textContent = 'the way in needs x, y and z of the door (y is the floor there)'; return; }
     body.entrance = {door};
     if (text('lax') && text('laz')) body.entrance.arrive = [gnum('lax'), gnum('laz')];
+    if (text('laang')) body.entrance.angle = gnum('laang');
     if (text('lbx') && text('lbz')) body.entrance.back = {at: [gnum('lbx'), gnum('lbz')], to_stage: parseInt(text('lbstage')) || 100, to_entry: parseInt(text('lbentry')) || 0};
   }
   out.textContent = 'building… (can take a minute)';
@@ -886,6 +1062,11 @@ document.getElementById('sbuild').onclick = async () => {
   const own = res.archives.filter(a => res.cells.some(c => a.target.endsWith('st100_' + c + '.arc')));
   out.innerHTML = `<div>scenery area on ${res.cells.map(esc).join(', ')}</div>` +
     res.archives.map(a => `<div>${esc(a.target.split('/').pop())}: check ${esc(a.verdict)}</div>`).join('') +
+    (false ? `<div>continent of ${res.landform.hills} generated hills, summit at ${res.landform.summit.map(Math.round).join(', ')}</div>` : '') +
+    (res.towers || []).map(w => `<div>tower on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}, ${w.ramp_turns} turns of ramp</div>`).join('') +
+    (res.forest || []).filter(f => f.trees).map(f => `<div>forest on ${esc(f.cell)}: ${f.trees} trees</div>`).join('') +
+    (res.grass || []).filter(g => g.tufts).map(g => `<div>grass on ${esc(g.cell)}: ${g.tufts} tufts</div>`).join('') +
+    ((res.far_view || []).length ? `<div>seen from afar: added to ${res.far_view.length} distant models</div>` : '') +
     (res.region_models_lowered.length ? `<div>region models lowered under the new ground: ${res.region_models_lowered.map(a => esc(a.target.split('/').pop())).join(', ')}</div>` : '') +
     (res.entrance ? `<div>way in: door ${res.entrance.door.record} of stage ${res.entrance.door.stage} to new entry point ${res.entrance.arrival.record} at ${res.entrance.arrival.position.map(Math.round).join(', ')}` +
       (res.entrance.back ? `; way back: door ${res.entrance.back.door.record} to stage ${res.entrance.back.door.to_stage} entry ${res.entrance.back.door.to_entry}` : '') + '</div>' : '') +
@@ -934,10 +1115,11 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
+  { const form = landformFromForm(); if (form) body.landform = form; }
   if (document.getElementById('lfar').checked) body.far_view = true;
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
-  if (text('ltx') && text('ltz')) body.towers = [{at: [gnum('ltx'), gnum('ltz')], height: gnum('lth') ?? 30000, ...(text('ltscell') && text('ltstex') ? {stone: {cell: text('ltscell'), texture: text('ltstex')}} : {})}];
+  { const towers = towersFromForm(); if (towers.length) body.towers = towers; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
     const size = gnum('ldsize') ?? 600;
@@ -945,6 +1127,7 @@ document.getElementById('lbuild').onclick = async () => {
     if (door.center.some(v => v === null || v === undefined)){ out.textContent = 'the way in needs x, y and z of the door (y is the floor there)'; return; }
     body.entrance = {door};
     if (text('lax') && text('laz')) body.entrance.arrive = [gnum('lax'), gnum('laz')];
+    if (text('laang')) body.entrance.angle = gnum('laang');
     if (text('lbx') && text('lbz')) body.entrance.back = {at: [gnum('lbx'), gnum('lbz')], to_stage: parseInt(text('lbstage')) || 100, to_entry: parseInt(text('lbentry')) || 0};
   }
   if (!/^\\d\\dm\\d\\dn$/.test(body.cell) || !/^\\d\\dm\\d\\dn$/.test(body.donor_cell)){ out.textContent = 'give the first cell and the material cell, like 48m48n'; return; }
@@ -956,6 +1139,11 @@ document.getElementById('lbuild').onclick = async () => {
   const ids = res.cells.map(c => c.repacked_archive_id).join(',');
   out.innerHTML = res.cells.map(c => `<div>${esc(c.cell)}: check ${esc(c.verdict)}</div>`).join('') +
     `<div>height ${Math.round(res.heights.min)} to ${Math.round(res.heights.max)}; fitted to ${(res.heights.edge_blend?.joined || []).map(esc).join(', ') || 'no land'}</div>` +
+    (res.landform ? `<div>continent of ${res.landform.hills} generated hills, summit at ${res.landform.summit.map(Math.round).join(', ')}</div>` : '') +
+    (res.towers || []).map(w => `<div>tower on ${esc(w.cell)}: foot ${Math.round(w.foot)}, top ${Math.round(w.top)}, ${w.ramp_turns} turns of ramp</div>`).join('') +
+    (res.forest || []).filter(f => f.trees).map(f => `<div>forest on ${esc(f.cell)}: ${f.trees} trees</div>`).join('') +
+    (res.grass || []).filter(g => g.tufts).map(g => `<div>grass on ${esc(g.cell)}: ${g.tufts} tufts</div>`).join('') +
+    ((res.far_view || []).length ? `<div>seen from afar: added to ${res.far_view.length} distant models</div>` : '') +
     (res.layouts || []).map(l => `<div>enemies on ${esc(l.cell)}: ${l.entries.map(e => esc(e.entry) + ' (' + e.records.length + ')').join(', ')}</div>`).join('') +
     (res.props || []).map(p => `<div>objects on ${esc(p.cell)}: ${p.records} records in ${p.layouts.length} layouts, ${p.resources} resources</div>`).join('') +
     ((res.map_tiles || []).length ? `<div>world map tiles redrawn: ${res.map_tiles.map(t => t.tile.join('-')).join(', ')}</div>` : '') +
@@ -973,6 +1161,187 @@ document.getElementById('lbuild').onclick = async () => {
     `<div><a target="_blank" style="color:#7ee0ff" href="/3d?stage=100&cell=${esc(res.cells[0].cell)}&candidate=${esc(ids)}">view in 3D</a></div>` +
     '<div>private only — nothing deployed; this build has not been seen in the game</div>';
 };
+
+// ---- editor shell: tabs, map tools, heads-up display, examples, shape preview ----
+var currentTab = 'explore';
+const TOOL_NAMES = {area: 'drag the new ground area on the map', hill: 'click the map to add hills',
+  newcell: 'click the first cell of the new land', door: 'click where the way-in door goes',
+  arrive: 'click where the party arrives', back: 'click where the way back goes',
+  guard: 'click where the enemies stand', tower: 'click where the tower stands'};
+function setTool(mode){
+  document.getElementById('gmode').value = mode;
+  for (const b of document.querySelectorAll('button.pick')) b.classList.toggle('on', b.dataset.tool === mode);
+  const chip = document.getElementById('toolchip');
+  chip.style.display = mode === 'off' ? 'none' : 'block';
+  document.getElementById('toolname').textContent = TOOL_NAMES[mode] || '';
+  canvas.classList.toggle('tool', mode !== 'off' || brushMode());
+  draw();
+}
+for (const b of document.querySelectorAll('button.pick'))
+  b.onclick = () => setTool(groundMode() === b.dataset.tool ? 'off' : b.dataset.tool);
+document.getElementById('toolstop').onclick = () => setTool('off');
+function showTab(name){
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === name);
+  for (const el of document.querySelectorAll('[data-tabs]'))
+    el.classList.toggle('tabhide', !el.dataset.tabs.split(' ').includes(name));
+  document.getElementById('brushmode').checked = name === 'sculpt';
+  document.getElementById(name === 'land' ? 'shapecard' : 'areacard').after(document.getElementById('hillcard'));
+  currentTab = name;
+  setTool('off');
+  if (name === 'land' && scene && scene.stage !== 100 && document.getElementById('lresult').textContent === '')
+    document.getElementById('lresult').textContent = 'New land is built in the open world: switch the map to stage 100.';
+}
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => showTab(b.dataset.tab);
+document.getElementById('fitbtn').onclick = () => { fit(); draw(); };
+document.getElementById('helpbtn').onclick = () => {
+  const h = document.getElementById('help'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
+document.getElementById('helpclose').onclick = () => { document.getElementById('help').style.display = 'none'; };
+document.getElementById('hclear').onclick = () => { ground.hills.length = 0; showHills(); draw(); };
+window.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'Escape') setTool('off');
+  if (e.key === 'f' || e.key === 'F'){ fit(); draw(); }
+});
+canvas.addEventListener('mousemove', e => {
+  const [x, z] = screenToWorld(e.offsetX, e.offsetY);
+  let text = 'x ' + Math.round(x) + '   z ' + Math.round(z);
+  if (scene && scene.stage === 100){
+    const [m, n] = cellAt(x, z), name = cellName(m, n);
+    text += '   cell ' + name + (land.scenery.has(name) ? ' (scenery)' : land.built ? (land.built.has(name) ? '' : ' (empty)') : '');
+  }
+  document.getElementById('coords').textContent = text;
+});
+// results that start with "refused" or "unavailable" show as errors
+for (const el of document.querySelectorAll('.result'))
+  new MutationObserver(() => el.classList.toggle('err', /^(refused|unavailable|not saved)/.test(el.textContent)))
+    .observe(el, {childList: true, characterData: true, subtree: true});
+// a busy marker while anything is being built
+(() => {
+  const plain = window.fetch, chip = document.getElementById('busy');
+  let running = 0, since = 0, timer = null;
+  window.fetch = async (url, options) => {
+    const slow = options && options.method === 'POST';
+    if (slow && !running++){
+      since = Date.now(); chip.style.display = 'block';
+      timer = setInterval(() => { chip.textContent = 'working… ' + Math.round((Date.now() - since) / 1000) + ' s'; }, 500);
+    }
+    try { return await plain(url, options); }
+    finally { if (slow && !--running){ clearInterval(timer); chip.style.display = 'none'; chip.textContent = 'working…'; } }
+  };
+})();
+
+// the land form: more towers than the form's one, the continent generator, examples
+land.moreTowers = []; land.relief = null;
+const setv = (id, v) => { document.getElementById(id).value = v === null || v === undefined ? '' : v; };
+const setc = (id, v) => { document.getElementById(id).checked = Boolean(v); };
+function showMoreTowers(){
+  const el = document.getElementById('lmoretowers');
+  el.innerHTML = land.moreTowers.map((t, i) => `also a tower at ${esc(Array.isArray(t.at) ? t.at.join(', ') : t.at)}, ` +
+    `height ${esc(t.height ?? 30000)} <button data-more="${i}">remove</button>`).join('<br>');
+  for (const b of el.querySelectorAll('button'))
+    b.onclick = () => { land.moreTowers.splice(parseInt(b.dataset.more), 1); showMoreTowers(); draw(); };
+}
+function landformFromForm(){
+  if (!document.getElementById('lfon').checked) return null;
+  return {kind: 'continent', seed: parseInt(document.getElementById('lfseed').value) || 0, peak: gnum('lfpeak') ?? 10000,
+    peaks: parseInt(document.getElementById('lfpeaks').value) || 0, roughness: gnum('lfrough') ?? 0.5};
+}
+function towersFromForm(){
+  const text = id => document.getElementById(id).value.trim();
+  const summit = document.getElementById('ltsummit').checked;
+  const towers = [];
+  if (summit || (text('ltx') && text('ltz'))){
+    const tower = {at: summit ? 'summit' : [gnum('ltx'), gnum('ltz')], height: gnum('lth') ?? 30000};
+    if (gnum('ltr') !== null && gnum('ltr') !== 900) tower.radius = gnum('ltr');
+    if (text('ltscell') && text('ltstex')) tower.stone = {cell: text('ltscell'), texture: text('ltstex')};
+    towers.push(tower);
+  }
+  return towers.concat(land.moreTowers);
+}
+function fillLandForm(spec, scenery){
+  const e = spec.entrance || {}, door = e.door || {}, back = e.back || {}, g = (spec.guards || [])[0] || {};
+  const towers = spec.towers || [], t = towers[0] || {}, f = spec.landform, forest = spec.forest;
+  setv('lcell', spec.cell); setv('lcm', spec.cells_m || 1); setv('lcn', spec.cells_n || 1);
+  setv('lbase', spec.base_height); setv('lblend', spec.edge_blend ?? (scenery ? 2500 : 3000)); setv('lshape', spec.shape_from);
+  setc('lfon', f); if (f){ setv('lfseed', f.seed ?? 1); setv('lfpeak', f.peak ?? 10000); setv('lfpeaks', f.peaks ?? 9); setv('lfrough', f.roughness ?? 0.5); }
+  ground.hills.length = 0; for (const h of spec.hills || []) ground.hills.push({...h}); showHills();
+  setv('ldonor', scenery ? spec.ground_from : spec.donor_cell); setc('lmat', spec.materials === 'auto'); setv('lrock', spec.slope ?? 0.6);
+  setc('lgdonor', spec.ground === 'donor'); setv('luv', spec.uv_repeat ?? 8); setc('lamb', spec.ambience);
+  setc('lgrass', spec.grass); setv('lgrassmin', spec.grass && spec.grass.min_height);
+  setv('lforest', forest ? (forest.like || spec.donor_cell || '') : ''); setv('ltrees', (forest && forest.trees) || 120);
+  setc('ltsummit', t.at === 'summit'); setv('ltx', Array.isArray(t.at) ? t.at[0] : ''); setv('ltz', Array.isArray(t.at) ? t.at[1] : '');
+  setv('lth', t.height ?? 30000); setv('ltr', t.radius ?? 900); setv('ltscell', t.stone && t.stone.cell); setv('ltstex', t.stone && t.stone.texture);
+  land.moreTowers = towers.slice(1); showMoreTowers();
+  setv('ldstage', door.stage ?? 100); setv('ldsize', door.size ? door.size[0] : 600);
+  setv('ldx', door.center && door.center[0]); setv('ldy', door.center && door.center[1]); setv('ldz', door.center && door.center[2]);
+  setv('lax', e.arrive && e.arrive[0]); setv('laz', e.arrive && e.arrive[1]); setv('laang', e.angle);
+  setv('lbx', back.at && back.at[0]); setv('lbz', back.at && back.at[1]); setv('lbstage', back.to_stage ?? 100); setv('lbentry', back.to_entry ?? 9);
+  setv('lgset', g.set); setv('lgcell', g.cell); setv('lgx', g.at && g.at[0]); setv('lgz', g.at && g.at[1]); setc('lghour', g.any_hour ?? true);
+  const prop = (spec.props || [])[0] || {};
+  setv('lprop', prop.donor); setv('lpropto', prop.cell);
+  setv('lplace', spec.name && (spec.name.text || spec.name)); setc('lmap', spec.map); setc('lfar', spec.far_view);
+  setc('lway', spec.waypoints); setv('llot', ''); document.getElementById('lgroups').textContent = '';
+  land.relief = null; document.getElementById('lpreviewinfo').textContent = 'Hills from the Hills card are added on top.';
+  for (const d of document.querySelectorAll('details[data-tabs="land"]')) d.open = true;
+  const b = landBlock();
+  if (b && scene && scene.stage === 100){
+    view.x = 10000 * (b.n - 50 + b.cn / 2); view.z = 10000 * (b.m - 50 + b.cm / 2);
+    view.scale = Math.min(canvas.width, canvas.height) / (10000 * (Math.max(b.cm, b.cn) + 3));
+  }
+  draw();
+}
+async function loadExample(kind){
+  const out = document.getElementById('lresult');
+  try {
+    const res = await (await fetch('/api/examples')).json();
+    fillLandForm(res[kind], kind === 'island');
+    out.textContent = kind === 'island' ? 'Island example loaded: press "build scenery area".'
+      : 'Example loaded: press "preview the shape on the map" or "build new land".';
+  } catch (err) { out.textContent = 'unavailable: the examples could not be read'; }
+}
+document.getElementById('exland').onclick = () => loadExample('land');
+document.getElementById('excontinent').onclick = () => loadExample('continent');
+document.getElementById('exisland').onclick = () => loadExample('island');
+document.getElementById('exreset').onclick = () => { fillLandForm({materials: 'auto', ambience: true}, false); document.getElementById('lresult').textContent = ''; };
+document.getElementById('lfdice').onclick = () => {
+  setv('lfseed', 1 + Math.floor(Math.random() * 9999)); setc('lfon', true); document.getElementById('lpreview').click(); };
+document.getElementById('ltstone').onclick = () => { setv('ltscell', '50m61n'); setv('ltstex', 'stone10'); };
+document.getElementById('ldgate').onclick = () => { setv('ldstage', 100); setv('ldx', 26268); setv('ldy', 32100); setv('ldz', 59347); setv('ldsize', 800); draw(); };
+document.getElementById('lpreview').onclick = async () => {
+  const info = document.getElementById('lpreviewinfo'), b = landBlock();
+  if (!b){ info.textContent = 'give the first cell (step 1) before the preview'; return; }
+  info.textContent = 'drawing the shape…';
+  const body = {cell: cellName(b.m, b.n), cells_m: b.cm, cells_n: b.cn, base_height: gnum('lbase') ?? 0, hills: ground.hills,
+    landform: landformFromForm(), sea: gnum('lsea')};
+  const r = await fetch('/api/relief', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Viewer-Token': '__TOKEN__'}, body: JSON.stringify(body)});
+  const res = await r.json();
+  if (!r.ok){ info.textContent = 'refused: ' + (res.message || res.error); return; }
+  const img = new Image();
+  img.onload = () => { land.relief = {img, m: b.m, n: b.n, cm: b.cm, cn: b.cn, summit: res.summit}; draw(); };
+  img.src = 'data:image/png;base64,' + res.png;
+  info.textContent = `height ${Math.round(res.min)} to ${Math.round(res.max)}; ${Math.round(res.land_share * 100)}% above the sea` +
+    (res.summit ? `; summit at ${Math.round(res.summit[0])}, ${Math.round(res.summit[1])}` : '') +
+    '. Green is gentle ground, grey is rock, blue is under the sea. The fit to the land around is not shown.';
+};
+function drawRelief(){
+  const r = land.relief;
+  if (!r || !scene || scene.stage !== 100) return;
+  const [ax, az] = worldToScreen(10000 * (r.n - 50), 10000 * (r.m - 50));
+  const [bx, bz] = worldToScreen(10000 * (r.n - 50 + r.cn), 10000 * (r.m - 50 + r.cm));
+  ctx.save(); ctx.globalAlpha = 0.92; ctx.imageSmoothingEnabled = true; ctx.drawImage(r.img, ax, az, bx - ax, bz - az); ctx.restore();
+  if (r.summit && document.getElementById('ltsummit').checked){
+    const [sx, sz] = worldToScreen(r.summit[0], r.summit[1]);
+    ctx.strokeStyle = ctx.fillStyle = '#ffd866'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sz, 7, 0, 7); ctx.stroke(); ctx.fillText('tower (summit)', sx + 10, sz + 4);
+  }
+  for (const t of land.moreTowers){
+    if (!Array.isArray(t.at)) continue;
+    const [sx, sz] = worldToScreen(t.at[0], t.at[1]);
+    ctx.strokeStyle = ctx.fillStyle = '#ffd866'; ctx.beginPath(); ctx.arc(sx, sz, 5, 0, 7); ctx.stroke(); ctx.fillText('tower', sx + 8, sz + 4);
+  }
+}
+showTab('explore');
 
 async function load(stage){
   document.getElementById('status').textContent = 'loading stage ' + stage + '…';
@@ -993,11 +1362,12 @@ async function load(stage){
   const sel = document.getElementById('stage');
   for (const s of stages){
     const option = document.createElement('option');
-    option.value = s; option.textContent = 'stage ' + s;
+    option.value = s; option.textContent = 'stage ' + s + (s === 100 ? ' (open world)' : '');
     sel.appendChild(option);
   }
   sel.onchange = () => load(parseInt(sel.value));
   document.getElementById('tiles').onchange = () => draw();
+  document.getElementById('dots').onchange = () => draw();
   document.getElementById('starts').onchange = () => draw();
   document.getElementById('areas').onchange = () => draw();
   document.getElementById('nav').onchange = async e => {
@@ -1032,7 +1402,14 @@ async function load(stage){
     draw();
   };
   resize();
-  if (stages.length) { sel.value = stages.includes(700) ? 700 : stages[0]; load(parseInt(sel.value)); }
+  // a link may open a tab and an example: /#tab=land&example=continent&preview=1
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (stages.length) { sel.value = stages.includes(100) ? 100 : stages[0]; await load(parseInt(sel.value)); }
+  if (hash.get('tab')) showTab(hash.get('tab'));
+  if (['land', 'continent', 'island'].includes(hash.get('example'))){
+    await loadExample(hash.get('example'));
+    if (hash.get('preview')) document.getElementById('lpreview').click();
+  }
 })();
 </script>
 """
@@ -1380,6 +1757,8 @@ def new_land_request(body):
         "towers": body["towers"] if isinstance(body.get("towers"), list) else None,
         "far_view": body.get("far_view") is True,
     }
+    if isinstance(body.get("landform"), dict):
+        spec["landform"] = body["landform"]
     entrance = body.get("entrance")
     if entrance is not None:
         if not isinstance(entrance, dict) or not isinstance(entrance.get("door"), dict):
@@ -1445,6 +1824,76 @@ def new_land_request(body):
             result["record"] = name
     print(f"new land built: {len(result['archives'])} archives")
     return result
+
+
+def load_examples():
+    """The specs the example scripts print: one cell of new land, the continent, the island scenery area."""
+    import importlib.util
+
+    found = {}
+    for script, names in (("new_land", {"land": "EXAMPLE", "continent": "CONTINENT"}), ("scenery_area", {"island": "ISLAND"})):
+        module_spec = importlib.util.spec_from_file_location(f"_example_{script}", ROOT / "scripts" / f"{script}.py")
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        for key, name in names.items():
+            found[key] = getattr(module, name)
+    return found
+
+
+def relief_request(body):
+    """A shaded picture of the ground a land form would have: base height, hills and a generated landform."""
+    import base64
+
+    from ddda_mcp.landforms import continent, hill_height
+    from ddda_mcp.new_cells import check_hills, parse_cell
+
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    m, n = parse_cell(body.get("cell"))
+    cm, cn = body.get("cells_m", 1), body.get("cells_n", 1)
+    if type(cm) is not int or type(cn) is not int or not (1 <= cm <= 4 and 1 <= cn <= 4):
+        raise ToolFailure("invalid_parameters", "The block is 1 to 4 cells each way.")
+    base, sea = body.get("base_height") or 0.0, body.get("sea")
+    for value in (base, 0.0 if sea is None else sea):
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+            raise ToolFailure("invalid_parameters", "Heights are finite numbers.")
+    hills = body.get("hills") or []
+    if not isinstance(hills, list) or not all(isinstance(h, dict) for h in hills) or len(hills) > 64:
+        raise ToolFailure("invalid_parameters", "Hills are up to 64 objects.")
+    check_hills(hills)
+    x0, z0, sx, sz = 10000.0 * (n - 50), 10000.0 * (m - 50), 10000.0 * cn, 10000.0 * cm
+    summit = None
+    if isinstance(body.get("landform"), dict):
+        made, summit = continent((x0, z0), (sx, sz), {k: v for k, v in body["landform"].items() if k != "kind"})
+        hills = made + hills
+    per = 36
+    w, h = per * cn + 1, per * cm + 1
+    grid = [[base + hill_height(hills, x0 + sx * c / (w - 1), z0 + sz * r / (h - 1)) for c in range(w)] for r in range(h)]
+    step = sx / (w - 1)
+    out = bytearray()
+    above = 0
+    for r in range(h):
+        for c in range(w):
+            y = grid[r][c]
+            if sea is not None and y < sea:
+                depth = min(1.0, (sea - y) / 1200.0)
+                out += bytes((int(52 - 24 * depth), int(104 - 44 * depth), int(150 - 40 * depth), 255))
+                continue
+            above += 1
+            dx = (grid[r][min(w - 1, c + 1)] - grid[r][max(0, c - 1)]) / (2 * step)
+            dz = (grid[min(h - 1, r + 1)][c] - grid[max(0, r - 1)][c]) / (2 * step)
+            light = max(0.3, min(1.15, 0.8 - 0.8 * dx - 0.5 * dz))
+            colour = (124, 118, 110) if math.hypot(dx, dz) > 0.5 else (84, 142, 70)
+            out += bytes((*(min(255, int(v * light)) for v in colour), 255))
+    flat = [v for row in grid for v in row]
+    return {
+        "png": base64.b64encode(png(w, h, bytes(out))).decode(),
+        "min": min(flat),
+        "max": max(flat),
+        "land_share": above / len(flat),
+        "summit": None if summit is None else list(summit),
+        "hills": len(hills),
+    }
 
 
 def scenery_area_request(body):
@@ -1608,6 +2057,8 @@ class Handler(BaseHTTPRequestHandler):
                     assets = Assets(CONFIG, Artifacts(CONFIG))
                     found = candidate_points(assets, match.group(1).split(","))
                 return self.send(200, json.dumps(found).encode())
+            if self.path == "/api/examples":
+                return self.send(200, json.dumps(load_examples()).encode())
             if self.path == "/api/world_cells":
                 return self.send(200, json.dumps(world_cells(CONFIG)).encode())
             match = re.fullmatch(r"/api/lot_entries/([0-9]{2}m[0-9]{2}n)", self.path)
@@ -1702,7 +2153,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802 (stdlib API name)
         # The page embeds a per-run token; other origins cannot read it, so they cannot post.
-        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/scenery_area") or not secrets.compare_digest(
+        if not self.local_host() or self.path not in ("/api/candidate", "/api/sculpt", "/api/new_ground", "/api/new_region", "/api/new_land", "/api/relief", "/api/scenery_area") or not secrets.compare_digest(
             self.headers.get("X-Viewer-Token", ""), TOKEN
         ):
             return self.send(403, b'{"error":"forbidden"}')
@@ -1719,6 +2170,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, json.dumps(new_region(body)).encode())
             if self.path == "/api/scenery_area":
                 return self.send(200, json.dumps(scenery_area_request(body)).encode())
+            if self.path == "/api/relief":
+                return self.send(200, json.dumps(relief_request(body)).encode())
             if self.path == "/api/new_land":
                 return self.send(200, json.dumps(new_land_request(body)).encode())
             moves, copies = body.get("moves"), body.get("copies", [])

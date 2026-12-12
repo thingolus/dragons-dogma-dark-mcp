@@ -11,6 +11,8 @@ pre-existing, so only what an edit introduced stands out. Everything here
 is structural evidence; it cannot show that the engine accepts a file.
 """
 
+import copy
+import hashlib
 import math
 from collections import Counter
 
@@ -201,6 +203,10 @@ CHECKS = {
 BOX_ROLE = {"mod": "models", "sbc": "collision", "nav": "navigation", "lot": "placements"}
 
 
+_ENTRY_CHECKS: dict = {}
+MAX_ENTRY_CHECKS = 50000
+
+
 def scan_archive(raw, cell_local=False):
     """Check every reviewed entry; returns per-entry stats, findings and role bounds.
 
@@ -221,9 +227,26 @@ def scan_archive(raw, cell_local=False):
         if fmt is None:
             unreviewed += 1
             continue
-        payload = unpack_entry(raw, row)
+        # A build re-checks the same archives step after step with a few entries changed; an
+        # entry's result depends only on its bytes, so it is kept by the hash of its stored bytes.
+        stored = raw[row["offset"] : row["offset"] + row["packed_size"]]
+        memo = (fmt, row["size"], hashlib.blake2b(stored, digest_size=16).digest())
         try:
-            stats, found, box = CHECKS[fmt](payload)
+            cached = _ENTRY_CHECKS.get(memo)
+            if cached is None:
+                payload = unpack_entry(raw, row)
+                stats, found, box = CHECKS[fmt](payload)
+                extra = None
+                if fmt == "mod":
+                    extra = parse_mod(payload)["materials"]
+                elif fmt == "mrl":
+                    extra = {m["name_hash"] for m in parse_mrl(payload)["materials"]}
+                if len(_ENTRY_CHECKS) >= MAX_ENTRY_CHECKS:
+                    _ENTRY_CHECKS.clear()
+                _ENTRY_CHECKS[memo] = (stats, found, box, extra)
+            else:
+                stats, found, box, extra = cached
+            stats = copy.deepcopy(stats)
         except ToolFailure as exc:
             findings.append(
                 {"severity": "error", "code": "entry_refused", "entry": row["index"], "name": row["name"], "format": fmt, "detail": f"{exc.code}: {exc}"[:200]}
@@ -233,9 +256,9 @@ def scan_archive(raw, cell_local=False):
         checked[fmt] += 1
         record["stats"] = stats
         if fmt == "mod":
-            model_materials[row["name"]] = (row["index"], parse_mod(payload)["materials"])
+            model_materials[row["name"]] = (row["index"], extra)
         elif fmt == "mrl":
-            material_hashes[row["name"]] = {m["name_hash"] for m in parse_mrl(payload)["materials"]}
+            material_hashes[row["name"]] = extra
         if box is not None and fmt in BOX_ROLE:
             boxes[BOX_ROLE[fmt]] = _union(boxes.get(BOX_ROLE[fmt]), box)
         for severity, code, detail in found:

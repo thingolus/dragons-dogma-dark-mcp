@@ -261,26 +261,72 @@ def _to565(color):
 
 def _endpoints(pixels):
     """Ends of the block's colours along their principal axis (power iteration on the covariance)."""
-    mean = [sum(p[c] for p in pixels) / 16 for c in range(3)]
-    cov = [[sum((p[i] - mean[i]) * (p[j] - mean[j]) for p in pixels) for j in range(3)] for i in range(3)]
+    # One pass with plain arithmetic: this runs for every distinct 4 by 4 block of every mip.
+    sr = sg = sb = 0
+    lo_r = lo_g = lo_b = 255
+    hi_r = hi_g = hi_b = 0
+    for r, g, b in pixels:
+        sr += r
+        sg += g
+        sb += b
+        if r < lo_r:
+            lo_r = r
+        if r > hi_r:
+            hi_r = r
+        if g < lo_g:
+            lo_g = g
+        if g > hi_g:
+            hi_g = g
+        if b < lo_b:
+            lo_b = b
+        if b > hi_b:
+            hi_b = b
+    mr, mg, mb = sr / 16, sg / 16, sb / 16
+    if hi_r == lo_r and hi_g == lo_g and hi_b == lo_b:
+        flat = (round(mr), round(mg), round(mb))
+        return flat, flat
+    crr = crg = crb = cgg = cgb = cbb = 0.0
+    for r, g, b in pixels:
+        dr, dg, db = r - mr, g - mg, b - mb
+        crr += dr * dr
+        crg += dr * dg
+        crb += dr * db
+        cgg += dg * dg
+        cgb += dg * db
+        cbb += db * db
     # Start along the widest channel range, signed by covariance with that channel, so the
     # iteration cannot begin orthogonal to the answer (as (1, 1, 1) is for red against blue).
-    spread = [max(p[c] for p in pixels) - min(p[c] for p in pixels) for c in range(3)]
+    spread = (hi_r - lo_r, hi_g - lo_g, hi_b - lo_b)
     main = spread.index(max(spread))
-    axis = [spread[c] * (1.0 if cov[main][c] >= 0 else -1.0) for c in range(3)]
+    row = ((crr, crg, crb), (crg, cgg, cgb), (crb, cgb, cbb))[main]
+    ax = spread[0] if row[0] >= 0 else -spread[0]
+    ay = spread[1] if row[1] >= 0 else -spread[1]
+    az = spread[2] if row[2] >= 0 else -spread[2]
     for _ in range(8):
-        axis = [sum(cov[i][j] * axis[j] for j in range(3)) for i in range(3)]
-        norm = max(abs(v) for v in axis)
+        nx = crr * ax + crg * ay + crb * az
+        ny = crg * ax + cgg * ay + cgb * az
+        nz = crb * ax + cgb * ay + cbb * az
+        norm = max(abs(nx), abs(ny), abs(nz))
         if norm < 1e-9:
-            return tuple(round(m) for m in mean), tuple(round(m) for m in mean)
-        axis = [v / norm for v in axis]
-    length = sum(v * v for v in axis) ** 0.5
-    axis = [v / length for v in axis]
-    proj = [sum((p[c] - mean[c]) * axis[c] for c in range(3)) for p in pixels]
-    hi, lo = max(proj), min(proj)
+            flat = (round(mr), round(mg), round(mb))
+            return flat, flat
+        ax, ay, az = nx / norm, ny / norm, nz / norm
+    length = (ax * ax + ay * ay + az * az) ** 0.5
+    ax, ay, az = ax / length, ay / length, az / length
+    hi = lo = None
+    for r, g, b in pixels:
+        proj = (r - mr) * ax + (g - mg) * ay + (b - mb) * az
+        if hi is None or proj > hi:
+            hi = proj
+        if lo is None or proj < lo:
+            lo = proj
 
     def point(t):
-        return tuple(max(0, min(255, round(mean[c] + axis[c] * t))) for c in range(3))
+        return (
+            max(0, min(255, round(mr + ax * t))),
+            max(0, min(255, round(mg + ay * t))),
+            max(0, min(255, round(mb + az * t))),
+        )
 
     return point(hi), point(lo)
 
@@ -293,17 +339,24 @@ def _color_block(pixels):
         c0, c1 = c1, c0
     if c0 == c1:
         return struct.pack("<HHI", c0, c1, 0)
-    first, second = rgb565(c0), rgb565(c1)
-    palette = [
-        first,
-        second,
-        tuple((2 * a + b) // 3 for a, b in zip(first, second, strict=True)),
-        tuple((a + 2 * b) // 3 for a, b in zip(first, second, strict=True)),
-    ]
+    (r0, g0, b0), (r1, g1, b1) = rgb565(c0), rgb565(c1)
+    r2, g2, b2 = (2 * r0 + r1) // 3, (2 * g0 + g1) // 3, (2 * b0 + b1) // 3
+    r3, g3, b3 = (r0 + 2 * r1) // 3, (g0 + 2 * g1) // 3, (b0 + 2 * b1) // 3
     indices = 0
-    for i, p in enumerate(pixels):
-        best = min(range(4), key=lambda k: sum((p[c] - palette[k][c]) ** 2 for c in range(3)))
-        indices |= best << (2 * i)
+    shift = 0
+    for r, g, b in pixels:
+        best, least = 0, (r - r0) ** 2 + (g - g0) ** 2 + (b - b0) ** 2
+        d = (r - r1) ** 2 + (g - g1) ** 2 + (b - b1) ** 2
+        if d < least:
+            best, least = 1, d
+        d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2
+        if d < least:
+            best, least = 2, d
+        d = (r - r3) ** 2 + (g - g3) ** 2 + (b - b3) ** 2
+        if d < least:
+            best = 3
+        indices |= best << shift
+        shift += 2
     return struct.pack("<HHI", c0, c1, indices)
 
 
@@ -322,23 +375,31 @@ def encode_bc(w, h, rgba, bc3=False):
     """BC1 (or BC3 with alpha) blocks for an RGBA image; edge blocks repeat the last row and column."""
     out = bytearray()
     colour_blocks, alpha_blocks = {}, {}  # identical blocks (flat areas, masks) are encoded once
+    view = bytes(rgba)
+    whole = w // 4  # blocks of a row that lie fully inside the image
     for by in range((h + 3) // 4):
+        rows = [min(by * 4 + k, h - 1) * w * 4 for k in range(4)]
         for bx in range((w + 3) // 4):
-            pixels, alphas = [], []
-            for i in range(16):
-                x, y = min(bx * 4 + i % 4, w - 1), min(by * 4 + i // 4, h - 1)
-                at = (y * w + x) * 4
-                pixels.append(tuple(rgba[at : at + 3]))
-                alphas.append(rgba[at + 3])
+            if bx < whole:
+                at = bx * 16
+                raw = b"".join(view[row + at : row + at + 16] for row in rows)
+            else:  # the edge: repeat the last column
+                raw = b"".join(
+                    view[row + min(bx * 4 + k, w - 1) * 4 : row + min(bx * 4 + k, w - 1) * 4 + 4]
+                    for row in rows
+                    for k in range(4)
+                )
             if bc3:
-                key = tuple(alphas)
+                key = raw[3::4]
                 if key not in alpha_blocks:
-                    alpha_blocks[key] = _alpha_block(alphas)
+                    alpha_blocks[key] = _alpha_block(list(key))
                 out += alpha_blocks[key]
-            key = tuple(pixels)
-            if key not in colour_blocks:
-                colour_blocks[key] = _color_block(pixels)
-            out += colour_blocks[key]
+            block = colour_blocks.get(raw)
+            if block is None:
+                block = colour_blocks[raw] = _color_block(
+                    [(raw[k], raw[k + 1], raw[k + 2]) for k in range(0, 64, 4)]
+                )
+            out += block
     return bytes(out)
 
 

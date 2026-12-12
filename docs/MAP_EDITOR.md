@@ -108,17 +108,53 @@ or agent-driven work.
 .venv/Scripts/python.exe scripts/stage_viewer.py --port 8787
 ```
 
-Open `http://127.0.0.1:8787/`. Pick a stage, pan by dragging, zoom with the
-wheel, click a marker to see its archive, entry, record and identity. The
-overlays load on demand. To move a placement, select it and either type a
-position and press **queue move**, or tick **drag selected placement** and drag
-it. **copy to next map click** queues a copy of the selected placement at
-the next spot you click (same height as the source; every other field,
-including type and set, is copied, with a new identity). **build private
-candidate** runs every queued move and copy through the same
-validated editors the MCP tools use and reports a repacked-archive artifact id
-per touched archive. The viewer binds to localhost only, never writes to the
-game directory and never deploys.
+Open `http://127.0.0.1:8787/`. The map opens on the open world (stage
+100); the stage list is at the top left. Drag to pan, wheel to zoom, **F**
+or **fit** shows the whole stage, and the line at the bottom left gives the
+world position and cell under the mouse. The side panel has five tabs:
+
+| Tab | For |
+| --- | --- |
+| **Explore** | Layers (placements, minimap, geometry, collision, navmesh, buildable cells), the legend, and what a clicked marker is. |
+| **Objects** | Moving or copying a placement, and building the queued changes. |
+| **Sculpt** | Brushes that raise, lower or level existing ground. |
+| **Ground** | New ground inside a stage or one open-world cell, and rebuilding a block of cells. |
+| **New land** | New land on empty cells or a new area on scenery cells, in numbered steps. |
+
+Buttons marked **pick on map** (and *add hills by clicking the map*) turn
+the next map click into a value for the fields beside them; a chip at the
+top of the map names the active tool, and **Esc** or **done** ends it.
+While something is being built a marker at the top right counts the
+seconds; results that were refused show in red. Every build makes a private
+candidate: the viewer binds to localhost only, never writes to the game
+directory and never deploys.
+
+In **Objects**, click a marker to see its archive, entry, record and
+identity. To move it, type a position and press **queue this move**, or
+tick **drag the selected placement** and drag it. **copy to next map
+click** queues a copy of the selected placement at the next spot you click
+(same height as the source; every other field, including type and set, is
+copied, with a new identity). **build candidate** runs every queued move
+and copy through the same validated editors the MCP tools use and reports
+a repacked-archive artifact id per touched archive.
+
+The **New land** tab starts with three examples, each a setup that was
+walked in the game: *hills* (one cell west of Gran Soren), *continent*
+(sixteen cells in the bay to its east) and *island* (a scenery area on two
+open-sea cells). An example fills the whole form and moves the map to its
+cells; change what you like and press **build new land** (empty cells,
+orange dashes on the map) or **build scenery area** (shipped scenery
+cells, blue dots). The steps are: where (first cell and block size),
+height and shape, surface (materials, grass tufts, forest), tower, way in
+and back, enemies and names, build. In step 2, **generate a continent**
+makes the hills of a whole landmass from a seed (the die tries another),
+and **preview the shape on the map** draws the ground that the base
+height, the hills and the generator give: green for gentle ground, grey
+for rock, blue for ground under the sea height given beside the button.
+The preview is drawn from the numbers alone; the fit to the land around
+(`edge_blend`) and the levelling under a tower are not in it. A link can
+open a tab and an example directly:
+`http://127.0.0.1:8787/#tab=land&example=continent&preview=1`.
 
 Start positions are drawn as diamonds (white entry, blue autosave, pink
 restart) and place areas as dashed circles labelled with the place name
@@ -140,31 +176,31 @@ Placements and start positions of interior stages can be shown as
 coloured points (from the installed files, not from a candidate).
 Geometry only: no textures, materials or lighting.
 
-**World region** (stage 100) builds `replace_world_region` candidates:
-give a block of cells (at most 4 by 4); the heights start from the
-current ground, sampled on a 33 by 33 grid, and the hills placed with the
-New ground panel's *add a hill* are added on top. The result links each
+**Rebuild a block of open-world cells** (Ground tab, stage 100) builds
+`replace_world_region` candidates: give a block of cells (at most 4 by 4);
+the heights start from the current ground, sampled on a 33 by 33 grid, and
+the hills of the Hills card are added on top. The result links each
 rebuilt cell to the 3D preview.
 
-**New ground** builds `replace_stage_ground` candidates from the page.
+The **Ground** tab builds `replace_stage_ground` candidates from the page.
 Press **load stage parts** to list the stage's models, their meshes and
 the collision files (for the open world, type a cell such as `49m47n` in
 the field next to the button first: the panel then works on that cell's
 archive, keeps its walls and leaves the waypoints to `drape_waypoints`). Pick the model, the mesh whose material the new
 ground takes, the meshes to remove and the collision files to add it to.
-Set **map clicks** to *drag the ground area* and drag a rectangle on the
-map, then to *add a hill* and click to place hills (height and radius from
+Press **drag the area on the map** and drag a rectangle, then **add hills
+by clicking the map** and click to place hills (height and radius from
 the fields; negative heights dig). The grid size and base height set the
 heightfield. **cut the old floor inside the area** removes floor
 triangles that lie inside the rectangle; large floors such as the Rift's,
 whose few triangles reach far beyond any area, need **also floor
 triangles that only reach into it**, which can leave old floor missing
-just outside the rectangle. **build new ground candidate** reports the
+just outside the rectangle. **build new ground** reports the
 meshes, cut and added triangles, moved placements, the navmesh, each
 archive's check and the ground under the start positions; with a name it
 is saved for `scripts/stage_profile.py check --candidate <name>`.
 
-To reshape ground, tick **brush mode**, choose raise / lower (negative digs)
+To reshape ground, open the **Sculpt** tab (map clicks then add brushes), choose raise / lower (negative digs)
 or level to a height, set a radius and click the map: each click places a
 brush, drawn as a circle, and the panel shows the collision heights under
 it, which helps when choosing a level or the `only between y` limits. **build sculpt candidate** runs
