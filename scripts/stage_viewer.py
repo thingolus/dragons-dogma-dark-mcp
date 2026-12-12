@@ -144,6 +144,7 @@ PAGE = """<!doctype html>
   <button data-tab="sculpt" title="Raise, lower or level existing ground with brushes">Sculpt</button>
   <button data-tab="ground" title="Lay new ground inside a stage, or rebuild open-world cells">Ground</button>
   <button data-tab="land" title="New land on empty cells, or a new area on scenery cells">New land</button>
+  <button data-tab="monsters" title="Make a sized, strengthened variant of a creature and place a pack of it">Monsters</button>
   <button data-tab="trials" title="Saved candidates: check them, put one into the game, take it out again">Try</button>
  </div>
  <div id="panels">
@@ -339,6 +340,29 @@ PAGE = """<!doctype html>
   <div id="lresult" class="result"></div>
  </div>
 
+ <div class="card" data-tabs="monsters">
+  <h3>1 · Make a monster</h3>
+  <div class="hint">A monster is one of the game's creatures made larger or smaller and stronger or weaker. Its look, moves and
+   shown name stay the creature's own. Pick a creature, set what changes, save it under a name.</div>
+  <div class="row" title="Leave empty for the sets that belong to the whole open world, or name a cell such as 50m61n for that cell's creatures">creatures of cell <input id="mcell" size="7" placeholder="whole world"> <button id="mbload">list creatures</button></div>
+  <div class="row">creature <select id="mbase" style="max-width:230px"></select></div>
+  <div class="row">name <input id="mname" size="14" placeholder="giant-goblin"> size <input id="mscale" size="4" value="2"></div>
+  <div class="row" title="Ratios of the creature's own values; empty leaves a value alone">health <input id="mhp" size="3" placeholder="1"> attack <input id="matk" size="3" placeholder="1"> defence <input id="mdef" size="3" placeholder="1"></div>
+  <div class="row" title="Ratios of the creature's own values; empty leaves a value alone">magic <input id="mmag" size="3" placeholder="1"> magic defence <input id="mmdef" size="3" placeholder="1"> senses <input id="msense" size="3" placeholder="1"></div>
+  <div class="row">experience paid <input id="mexp" size="6" placeholder="as is"></div>
+  <div class="row"><button id="msave" class="primary">save monster</button></div>
+  <div id="mresult" class="result"></div>
+ </div>
+ <div class="card" data-tabs="monsters">
+  <h3>2 · Place a pack</h3>
+  <div class="hint">A pack stands in a ring on ground the game shipped with (not on new land over empty cells). The result is
+   saved as a candidate; the Try tab puts it into the game.</div>
+  <div class="row">monster <select id="mpick" style="max-width:200px"></select> <button id="mrefresh">refresh</button></div>
+  <div class="row">at x <input id="mx" size="7"> z <input id="mz" size="7"> <button class="pick" data-tool="monster">pick on map</button></div>
+  <div class="row">how many <input id="mcount" size="2" value="3"> apart <input id="mspace" size="4" value="300"> <label><input type="checkbox" id="mhour" checked> any hour</label></div>
+  <div class="row">save as <input id="mkey" size="10" placeholder="GIANTS"> <button id="mspawn" class="primary">build pack</button></div>
+  <div id="presult" class="result"></div>
+ </div>
  <div class="card" data-tabs="trials">
   <h3>Try a candidate in the game</h3>
   <div class="hint">Every build saved under a name is listed here, newest first. <b>Put into the game</b> checks the candidate,
@@ -356,7 +380,7 @@ PAGE = """<!doctype html>
  </div>
  <select id="gmode" style="display:none"><option value="off">off</option><option value="area">area</option><option value="hill">hill</option>
   <option value="newcell">newcell</option><option value="door">door</option><option value="arrive">arrive</option>
-  <option value="back">back</option><option value="guard">guard</option><option value="tower">tower</option></select>
+  <option value="back">back</option><option value="guard">guard</option><option value="tower">tower</option><option value="monster">monster</option></select>
  </div>
 </div>
 <div id="wrap"><canvas id="c"></canvas>
@@ -763,6 +787,13 @@ canvas.addEventListener('click', e => {
   if (moved) return;
   if (groundMode() === 'hill' && scene){ addHill(...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (groundMode() === 'newcell' && scene){ pickLandCell(...screenToWorld(e.offsetX, e.offsetY)); return; }
+  if (groundMode() === 'monster' && scene){
+    const [mx, mz] = screenToWorld(e.offsetX, e.offsetY);
+    document.getElementById('mx').value = Math.round(mx); document.getElementById('mz').value = Math.round(mz);
+    setTool('off');
+    if (scene.stage !== 100) document.getElementById('presult').textContent = 'packs are placed in the open world: switch the map to stage 100';
+    return;
+  }
   if (['door', 'arrive', 'back', 'guard', 'tower'].includes(groundMode()) && scene){ pickLandSpot(groundMode(), ...screenToWorld(e.offsetX, e.offsetY)); return; }
   if (copySource && scene){
     const [wx, wz] = screenToWorld(e.offsetX, e.offsetY), s = copySource;
@@ -1187,7 +1218,7 @@ var currentTab = 'explore';
 const TOOL_NAMES = {area: 'drag the new ground area on the map', hill: 'click the map to add hills',
   newcell: 'click the first cell of the new land', door: 'click where the way-in door goes',
   arrive: 'click where the party arrives', back: 'click where the way back goes',
-  guard: 'click where the enemies stand', tower: 'click where the tower stands'};
+  guard: 'click where the enemies stand', tower: 'click where the tower stands', monster: 'click where the pack stands'};
 function setTool(mode){
   document.getElementById('gmode').value = mode;
   for (const b of document.querySelectorAll('button.pick')) b.classList.toggle('on', b.dataset.tool === mode);
@@ -1209,6 +1240,7 @@ function showTab(name){
   currentTab = name;
   setTool('off');
   if (name === 'trials'){ loadTrials(false); trialStatus(); }
+  if (name === 'monsters'){ loadMonsters(); if (!document.getElementById('mbase').options.length) loadBases(); }
   if (name === 'land' && scene && scene.stage !== 100 && document.getElementById('lresult').textContent === '')
     document.getElementById('lresult').textContent = 'New land is built in the open world: switch the map to stage 100.';
 }
@@ -1425,6 +1457,63 @@ document.getElementById('trestore').onclick = async () => {
   out.textContent = ok ? `Original files restored${res.save_restore ? ', and the save from before' : ''}. Save matches the original: ${res.save_matches_original}.`
     : 'refused: ' + (res.message || res.error);
   trialStatus();
+};
+
+// ---- monsters ----
+var monsterBases = [];
+async function loadBases(){
+  const out = document.getElementById('mresult'), sel = document.getElementById('mbase');
+  const cell = document.getElementById('mcell').value.trim();
+  if (cell && !/^[0-9]{2}m[0-9]{2}n$/.test(cell)){ out.textContent = 'a cell looks like 50m61n'; return; }
+  out.textContent = 'reading creatures…';
+  try {
+    const r = await fetch('/api/monster/bases' + (cell ? '/' + cell : ''));
+    const res = await r.json();
+    if (!r.ok){ out.textContent = 'refused: ' + (res.message || res.error); return; }
+    monsterBases = [];
+    for (const s of res.sets) for (const rec of s.records || [])
+      monsterBases.push({set: s.set, record: rec.record, cell: res.cell, label: `${rec.name} · set ${s.set} #${rec.record}` + (s.gated_by && s.gated_by.some(g => /Scenario|LotFlag|Fsm|Request|SimpleEv/.test(g)) ? ' (story-gated)' : '')});
+    sel.innerHTML = monsterBases.map((b, i) => `<option value="${i}">${esc(b.label)}</option>`).join('');
+    out.textContent = monsterBases.length ? monsterBases.length + ' creatures listed.' : 'No creatures there.';
+  } catch (err) { out.textContent = 'unavailable: the creatures could not be read'; }
+}
+async function loadMonsters(){
+  try {
+    const res = await (await fetch('/api/monster/list')).json();
+    const sel = document.getElementById('mpick'), keep = sel.value;
+    sel.innerHTML = res.monsters.filter(m => !m.unreadable).map(m =>
+      `<option value="${esc(m.monster)}">${esc(m.monster)} (${esc(m.base.name || '?')} × ${m.changes.scale ?? 1})</option>`).join('');
+    if (keep) sel.value = keep;
+  } catch (err) { /* the list stays as it was */ }
+}
+document.getElementById('mbload').onclick = loadBases;
+document.getElementById('mrefresh').onclick = loadMonsters;
+document.getElementById('msave').onclick = async () => {
+  const out = document.getElementById('mresult'), base = monsterBases[parseInt(document.getElementById('mbase').value)];
+  if (!base){ out.textContent = 'list the creatures and choose one first'; return; }
+  const num = id => { const v = document.getElementById(id).value.trim(); return v === '' ? null : parseFloat(v); };
+  const exp = document.getElementById('mexp').value.trim();
+  const body = {name: document.getElementById('mname').value.trim(), source: base.set, record: base.record, cell: base.cell || null,
+    scale: num('mscale') ?? 1, hp: num('mhp'), attack: num('matk'), defence: num('mdef'), magic: num('mmag'), magic_defence: num('mmdef'),
+    sense: num('msense'), experience: exp === '' ? null : parseInt(exp)};
+  out.textContent = 'saving…';
+  const [ok, res] = await postJson('/api/monster/create', body);
+  out.textContent = ok ? `Saved ${res.monster}: ${res.base.name} with ` + Object.entries(res.changes).map(([k, v]) => k + ' ' + v).join(', ') + '.'
+    : 'refused: ' + (res.message || res.error);
+  if (ok){ await loadMonsters(); document.getElementById('mpick').value = res.monster; }
+};
+document.getElementById('mspawn').onclick = async () => {
+  const out = document.getElementById('presult'), text = id => document.getElementById(id).value.trim();
+  if (!text('mpick')){ out.textContent = 'save a monster first'; return; }
+  if (!text('mx') || !text('mz')){ out.textContent = 'pick where the pack stands'; return; }
+  if (!text('mkey')){ out.textContent = 'give the build a name under "save as"'; return; }
+  const body = {name: text('mpick'), at: [parseFloat(text('mx')), parseFloat(text('mz'))], count: parseInt(text('mcount')),
+    spacing: parseFloat(text('mspace')), any_hour: document.getElementById('mhour').checked, save_as: text('mkey')};
+  out.textContent = 'building the pack…';
+  const [ok, res] = await postJson('/api/monster/spawn', body);
+  out.textContent = ok ? `Built ${res.count} × ${res.monster} as enemy set ${res.set}, saved as ${res.candidate.candidate}. Open the Try tab to put it into the game.` +
+      (res.warnings.length ? ' Note: ' + res.warnings.join(' ') : '')
+    : 'refused: ' + (res.message || res.error);
 };
 
 // ---- the land form is kept between visits ----
@@ -2004,6 +2093,53 @@ def trial_request(path, body):
     return map_candidates.apply(CONFIG, app.assets, app.mods, app.saves, name=name)
 
 
+def monster_request(path, body):
+    """Save a monster definition, or build a pack of one and save it as a candidate."""
+    from ddda_mcp import map_candidates, monsters
+
+    CONFIG.require_development()
+    if not isinstance(body, dict):
+        raise ToolFailure("invalid_parameters", "Expected an object.")
+    assets = Assets(CONFIG, Artifacts(CONFIG))
+    if path == "/api/monster/create":
+        allowed = {"scale", "hp", "attack", "defence", "magic", "magic_defence", "experience", "sense"}
+        changes = {key: body.get(key) for key in allowed}
+        return monsters.create(
+            CONFIG,
+            assets,
+            body.get("name"),
+            body.get("source"),
+            body.get("record"),
+            body.get("cell"),
+            **changes,
+        )
+    key = body.get("save_as")
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", key):
+        raise ToolFailure("invalid_parameters", "save as is a name of letters, digits and _ (at most 24).")
+    at = body.get("at")
+    full = monsters.spawn(
+        assets,
+        CONFIG,
+        body.get("name"),
+        at,
+        body.get("count", 1),
+        body.get("spacing", 300.0),
+        body.get("any_hour") is not False,
+    )
+    pairs = [{"target": a["target"], "archive_id": a["repacked_archive_id"]} for a in full["archives"]]
+    note = map_candidates.save(
+        CONFIG, assets, key, 100, pairs, f"{full['count']} x monster {full['monster']} at {at}"
+    )
+    return {
+        "monster": full["monster"],
+        "count": full["count"],
+        "set": full["set"],
+        "positions": full["positions"],
+        "warnings": full["warnings"],
+        "candidate": note,
+    }
+
+
 def load_examples():
     """The example specs the form can be filled from."""
     from ddda_mcp.map_examples import EXAMPLES
@@ -2235,6 +2371,17 @@ class Handler(BaseHTTPRequestHandler):
 
                 found = map_candidates.listing(CONFIG, None, False, match.group(2), int(match.group(1)), 25)
                 return self.send(200, json.dumps(found).encode())
+            match = re.fullmatch(r"/api/monster/bases(?:/([0-9]{2}m[0-9]{2}n))?", self.path)
+            if match:
+                from ddda_mcp import monsters
+
+                with LOCK:
+                    found = monsters.bases(CONFIG, Assets(CONFIG, Artifacts(CONFIG)), match.group(1))
+                return self.send(200, json.dumps(found).encode())
+            if self.path == "/api/monster/list":
+                from ddda_mcp import monsters
+
+                return self.send(200, json.dumps(monsters.listing(CONFIG)).encode())
             if self.path == "/api/examples":
                 return self.send(200, json.dumps(load_examples()).encode())
             if self.path == "/api/world_cells":
@@ -2346,6 +2493,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/trial/check",
                 "/api/trial/apply",
                 "/api/trial/restore",
+                "/api/monster/create",
+                "/api/monster/spawn",
                 "/api/scenery_area",
             )
             or not secrets.compare_digest(self.headers.get("X-Viewer-Token", ""), TOKEN)
@@ -2369,6 +2518,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith("/api/trial/"):
                 with LOCK:
                     return self.send(200, json.dumps(trial_request(self.path, body), default=str).encode())
+            if self.path.startswith("/api/monster/"):
+                with LOCK:
+                    return self.send(200, json.dumps(monster_request(self.path, body)).encode())
             if self.path == "/api/relief":
                 return self.send(200, json.dumps(relief_request(body)).encode())
             if self.path == "/api/new_land":

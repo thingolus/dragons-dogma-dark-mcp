@@ -18,6 +18,13 @@ size and strength changed.
 | A new model, new moves or a new shown name | Not possible here: the look, moves and name are the base creature's. The game's list of creature kinds is not extended |
 | Packs on new land over empty cells | Not possible: the game sets enemies only over ground it shipped with. Scenery areas and shipped land work |
 
+## In the editor page
+
+`uv run python scripts/stage_viewer.py`, tab **Monsters**. List the creatures (of the whole world, or
+of one cell), choose one, set size and strength, save it under a name. Then choose the monster,
+pick the place on the map, set how many, give the build a name and press **build pack**. The
+**Try** tab puts the saved build into the game and takes it out again. Seen in game this way (MON3).
+
 ## Through MCP
 
 ```
@@ -48,5 +55,5 @@ the game.
 - The group's creature archives are loaded as for the base set.
 - The number of free enemy groups is small (`inspect_stage_enemy_sets` reports them); each pack
   takes one.
-- Tests are synthetic. The one in-game observation is MON1 in
+- Tests are synthetic. The in-game observations are MON1 and MON3 in
   [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).

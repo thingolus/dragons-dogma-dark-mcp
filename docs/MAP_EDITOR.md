@@ -112,7 +112,7 @@ or agent-driven work.
 Open `http://127.0.0.1:8787/`. The map opens on the open world (stage
 100); the stage list is at the top left. Drag to pan, wheel to zoom, **F**
 or **fit** shows the whole stage, and the line at the bottom left gives the
-world position and cell under the mouse. The side panel has six tabs:
+world position and cell under the mouse. The side panel has seven tabs (the seventh, Monsters, is in MONSTERS.md); the first six:
 
 | Tab | For |
 | --- | --- |
@@ -225,6 +225,8 @@ x in `[10000*(n-50), +10000)` and z in `[10000*(m-50), +10000)`; terrain and
 collision inside a cell archive are cell-local. Interior stages are in world
 coordinates. About 100 units make one metre by the look of the data; that
 scale is an inference.
+
+The **Monsters** tab is described in [MONSTERS.md](MONSTERS.md).
 
 ## Whole areas through MCP tools
 
