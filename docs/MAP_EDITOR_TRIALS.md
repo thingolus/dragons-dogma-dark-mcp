@@ -176,6 +176,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | Island with `far_view` (region models only, NC96; with the world far model too, NC98), looked for from entry point 39, three cells north | NC96: open sea where the island lies. NC98: loads and plays; no usable view towards the island was reached (the NC96 reading was a view blocked by a hill, see NC99-NC110) | NC93-NC98 |
 | The same island looked at from new entry points with a set facing angle: the coast 2.8 cells away (22,500 / 127,500) and a hill 4.25 cells away (40,000 / 147,500), each with and without `far_view`; one run with test shapes (a spire in the region high model, another in the low model, a block in the world far model) | 2.8 cells: island with pines, hill and beach in both runs, so the cell itself is drawn at that range. 4.25 cells: the hill stands in the sea with `far_view`, open sea without. Shapes: the high model's spire and the far model's block showed from the coast, the low model's spire did not | NC99-NC110 |
 | Nothing changed but a door to a new entry point on 70m51n (15,000 / 33,600 / 202,000), a shipped cell with waypoints and no detail archive in its 3 by 3 neighbourhood | Loading screen stays, as on 60m54n | NC111 |
+| `scripts/scenery_area.py --example island` as printed, now with `far_view` | Loads; the party stands in the copied forest on the island's grass | NC112 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

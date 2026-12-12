@@ -84,6 +84,7 @@ ISLAND = {
     "props": [{"cell": "60m53n", "donor": "50m46n"}],
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
     "map": True,
+    "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
 }
 
 

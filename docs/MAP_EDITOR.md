@@ -850,7 +850,7 @@ settings and saves it as a trial candidate. Its `--example` is the setup
 seen working in the game on 45m51n (NC84): joined to the walked ground
 east of it, a door from Gran Soren's west gate and one back, goblins, a
 forest copied from 50m46n and the place name "Highmoor"; `--example island`
-is the two-cell island of NC87 and NC90.
+is the two-cell island of NC87 and NC90, with `far_view` as in NC109.
 
 ```powershell
 uv run python scripts/scenery_area.py --example > myarea.json
