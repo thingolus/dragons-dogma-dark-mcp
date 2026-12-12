@@ -88,6 +88,8 @@ ISLAND = {
     "towers": [
         {"at": [35000.0, 106500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
     ],
+    # an enemy set at the tower's middle stands on its top (NC129)
+    "guards": [{"set": 25, "at": [35000.0, 106500.0], "any_hour": True}],
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
     "map": True,
     "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
