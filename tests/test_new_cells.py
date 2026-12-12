@@ -1537,3 +1537,23 @@ def test_new_land_takes_a_forest_and_a_tower_held_where_the_land_is_held(develop
     assert model["box_max"][1] == pytest.approx(10.0 + 2000.0 + 242.0, abs=2.0)
     with pytest.raises(ToolFailure):  # off the new land
         new_land(assets, development, {**spec, "towers": [{"at": [25000.0, 5000.0]}]})
+
+
+def test_new_land_levels_its_ground_under_a_tower(development):
+    from ddda_mcp.new_cells import new_land
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "50m51n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "hills": [{"x": 14200.0, "z": 5000.0, "height": 900.0, "radius": 1500.0}],  # a steep hill's side
+        "towers": [{"at": [15000.0, 5000.0], "height": 2000.0}],
+    }
+    report = new_land(assets, development, spec)
+    assert not any("differs" in w for w in report.get("warnings") or [])
+    assert report["towers"][0]["foot"] > 100.0  # the height under the tower's middle, on the hillside
+    with pytest.raises(ToolFailure, match="whole foot"):  # at the land's border
+        new_land(assets, development, {**spec, "towers": [{"at": [19500.0, 5000.0], "height": 2000.0}]})

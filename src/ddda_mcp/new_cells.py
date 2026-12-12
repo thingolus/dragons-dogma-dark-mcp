@@ -584,6 +584,7 @@ def new_world_cells(
     host=True,
     far_terrain=True,
     ground="host",
+    level=(),
 ):
     """Build private archives for a block of new open-world cells from `cell` north (m) and east (n).
 
@@ -594,6 +595,7 @@ def new_world_cells(
 
     Every cell of the block must be registered and empty. The block shares one heights grid, so
     neighbouring new cells meet exactly; the block's outer border is fitted to the land outside it.
+    level lists towers (structures.tower_options) whose ground is levelled first.
     """
     from .assets import arc_table, unpack_entry
     from .mod_mesh import model_summary, parse_mod
@@ -689,6 +691,19 @@ def new_world_cells(
     grid, height_stats = block_heights(
         config, m0, n0, cells_m, cells_n, base_height, hills, edge_blend, shape_from
     )
+    if level:
+        from .structures import level_ground, tower_footprint
+
+        x0, z0 = CELL * (n0 - 50), CELL * (m0 - 50)
+        for tower in level:
+            reach = tower_footprint(tower) + 200.0
+            if not (
+                x0 + reach <= tower["at"][0] <= x0 + CELL * cells_n - reach
+                and z0 + reach <= tower["at"][1] <= z0 + CELL * cells_m - reach
+            ):
+                invalid("A tower stands on the new land with its whole foot, 200 inside its border.")
+        grid = [list(row) for row in grid]
+        level_ground(grid, (x0, z0), (CELL * cells_n, CELL * cells_m), level)
 
     reports, hosted = [], []
     for m, n in block:
@@ -2189,7 +2204,7 @@ def new_land(assets, config, spec):
     a shipped cell (default: donor_cell) over each new cell (forest.forest_step); towers: [{at [x, z],
     height, radius, ramp_width, gradient, sides, start_angle, parapet, stone}], at most two round towers
     with a ramp to the top, added where the land itself is held (structures.towers_step; the ground is
-    not levelled for them here);
+    levelled under them first);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
@@ -2208,6 +2223,13 @@ def new_land(assets, config, spec):
         invalid(
             f"This new land would need {planned} archives before waypoints; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
         )
+    towers = spec.get("towers") or []
+    if towers:
+        from .structures import MAX_TOWERS, tower_options
+
+        if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
+            invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
+        towers = [tower_options(t) for t in towers]
     block = new_world_cells(
         assets,
         config,
@@ -2224,6 +2246,7 @@ def new_land(assets, config, spec):
         slope=spec.get("slope", 0.6),
         shape_from=spec.get("shape_from"),
         ground=spec.get("ground", "host"),
+        level=towers,
     )
     archives = list(block["cells"]) + list(block["collision_hosts"])
     far_model = block.get("far_terrain")
@@ -2399,7 +2422,7 @@ def new_land(assets, config, spec):
         within_budget(len(archives), "The cells, layouts, objects, name and grass")
     if spec.get("forest") or spec.get("towers"):
         from .forest import forest_step
-        from .structures import MAX_TOWERS, tower_footprint, tower_options, towers_step
+        from .structures import tower_footprint, towers_step
 
         surfaces = [new_cell_surface(assets, c["repacked_archive_id"]) for c in block["cells"]]
 
@@ -2407,10 +2430,6 @@ def new_land(assets, config, spec):
             found = [h for (ox, oz), surface in surfaces for h in surface(x - ox, z - oz)]
             return max(found) if found else None
 
-        towers = spec.get("towers") or []
-        if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
-            invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
-        towers = [tower_options(t) for t in towers]
         if spec.get("forest"):
             options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
             options.setdefault("like", spec["donor_cell"])
@@ -2441,7 +2460,7 @@ def new_land(assets, config, spec):
                 if max(around) - min(around) > 150.0:
                     report["warnings"] = list(report.get("warnings") or []) + [
                         f"The ground under the tower at {tower['at'][0]:g}, {tower['at'][1]:g} differs by "
-                        f"{max(around) - min(around):.0f} in height; new_land does not level it, so the ramp's "
+                        f"{max(around) - min(around):.0f} in height after levelling, so the ramp's "
                         "start may hang or lie buried."
                     ]
             report["towers"], archives = towers_step(assets, config, towers, stood_on, archives, hosts)

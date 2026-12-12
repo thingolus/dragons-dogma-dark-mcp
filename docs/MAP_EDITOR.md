@@ -987,9 +987,9 @@ far models as well; it showed from the hill above Cassardis, 4.25 cells
 away (NC120). The tower has no inside, the minimap does not show it,
 and the world-map drawing leaves it out. `new_land` takes `towers` too:
 the tower goes into the shipped neighbour's model and collision files
-that hold the new land itself. There the ground is not levelled for it
-(a warning says when it differs by more than 150 under the foot), and
-no far column is added. A stone tower 120 m high stood on 51m60n and
+that hold the new land itself; the ground is levelled under it as on a
+scenery area (synthetic check only: the tower tried in game stood on
+flat ground). No far column is added there. A stone tower 120 m high stood on 51m60n and
 held the party on its ramp, 7 m above the ground when last looked at
 (NC127; the climb to the top was not finished there).
 
