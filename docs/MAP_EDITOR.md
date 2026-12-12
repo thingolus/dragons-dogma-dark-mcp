@@ -924,7 +924,9 @@ random seed. The three grass kinds and their textures are the
 neighbour's. Seen in game on the island's first cell, 15,205 tufts kept
 in 60m52n's file (NC114). A cell with no such file in or around it stays
 bare, with a warning: grass kept two cells away is not drawn (NC115), so
-the island's outer cell 60m54n has none.
+the island's outer cell 60m54n has none. `new_land` takes the same
+`grass` key; on 51m60n the flat ground stood in grass and the rock hill
+stayed bare (NC117).
 
 `far_view` (off unless set) adds a coarse copy of the new ground, 17 by
 17 points a cell and 150 lower, to the region models and to the world
@@ -954,7 +956,6 @@ Use a scenery cell when the area needs enemies, and empty cells
 
 - enemies and NPCs standing on the new land itself (see above for its border);
 - a minimap, and paths on it;
-- grass on `new_land` (scenery areas have it, see `grass` above);
 - its own far-distance model: the world's far model is lowered under it
   instead, so from a distance the land is not seen.
 

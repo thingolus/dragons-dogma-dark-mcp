@@ -2183,6 +2183,8 @@ def new_land(assets, config, spec):
     with cell, of that cell's set) placed on shipped ground, for example just across the border
     (stage_enemies.py); enemies are not set on new land;
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
+    grass: true or {density, max_slope, min_height, like, seed} plants grass tufts on the new ground, in
+    the grass file of a shipped cell beside each new cell (scenery_area.grass_step);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
@@ -2360,6 +2362,36 @@ def new_land(assets, config, spec):
         )
         named = {a["target"] for a in report["name"]["archives"]}
         archives = [a for a in archives if a["target"] not in named] + report["name"]["archives"]
+    if spec.get("grass"):
+        from .scenery_area import grass_step
+
+        options = spec["grass"] if isinstance(spec["grass"], dict) else {}
+        if set(options) - {"density", "max_slope", "min_height", "like", "seed"}:
+            invalid("grass is true or {density, max_slope, min_height, like, seed}.")
+        surfaces = [new_cell_surface(assets, c["repacked_archive_id"]) for c in block["cells"]]
+
+        def top(x, z):
+            found = [h for (ox, oz), surface in surfaces for h in surface(x - ox, z - oz)]
+            return max(found) if found else None
+
+        report["grass"], archives = grass_step(
+            assets,
+            config,
+            sorted(parse_cell(c["cell"]) for c in block["cells"]),
+            top,
+            archives,
+            density=options.get("density"),
+            max_slope=options.get("max_slope", spec.get("slope", 0.6)),
+            min_height=options.get("min_height"),
+            like=options.get("like") or spec["donor_cell"],
+            seed=options.get("seed", 1),
+        )
+        bare = [row["cell"] for row in report["grass"] if row["host"] is None]
+        if bare:
+            report["warnings"] = list(report.get("warnings") or []) + [
+                f"No grass on {', '.join(bare)}: no shipped cell beside it has a detail archive with a grass file."
+            ]
+        within_budget(len(archives), "The cells, layouts, objects, name and grass")
     if spec.get("entrance"):
         report["entrance"], archives = _land_entrance(assets, config, spec, block, archives)
         within_budget(len(archives), "The cells, layouts, objects, name and entrance")

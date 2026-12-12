@@ -1477,3 +1477,30 @@ def test_an_entrance_does_not_arrive_on_a_deep_cell(development):
     with pytest.raises(ToolFailure) as deep:
         new_land(assets, development, {**spec, "entrance": {"door": door, "arrive": [15000.0, 35000.0]}})
     assert "53m51n" in str(deep.value)
+
+
+def test_new_land_can_be_planted_with_grass_in_a_neighbours_grass_file(development):
+    from test_grass import seed_grass
+
+    from ddda_mcp.grass import parse_grass, tuft_positions
+    from ddda_mcp.new_cells import GRASS_TYPE, cell_sub_target, new_land
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "50m51n", "donor_cell": "51m52n", "base_height": 10.0, "edge_blend": 0}
+    bare = new_land(assets, development, {**spec, "grass": True})
+    assert bare["grass"][0]["host"] is None and "No grass on 50m51n" in bare["warnings"][-1]
+    sub = development.game / cell_sub_target(51, 51)  # the cell south of the new one
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_bytes(archive([("scr/st100/model/grass/grass/st100_51m51n", GRASS_TYPE, seed_grass())]))
+    report = new_land(assets, development, {**spec, "grass": {"density": 0.00003}})
+    (row,) = report["grass"]
+    assert row["host"] == "51m51n" and row["blocks"] == 9 and 2500 < row["tufts"] <= 3000
+    hosted = next(a for a in report["archives"] if a["target"] == cell_sub_target(51, 51))
+    raw = assets.read(hosted["repacked_archive_id"], "asset_archive")[1]
+    grass = parse_grass(unpack_entry(raw, next(r for r in arc_table(raw) if r["type_hash"] == GRASS_TYPE)))
+    for block in grass["blocks"][1:]:
+        for _kind, x, y, z in tuft_positions(block):  # in 51m51n's coordinates: the new cell is one north
+            assert 0 <= x <= 10000 and -10000 <= z <= 0 and y == pytest.approx(10.0, abs=1.5)
+    with pytest.raises(ToolFailure):
+        new_land(assets, development, {**spec, "grass": {"colour": "green"}})

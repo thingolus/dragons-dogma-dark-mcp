@@ -93,6 +93,7 @@ def main():
         "fitted_to": (report["heights"].get("edge_blend") or {}).get("joined"),
         "layouts": [e["entry"] for item in report["layouts"] for e in item["entries"]],
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
+        "grass": [f"{g['cell']}: {g['tufts']} tufts in {g['host']}" for g in report.get("grass", [])],
         "name": (report.get("name") or {}).get("slot"),
         "waypoint_tiles": [
             (t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]

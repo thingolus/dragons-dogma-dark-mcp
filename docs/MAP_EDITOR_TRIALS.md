@@ -179,6 +179,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | `scripts/scenery_area.py --example island` as printed, now with `far_view` | Loads; the party stands in the copied forest on the island's grass | NC112 |
 | Grass: one block of 61m52n's grass file copied with its boxes moved onto 60m53n (NC113); the builder's `grass` option, tufts planted on the new ground of 60m53n in 60m52n's file (NC114); the same with 60m54n's tufts in 60m52n's file, two cells away (NC115, walked to 43,400 / 103,800) | NC113: grass blades around the party at the arrival point. NC114: grass over the island's ground, at ground height. NC115: bare ground on 60m54n | NC113-NC115 |
 | `scripts/scenery_area.py --example island` as printed, now with `grass` | Loads; forest, objects and grass on 60m53n | NC116 |
+| `new_land` example on 51m60n with `grass`: 16,051 tufts in 50m60n's file | Grass over the flat ground, the rock hill bare, tufts on its flat top | NC117 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

@@ -931,6 +931,7 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
+  if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
     const size = gnum('ldsize') ?? 600;
@@ -1368,6 +1369,7 @@ def new_land_request(body):
         "ground": "donor" if body.get("ground") == "donor" else "host",
         "name": body.get("place_name") if isinstance(body.get("place_name"), str) else None,
         "shape_from": body.get("shape_from") if isinstance(body.get("shape_from"), str) else None,
+        "grass": body["grass"] if body.get("grass") is True or isinstance(body.get("grass"), dict) else None,
     }
     entrance = body.get("entrance")
     if entrance is not None:
