@@ -70,10 +70,14 @@ def test_pack_keeps_one_record_repeats_it_and_writes_the_changes():
         assert values[f"$/{i}/sensorRadiusEnabled"] == 1
         assert values[f"$/{i}/sensorRadiusRatio"] == pytest.approx(2.0)
         x, z = values[f"$/{i}/mPosition/0"], values[f"$/{i}/mPosition/2"]
-        assert math.hypot(x - 100.0, z - 900.0) == pytest.approx(reach, abs=0.01)
+        assert math.hypot(x - 100.0, z - 200.0) == pytest.approx(reach, abs=0.01)
     one = monsters.pack_layout(SET, 0, {"scale": 1.0}, 1, 300.0)
     solo = {f.path: f.value for f in parse(one)[1]}
-    assert parse(one)[0]["records"] == 1 and solo["$/0/mPosition/0"] == 100.0
+    assert (
+        parse(one)[0]["records"] == 1
+        and solo["$/0/mPosition/0"] == 100.0
+        and solo["$/0/mPosition/2"] == 200.0
+    )
     with pytest.raises(ToolFailure):
         monsters.pack_layout(SET, 9, {}, 1, 300.0)
 

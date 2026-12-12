@@ -242,6 +242,12 @@ def add_stage_enemy_set(
     scale = min(1.0, radius / reach) if reach > 0 else 1.0
     cache = {}
     edits, placed = [], []
+    level = None
+    if shape is not None:  # a pack stands on the surface nearest the one at its middle, not on roofs above it
+        try:
+            level = max(ground_heights(config, 100, at[0], at[1], cache, overrides)["heights"])
+        except (ToolFailure, ValueError):
+            level = None
     for i, stems in found.items():
         for stem, (x, y, z) in stems:
             nx, nz = at[0] + (x - cx) * scale, at[1] + (z - cz) * scale
@@ -254,7 +260,8 @@ def add_stage_enemy_set(
                     f"({nx:.0f}, {nz:.0f}) is not over shipped ground. The game sets an enemy only over a cell it "
                     "shipped with; put the set on shipped land, for example just across the border of new land."
                 )
-            new = [nx, max(heights) + 5.0, nz]
+            surface = max(heights) if level is None else min(heights, key=lambda h: abs(h - level))
+            new = [nx, surface + 5.0, nz]
             placed.append(new)
             edits += [
                 {"path": f"$/{i}/{stem}/{axis}", "expected": (x, y, z)[axis], "value": new[axis]}

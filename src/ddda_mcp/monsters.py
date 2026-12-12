@@ -205,10 +205,18 @@ def listing(config):
 
 def pack_layout(payload, record, changes, count, spacing):
     """Reduce an enemy layout to `count` copies of one record carrying the monster's values, in a ring."""
+    import statistics
+
     from .game_parameters import parse, patch
+    from .new_cells import record_positions
     from .stage_layout import apply_operation, record_table
 
     rows = record_table(payload)[2]
+    before = {f.path: f.value for f in parse(payload)[1]}
+    points = [p for row in rows for _stem, p in record_positions(before, row["record"])]
+    # the pack stands around the middle of the whole source set, so the group's areas, which are
+    # moved by the same offset as the records, come to lie over the pack as they lay over the set
+    middle = [statistics.median(p[axis] for p in points) for axis in range(3)]
     keep = next((row for row in rows if row["record"] == record), None)
     if keep is None:
         invalid(f"The source set has no record {record}.")
@@ -229,7 +237,6 @@ def pack_layout(payload, record, changes, count, spacing):
         if values[path] != value:
             edits.append({"path": path, "expected": values[path], "value": value})
 
-    origin = [values[f"$/0/mPosition/{axis}"] for axis in range(3)]
     for i in range(count):
         base = f"$/{i}/"
         for axis in range(3):
@@ -243,11 +250,10 @@ def pack_layout(payload, record, changes, count, spacing):
         if "sense" in changes:
             put(base + "sensorRadiusEnabled", 1)
             put(base + "sensorRadiusRatio", changes["sense"])
-        if count > 1:
-            turn = 2 * math.pi * i / count
-            reach = spacing / (2 * math.sin(math.pi / count))
-            put(f"{base}mPosition/0", origin[0] + reach * math.cos(turn))
-            put(f"{base}mPosition/2", origin[2] + reach * math.sin(turn))
+        turn = 2 * math.pi * i / count
+        reach = spacing / (2 * math.sin(math.pi / count)) if count > 1 else 0.0
+        put(f"{base}mPosition/0", middle[0] + reach * math.cos(turn))
+        put(f"{base}mPosition/2", middle[2] + reach * math.sin(turn))
     for start in range(0, len(edits), 100):
         payload, _applied = patch(payload, edits[start : start + 100])
     return payload
@@ -277,4 +283,10 @@ def spawn(assets, config, name, at, count=1, spacing=300.0, any_hour=True, base_
     )
     report.update(monster=name, count=count, changes=note["changes"], base=base, verified=VERIFIED, stage=100)
     report["warnings"] = [w for w in report["warnings"] if "drawn in" not in w]
+    if base.get("cell"):
+        report["warnings"].append(
+            "The base is a cell's own enemy set. Packs made from two such sets (a cyclops of 47m53n, wolves "
+            "of 50m43n) did not appear west of Gran Soren in three trials (MON7 to MON9); only the "
+            "stage-wide set 25 has been seen working."
+        )
     return report
