@@ -958,6 +958,9 @@ def create_server(config: Config, config_path: Path | None = None) -> tuple[MCPS
     from .map_tools import register_tools as register_map
 
     register_map(mcp, app)
+    from .monster_tools import register_tools as register_monsters
+
+    register_monsters(mcp, app)
     from .workflows import register_tools as register_workflows
 
     register_workflows(mcp, app)

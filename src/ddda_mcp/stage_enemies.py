@@ -167,7 +167,16 @@ def _cell_set(config, cell, number):
 
 
 def add_stage_enemy_set(
-    assets, config, source, at, radius=600.0, any_hour=False, base_archives=(), base_limit=16, cell=None
+    assets,
+    config,
+    source,
+    at,
+    radius=600.0,
+    any_hour=False,
+    base_archives=(),
+    base_limit=16,
+    cell=None,
+    shape=None,
 ):
     """Copy stage-wide enemy set `source` to a place on shipped ground: at [x, z].
 
@@ -212,6 +221,8 @@ def add_stage_enemy_set(
         invalid(f"The open world has no stage-wide enemy set {source}; it has {sorted(sets)}.")
     else:
         payload = unpack_entry(raw, sets[source])
+    if shape is not None:  # the monster creator reshapes the copied records before they are placed
+        payload = shape(payload)
     gpl = unpack_entry(raw, group_row)
     report = _group_report(group_fields(gpl)[1], source)
     if report is None:

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Monster creator (168 tools): `list_monster_bases`, `create_monster`, `list_monsters`, `spawn_monster`. A monster is a shipped enemy record with its size, strength ratios, experience and sensing changed; packs of one to twelve are placed on shipped ground as a new stage-wide enemy set. Seen in game (MON1): goblins at scale 2.5 fight at that size and pay the set experience. See `docs/MONSTERS.md`.
+
 ## 0.12.0
 
 The map editor release (12 December 2026): 164 typed tools, a local editor page, and new areas, land and towers seen working in the game. Details below.

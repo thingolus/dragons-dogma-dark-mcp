@@ -1,0 +1,52 @@
+# Monster creator
+
+Created by **Thingolus**, MIT licensed. On `main`, after 0.12.0. Experimental.
+
+The monster creator makes named variants of the game's creatures and places packs of them in the
+open world. A monster is one shipped enemy record (its creature, equipment and behaviour) with its
+size and strength changed.
+
+## What it does and does not do
+
+| | |
+| --- | --- |
+| Size (`scale`, 0.2 to 6) | Seen in game: goblins at 2.5 stood and fought at that size (MON1) |
+| Experience paid | Seen in game: a kill paid the set 5,000 (MON1) |
+| Strength (`hp`, `attack`, `defence`, `magic`, `magic_defence`, ratios of the creature's own values) | Written to the record's reviewed fields; not measured in game |
+| How far it senses (`sense`) | Written; not measured |
+| Pack size and place | One to twelve in a ring on shipped ground, out at all hours unless `any_hour` is false |
+| A new model, new moves or a new shown name | Not possible here: the look, moves and name are the base creature's. The game's list of creature kinds is not extended |
+| Packs on new land over empty cells | Not possible: the game sets enemies only over ground it shipped with. Scenery areas and shipped land work |
+
+## Through MCP
+
+```
+list_monster_bases()                      # creatures in the stage-wide sets
+list_monster_bases(cell="50m61n")         # creatures in one cell's sets
+create_monster(name="giant-goblin", source=25, record=0,
+               scale=2.5, hp=3, attack=1.5, experience=5000)
+spawn_monster(name="giant-goblin", at=[25300, 59347], count=3, save_as="GIANTS")
+check_map_candidate(name="GIANTS")
+apply_map_candidate(name="GIANTS")        # game closed; saves are backed up
+restore_map_candidate()
+```
+
+`list_monster_bases` gives each record's set, record number, class and creature archive name
+(`em####`). `create_monster` saves the definition under `private/monsters/`; `list_monsters` shows
+them. `spawn_monster` copies the base set under a free group number in a private copy of the open
+world's master archive, keeps only the chosen record, repeats it and writes the monster's values.
+Pass an earlier result's archive as `base_archives` to put several packs, or a pack and an area
+build, into one candidate.
+
+The base set's story conditions come along with the copy and are reported: a monster made from a
+set that appears only during a quest appears only then. Set 25 (goblins) is out from the start of
+the game.
+
+## Limits
+
+- Only the reviewed writable fields of LOT version 16 are changed.
+- The group's creature archives are loaded as for the base set.
+- The number of free enemy groups is small (`inspect_stage_enemy_sets` reports them); each pack
+  takes one.
+- Tests are synthetic. The one in-game observation is MON1 in
+  [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
