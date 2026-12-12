@@ -81,7 +81,6 @@ ISLAND = {
         "angle": 0.05,  # facing the tower
         "back": {"at": [36500.0, 102000.0], "to_stage": 100, "to_entry": 9},
     },
-    "guards": [{"set": 25, "at": [41000.0, 104000.0], "any_hour": True}],
     "forest": {"like": "50m46n", "trees": 120},  # that cell's trees, scattered (NC119)
     # a round tower 300 m high with a ramp winding up to its top (NC118); far_view shows it from afar (NC120)
     # in the stone blocks of 50m61n's paving (NC123, NC124); without "stone" it is the island's rock
