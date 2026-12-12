@@ -60,6 +60,18 @@ def test_export_then_import_replaces_and_adds(game):
     assert ok, reports
 
 
+def test_model_joints():
+    model = bytearray(0x70 + 24 * 3)
+    struct.pack_into("<H", model, 6, 3)
+    struct.pack_into("<I", model, 0x24, 0x70)
+    for i, joint in enumerate((0, 13, 145)):
+        model[0x70 + 24 * i] = joint
+    assert creatures.model_joints(bytes(model)) == [0, 13, 145]
+    struct.pack_into("<I", model, 0x24, 0x400)
+    with pytest.raises(ToolFailure, match="bone table"):
+        creatures.model_joints(bytes(model))
+
+
 def test_refusals(game):
     config, assets = game
     creatures.export_files(config, "em9900", "work")

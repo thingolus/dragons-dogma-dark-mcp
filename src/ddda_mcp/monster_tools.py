@@ -71,15 +71,21 @@ def register_tools(mcp, app):
         offset: Annotated[int, Field(ge=0, le=5000)] = 0,
         limit: Annotated[int, Field(ge=1, le=60)] = 40,
     ) -> Result:
-        """List the model, material, texture and motion files of an installed creature archive (creature is its name under nativePC/rom/enemy, such as em0100): role, size, and bones and meshes, texture size and format, or motion slots. These are the files import_creature can replace. Read-only."""
+        """List the model, material, texture, motion, hit-volume and lock-on files of an installed creature archive (creature is its name under nativePC/rom/enemy, such as em0100): role, size, and bones and meshes, texture size and format, or motion slots. These are the files import_creature can replace. Read-only."""
 
         return await app.invoke(
             "list_creature_files", lambda: creatures.files(app.config, creature, query, offset, limit)
         )
 
+    @mcp.tool(annotations=Read)
+    async def list_creature_slots(refresh: bool = False) -> Result:
+        """List every installed creature archive: its main model, bone count and joint numbers, and how many layout records of the shipped stages place it. An imported creature takes a shipped one's place everywhere, so a rarely placed creature costs least, and the imported model must keep the listed joint numbers. The first call reads every stage archive (a minute or two) and keeps the counts in a private file; refresh counts again."""
+
+        return await app.invoke("list_creature_slots", lambda: creatures.slots(app.config, refresh))
+
     @mcp.tool(annotations=Write)
     async def export_creature_files(creature: Creature, work: WorkName, images: bool = False) -> Result:
-        """Write a creature's model (.mod), material (.mrl), texture (.tex) and motion (.lmt) files to the private work folder private/creature-import/<work>/ for editing in outside tools; images also writes a .png beside each texture that can be decoded. The folder must be new or empty. Game files stay private; nothing in the game directory changes."""
+        """Write a creature's model (.mod), material (.mrl), texture (.tex), motion (.lmt), hit-volume (.col) and lock-on (.lockon) files to the private work folder private/creature-import/<work>/ for editing in outside tools; images also writes a .png beside each texture that can be decoded. The folder must be new or empty. Game files stay private; nothing in the game directory changes."""
 
         def run():
             app.config.require_development()
@@ -91,7 +97,7 @@ def register_tools(mcp, app):
     async def import_creature(
         creature: Creature, work: WorkName, save_as: CandidateName | None = None
     ) -> Result:
-        """Import a monster into a shipped creature's place: build a private repack of the creature's archive from the work folder private/creature-import/<work>/. Every .mod, .mrl, .tex or .lmt there that differs from the shipped file replaces it (a .png or .dds beside a texture replaces it at the same size); files at new paths under model/, motion/ or effect/ are added, so a material can name new textures. Each file is checked for its format; a model must keep the shipped skeleton's bone count (another skeleton closed the game), and a motion list missing slots the shipped one fills is warned about. The game places creatures by a fixed list of names, so the import takes the place of the shipped creature wherever it appears; which motion plays when, hit timing and the shown name stay that creature's. save_as saves the archive as a candidate for apply_map_candidate. In game, replaced textures were seen on the creature; new models and motion lists are unverified."""
+        """Import a monster into a shipped creature's place: build a private repack of the creature's archive from the work folder private/creature-import/<work>/. Every .mod, .mrl, .tex, .lmt, .col or .lockon there that differs from the shipped file replaces it (a .png or .dds beside a texture replaces it at the same size); files at new paths under model/, motion/, effect/ or collision/ are added, so a material can name new textures. Each file is checked for its format; a model may have its own skeleton but must keep every joint number of the shipped model (a model lacking some closed the game; hit volumes and lock-on files are checked by their first bytes only), and a motion list missing slots the shipped one fills is warned about. The game places creatures by a fixed list of names, so the import takes the place of the shipped creature wherever it appears; which motion plays when, hit timing and the shown name stay that creature's. save_as saves the archive as a candidate for apply_map_candidate. In game, a shipped creature's body with another skeleton, its own motion lists, hit volumes and lock-on points fought in the goblin's place; files made outside the game are untried."""
 
         def run():
             app.config.require_development()

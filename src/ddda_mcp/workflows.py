@@ -255,6 +255,7 @@ WORKFLOWS: tuple[Workflow, ...] = (
             "create_monster",
             "list_monsters",
             "spawn_monster",
+            "list_creature_slots",
             "list_creature_files",
             "export_creature_files",
             "import_creature",

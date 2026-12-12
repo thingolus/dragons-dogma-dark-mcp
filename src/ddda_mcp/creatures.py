@@ -7,7 +7,7 @@ textures (TEX) and motion lists (LMT) beside collision, parameters, effects and 
 places creatures by a fixed list of names: a layout record naming a creature the game does not ship
 places nothing (in game, 12 December 2026, NEW1), so a new creature takes the place of a shipped one.
 
-export_files writes a creature's model, material, texture and motion files to a private work folder
+export_files writes a creature's model, material, texture, motion, hit-volume and lock-on files to a private work folder
 for editing in outside tools; import_files reads that folder back and builds a private repack of the
 installed archive with every changed file replaced. Files are checked for their format and against
 the shipped file they replace; what the game does with them is unverified until a native trial.
@@ -23,16 +23,30 @@ from .common import ToolFailure, contained
 CREATURE = re.compile(r"^em\d{4}[A-Za-z0-9_]{0,3}$")
 WORK = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 FOLDER = "nativePC/rom/enemy/"
-ENTRY = re.compile(r"^(model|motion|effect)(\\[A-Za-z0-9_]{1,40}){1,6}$")
+ENTRY = re.compile(r"^(model|motion|effect|collision)(\\[A-Za-z0-9_]{1,40}){1,6}$")
 MOD, MRL, TEX, LMT = 0x58A15856, 0x2749C8A8, 0x241F5DEB, 0x76820D81
-ROLES = {MOD: ("model", ".mod"), MRL: ("material", ".mrl"), TEX: ("texture", ".tex"), LMT: ("motion", ".lmt")}
+# Hit volumes and lock-on points name the model's joints; they are carried whole, checked by their
+# first four bytes only (their layouts are not reviewed here).
+COL, LOCKON = 0x199C56C0, 0x63B524A7
+RAW = {COL: bytes.fromhex("25121220"), LOCKON: b"XFS" + bytes(1)}
+ROLES = {
+    MOD: ("model", ".mod"),
+    MRL: ("material", ".mrl"),
+    TEX: ("texture", ".tex"),
+    LMT: ("motion", ".lmt"),
+    COL: ("collision", ".col"),
+    LOCKON: ("lock-on", ".lockon"),
+}
 KINDS = {ext: kind for kind, (_role, ext) in ROLES.items()} | {".png": TEX, ".dds": TEX}
 VERIFIED = (
     "In game (12 December 2026): a layout record naming a creature the game does not ship places nothing "
-    "(NEW1), so an import replaces a shipped creature wherever the game places it. Replaced textures show "
-    "on the creature (NEW2) and files added to the archive do no harm (NEW5). A model with another "
-    "creature's skeleton, with or without that creature's motions, closed the game on load (NEW3, NEW4). "
-    "A new model on the shipped skeleton and changed motion lists have not been tried."
+    "(NEW1), so an import takes a shipped creature's place wherever it appears. Replaced textures show "
+    "(NEW2) and added files do no harm (NEW5). A model lacking joint numbers of the creature it replaces "
+    "closed the game on load (NEW3, NEW4: the wolf lacks six of the goblin's). A model with another "
+    "skeleton that keeps every joint number of the replaced creature (the cyclops, 66 bones for 28) "
+    "loads, fights and dies (NEW6); with its own motion lists it stands and attacks in its own poses, "
+    "empty motion slots included (NEW7); with its own hit volumes and lock-on points as well it fights "
+    "on (NEW8). Models and motions made outside the game have not been tried."
 )
 
 
@@ -68,6 +82,15 @@ def motion_slots(raw):
     return version, count, {i for i, o in enumerate(offsets) if o}
 
 
+def model_joints(raw):
+    """The joint numbers of a model's bones: the first byte of each 24-byte bone record."""
+    count = struct.unpack_from("<H", raw, 6)[0]
+    start = struct.unpack_from("<I", raw, 0x24)[0]
+    if count and not 0x70 <= start <= len(raw) - 24 * count:
+        raise ToolFailure("asset_invalid", "The model's bone table lies outside the file.")
+    return sorted({raw[start + 24 * i] for i in range(count)})
+
+
 def describe(kind, raw):
     """What an importable file holds, for the listing; raises ToolFailure when it does not parse."""
     if kind == MOD:
@@ -76,6 +99,7 @@ def describe(kind, raw):
         summary = model_summary(raw)
         return {
             "bones": struct.unpack_from("<H", raw, 6)[0],
+            "joints": model_joints(raw),
             "meshes": len(summary["meshes"]),
             "vertices": summary["vertex_total"],
             "materials": summary["materials"][:40],
@@ -95,8 +119,76 @@ def describe(kind, raw):
         except ToolFailure:
             return {"image": False}  # cube maps and other kinds: replaced only by a .tex file
         return {"image": True, "width": spec["width"], "height": spec["height"], "format": spec["fourcc"]}
+    if kind in RAW:
+        if raw[:4] != RAW[kind] or len(raw) < 16:
+            raise ToolFailure("asset_invalid", f"Not a {ROLES[kind][0]} file.")
+        return {"checked": "first bytes only"}
     version, count, filled = motion_slots(raw)
     return {"version": version, "slots": count, "motions": len(filled)}
+
+
+def slots(config, refresh=False):
+    """Every installed creature archive with its main model's bones and how often layouts place it."""
+    import json
+
+    from .new_cells import LOT_TYPE
+
+    cache = config.root / "private" / "creature-import" / "placements.json"
+    counts = None
+    if cache.is_file() and not refresh:
+        try:
+            counts = json.loads(cache.read_text(encoding="utf-8"))
+        except ValueError:
+            counts = None
+    if counts is None:
+        counts = {}
+        pattern = re.compile(rb"(em[0-9]{4}[A-Za-z0-9_]{0,3})" + bytes(1))
+        for path in sorted((config.game / "nativePC" / "rom").rglob("*.arc")):
+            if path.parent.name in ("enemy", "h_enemy") or path.stat().st_size > 256 * 1024 * 1024:
+                continue
+            try:
+                raw = path.read_bytes()
+                rows = [r for r in arc_table(raw) if r["type_hash"] == LOT_TYPE]
+            except (ToolFailure, ValueError, struct.error):
+                continue
+            for row in rows:
+                try:
+                    data = unpack_entry(raw, row)
+                except (ToolFailure, ValueError):
+                    continue
+                for name in pattern.findall(data):
+                    counts[name.decode()] = counts.get(name.decode(), 0) + 1
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(counts), encoding="utf-8")
+    rows = []
+    for path in sorted((config.game / FOLDER).glob("em*.arc")):
+        if not CREATURE.fullmatch(path.stem):
+            continue
+        item = {"creature": path.stem, "placed": counts.get(path.stem, 0), "bytes": path.stat().st_size}
+        raw = path.read_bytes()
+        models = [
+            r
+            for r in arc_table(raw)
+            if r["type_hash"] == MOD and re.fullmatch(r"model.em.e[0-9]{2}.e[0-9]{4}.e[0-9]{4}", r["name"])
+        ]
+        if models:
+            row = max(models, key=lambda r: r["size"])
+            data = unpack_entry(raw, row)
+            item.update(
+                model=row["name"].replace(chr(92), "/"),
+                bones=struct.unpack_from("<H", data, 6)[0],
+                joints=model_joints(data),
+            )
+        rows.append(item)
+    shared = sorted(name for name in counts if not (config.game / f"{FOLDER}{name}.arc").is_file())
+    return {
+        "creatures": rows,
+        "total": len(rows),
+        "names_without_own_archive": {name: counts[name] for name in shared},
+        "note": "placed counts layout records naming the creature in the shipped stages (a rough count from "
+        "the layout bytes). An import takes the creature's place everywhere it is placed, so a rarely "
+        "placed one costs least; the imported model must keep every joint number listed here.",
+    }
 
 
 def _importable(raw):
@@ -167,12 +259,18 @@ def _check(kind, name, value, shipped, table):
     old = describe(kind, shipped)
     warnings = []
     if kind == MOD:
-        if new["bones"] != old["bones"]:
+        lost = sorted(set(old["joints"]) - set(new["joints"]))
+        if lost:
             raise ToolFailure(
                 "asset_invalid",
-                f"{name} has {new['bones']} bones and the shipped model {old['bones']}. A model with another "
-                "creature's skeleton closed the game when the creature loaded (NEW3, NEW4); rig the model "
-                "to the shipped skeleton.",
+                f"{name} lacks {len(lost)} joints of the shipped model (numbers {lost[:12]}). A model missing "
+                "joints of the creature it replaces closed the game when the creature loaded (NEW3, NEW4); "
+                "give the skeleton bones with those joint numbers.",
+            )
+        if new["bones"] != old["bones"]:
+            warnings.append(
+                f"{name}: {new['bones']} bones, the shipped model has {old['bones']}; it keeps every shipped "
+                "joint number. Motions for the extra bones come from the motion lists."
             )
     elif kind == MRL:
         known = {r["name"] for r in table if r["type_hash"] == TEX} | set(old["textures"])
@@ -271,8 +369,8 @@ def import_files(assets, config, creature, work):
         name = relative[: -len(suffix)].replace("/", chr(92))
         if suffix in (".png", ".dds") or not ENTRY.fullmatch(name) or len(name) > 63:
             invalid(
-                f"{relative} matches no entry of {creature}. A new file is a .mod, .mrl, .tex or .lmt under "
-                "model/, motion/ or effect/ with a plain name; pictures only replace a shipped texture."
+                f"{relative} matches no entry of {creature}. A new file is a .mod, .mrl, .tex, .lmt or .col under "
+                "model/, motion/, effect/ or collision/ with a plain name; pictures only replace a shipped texture."
             )
         value = (folder / relative).read_bytes()
         try:

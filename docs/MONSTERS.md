@@ -16,7 +16,7 @@ size and strength changed.
 | How far it senses (`sense`) | Written; not measured |
 | Pack size and place | One to twelve in a ring on shipped ground, out at all hours unless `any_hour` is false |
 | Which creatures | Seen working: the goblins of stage-wide set 25 (`em0101`, `em0100`). Creatures taken from a cell's own enemy set (a cyclops, wolves) did not appear in four trials (MON7 to MON9, MON11); the tool warns when the base is a cell's set |
-| A creature beside the shipped ones | Not possible from asset files: unknown creature names place nothing (NEW1). `import_creature` replaces a shipped creature instead |
+| A creature under a new name | Unknown creature names place nothing (NEW1). `import_creature` puts the new creature, skeleton and motions included, in a shipped creature's place |
 | A new model, new moves or a new shown name | Not with `create_monster`: the look, moves and name are the base creature's. `import_creature` (below) replaces a shipped creature's model, textures and motion files. The game's list of creature kinds is not extended |
 | Packs on new land over empty cells | Not possible: the game sets enemies only over ground it shipped with. Scenery areas and shipped land work |
 
@@ -51,36 +51,46 @@ The base set's story conditions come along with the copy and are reported: a mon
 set that appears only during a quest appears only then. Set 25 (goblins) is out from the start of
 the game.
 
-## Importing a monster made outside the game
+## Importing a new creature
 
 A creature is one archive, `nativePC/rom/enemy/em####.arc`: its model (`.mod`), materials (`.mrl`),
-textures (`.tex`), motion lists (`.lmt`), and collision, parameters, effects and sounds. The importer
-works on the first four.
+textures (`.tex`), motion lists (`.lmt`), hit volumes (`.col`), lock-on points (`.lockon`), and
+parameters, effects and sounds. The importer works on the first six.
+
+The game places creatures by a fixed list of names, so a new creature takes the place of a shipped
+one. Inside that place nearly everything can be new: the model with its own skeleton, the textures,
+the motions, the hit volumes. One rule decides whether the game loads it: **the new skeleton must
+keep every joint number of the creature it replaces**. Bones carry a joint number (the first byte of
+each bone record in the model); the replaced creature's logic and files look joints up by number.
 
 ```
+list_creature_slots()                     # every creature: bones, joint numbers, how often it is placed
 list_creature_files(creature="em0100")
 export_creature_files(creature="em0100", work="my-beast", images=true)
-# edit or replace the files under private/creature-import/my-beast/ in outside tools
+# put your files over the exported ones in private/creature-import/my-beast/
 import_creature(creature="em0100", work="my-beast", save_as="BEAST")
-spawn_monster(name="giant-goblin", at=[25300, 59347], count=3,
-              base_archives=[...], save_as="BEAST2")   # optional: a pack to look at
 ```
 
 `import_creature` takes every file in the work folder that differs from the shipped one. A `.png`
 or `.dds` beside a texture replaces it at the same size. A file at a new path under `model/`,
-`motion/` or `effect/` is added to the archive, so a material can name new textures.
+`motion/`, `effect/` or `collision/` is added to the archive, so a material can name new textures.
+Pick the slot with `list_creature_slots`: a creature the stages place once or twice costs the game
+least, and its joint numbers are the ones your skeleton must contain.
 
 | Question | Answer from trials (12 December 2026) |
 |---|---|
-| Can a creature be added beside the shipped ones? | No. A layout record naming `em0190`, with a copy of the goblin archive at that name, placed nothing (NEW1). The game places creatures by a fixed list of names, so an import takes a shipped creature's place wherever that creature appears |
+| Can a creature be added under a new name? | No. A layout record naming `em0190`, with a copy of the goblin archive at that name, placed nothing (NEW1) |
 | Do imported textures show? | Yes. Goblins with two body textures recoloured through the importer stood purple at the bridge (NEW2) |
-| Can files be added to the archive? | Yes. Six extra textures added to the goblin archive changed nothing and did no harm (NEW5) |
-| Can the model have its own skeleton? | No. The wolf's model (32 bones) in the goblin's place (28 bones) closed the game while the area loaded, with the wolf's motion lists (NEW3) and without them (NEW4). The importer refuses a model whose bone count differs |
-| A new model on the shipped skeleton, or changed motion lists | Not tried: no such files were at hand. The importer checks their format and warns when a motion list leaves empty a slot the shipped list fills |
+| Can files be added to the archive? | Yes. Six extra textures in the goblin archive did no harm (NEW5) |
+| Can the model have its own skeleton? | Yes, when it keeps the replaced creature's joint numbers. The cyclops model (66 bones; it has all 28 goblin joint numbers) in the goblin's place loads, is moved by the goblin's motions, fights, dies and pays experience (NEW6). The wolf model lacks six of the goblin's joint numbers and closed the game while the area loaded, with and without its motions (NEW3, NEW4). The importer refuses a model that lacks joint numbers |
+| Can it have its own motions? | Yes. With the cyclops's motion lists in the goblin's lists it stands and strikes in its own poses and hurt the player. Slots the goblin fills and the new list leaves empty did not close the game (NEW7) |
+| Its own hit volumes and lock-on points? | The cyclops's files in the goblin's place: the fight goes on, no crash (NEW8). Whether each volume sits where it should was not measured |
+| Files made outside the game | Not tried: none were at hand. Every trial used a shipped creature's files in another creature's place |
 
-What stays the shipped creature's: which motion plays when, hit timing, collision, sounds and the
-name the game shows. The importer does not make model or motion files; they come from outside tools
-that write the game's MOD and LMT formats.
+What stays the replaced creature's: which motion slot its logic plays when (so a new motion list
+puts its own animations into those slot numbers), hit timing, parameters, sounds and the name the
+game shows. The importer does not make model or motion files; they come from outside tools that
+write the game's MOD and LMT formats.
 
 ## Limits
 
