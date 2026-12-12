@@ -315,7 +315,7 @@ def level_ground(heights, origin, size, towers, fade=1500.0):
     return levels
 
 
-def towers_step(assets, config, towers, ground, archives):
+def towers_step(assets, config, towers, ground, archives, hosts=None):
     """Add towers to rebuilt cells: drawn in the cell's terrain model, stood on through its collision.
 
     towers are tower_options results; ground(x, z) gives the rebuilt ground's height. Each tower
@@ -323,7 +323,10 @@ def towers_step(assets, config, towers, ground, archives):
     the material of that model's rock mesh, or of its first writable mesh without one; with
     stone {cell, texture} in a material of that shipped cell's terrain model instead, which
     comes into the cell's model and material file with the textures the archive lacks (the
-    row's bound lists what it binds, for the loose area textures). Returns (rows, archives).
+    row's bound lists what it binds, for the loose area textures). hosts {new cell: shipped
+    cell} names, for land on cells the game shipped empty, the shipped cell whose model and
+    collision files hold that land (new_land's collision_hosts); the tower goes there too.
+    Returns (rows, archives).
     """
     import hashlib
 
@@ -347,12 +350,15 @@ def towers_step(assets, config, towers, ground, archives):
     for tower in towers:
         tx, tz = tower["at"]
         m, n = 50 + math.floor(tz / 10000.0), 50 + math.floor(tx / 10000.0)
+        stands_on = f"{m}m{n}n"
+        if hosts and stands_on in hosts:
+            m, n = (int(v) for v in hosts[stands_on][:-1].split("m"))
         cell = f"{m}m{n}n"
         target = cell_target(m, n)
         current = next((a for a in archives if a["target"] == target), None)
         foot = ground(tx, tz)
         if current is None or foot is None:
-            invalid(f"The tower at {tx:g}, {tz:g} does not stand on a rebuilt cell.")
+            invalid(f"The tower at {tx:g}, {tz:g} does not stand on new ground.")
         raw = assets.read(current["repacked_archive_id"], "asset_archive")[1]
         table = arc_table(raw)
         model_row = next(
@@ -488,7 +494,8 @@ def towers_step(assets, config, towers, ground, archives):
         archives = [a for a in archives if a["target"] != target] + [made]
         rows.append(
             {
-                "cell": cell,
+                "cell": stands_on,
+                "host": cell if cell != stands_on else None,
                 "at": [tx, tz],
                 "foot": round(foot, 1),
                 "top": round(foot + tower["height"], 1),

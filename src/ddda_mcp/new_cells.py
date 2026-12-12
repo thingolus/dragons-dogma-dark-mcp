@@ -2185,6 +2185,11 @@ def new_land(assets, config, spec):
     shape_from: a cell whose block of the same size lends its ground shape (block_heights);
     grass: true or {density, max_slope, min_height, like, seed} plants grass tufts on the new ground, in
     the grass file of a shipped cell beside each new cell (scenery_area.grass_step);
+    forest: true or {like, trees, kinds, max_slope, min_height, spacing, scale, seed} scatters the trees of
+    a shipped cell (default: donor_cell) over each new cell (forest.forest_step); towers: [{at [x, z],
+    height, radius, ramp_width, gradient, sides, start_angle, parapet, stone}], at most two round towers
+    with a ramp to the top, added where the land itself is held (structures.towers_step; the ground is
+    not levelled for them here);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
@@ -2392,6 +2397,60 @@ def new_land(assets, config, spec):
                 f"No grass on {', '.join(bare)}: no shipped cell beside it has a detail archive with a grass file."
             ]
         within_budget(len(archives), "The cells, layouts, objects, name and grass")
+    if spec.get("forest") or spec.get("towers"):
+        from .forest import forest_step
+        from .structures import MAX_TOWERS, tower_footprint, tower_options, towers_step
+
+        surfaces = [new_cell_surface(assets, c["repacked_archive_id"]) for c in block["cells"]]
+
+        def stood_on(x, z):
+            found = [h for (ox, oz), surface in surfaces for h in surface(x - ox, z - oz)]
+            return max(found) if found else None
+
+        towers = spec.get("towers") or []
+        if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
+            invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
+        towers = [tower_options(t) for t in towers]
+        if spec.get("forest"):
+            options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
+            options.setdefault("like", spec["donor_cell"])
+            clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 400.0) for t in towers]
+            entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
+            for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
+                if isinstance(point, (list, tuple)) and len(point) == 2:
+                    clear.append((point[0], point[1], 600.0))
+            report["forest"], archives = forest_step(
+                assets, config, sorted(parse_cell(c["cell"]) for c in block["cells"]), stood_on, archives, options, clear
+            )
+            bare = [row["cell"] for row in report["forest"] if row["host"] is None]
+            if bare:
+                report["warnings"] = list(report.get("warnings") or []) + [
+                    f"No forest on {', '.join(bare)}: no shipped cell beside it holds objects, or no place took a tree."
+                ]
+        if towers:
+            # the land is held in shipped neighbours' models and collision files; so is a tower on it
+            hosts = {new: h["cell"] for h in report["collision_hosts"] for new in h["hosts"]}
+            for tower in towers:
+                reach = tower_footprint(tower)
+                around = [
+                    stood_on(tower["at"][0] + dx * reach, tower["at"][1] + dz * reach)
+                    for dx, dz in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
+                ]
+                if None in around:
+                    invalid("A tower stands on the new land with its whole foot.")
+                if max(around) - min(around) > 150.0:
+                    report["warnings"] = list(report.get("warnings") or []) + [
+                        f"The ground under the tower at {tower['at'][0]:g}, {tower['at'][1]:g} differs by "
+                        f"{max(around) - min(around):.0f} in height; new_land does not level it, so the ramp's "
+                        "start may hang or lie buried."
+                    ]
+            report["towers"], archives = towers_step(assets, config, towers, stood_on, archives, hosts)
+            report["collision_hosts"] = [
+                next((a for a in archives if a["target"] == h["target"]), h) for h in report["collision_hosts"]
+            ]
+            for row in report["towers"]:
+                row.pop("bound")  # every area texture is added as a loose file below
+        within_budget(len(archives), "The cells, layouts, objects, name, grass, forest and towers")
     if spec.get("entrance"):
         report["entrance"], archives = _land_entrance(assets, config, spec, block, archives)
         within_budget(len(archives), "The cells, layouts, objects, name and entrance")

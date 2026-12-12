@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC124 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC127 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -953,7 +953,9 @@ such neighbour gets none (a warning says so). Towers, the arrival point
 and the door back are kept clear. Seen in game on the island: 150 trees
 of 50m46n, pines and small trees mixed, with their shade (NC119); pines
 written at 2.5 times their size stood that large (NC121). Whether a
-tree's collision grows with its size was not tested.
+tree's collision grows with its size was not tested. `new_land` takes
+the same `forest` key (default `like`: its `donor_cell`); 100 trees stood
+on 51m60n (NC125).
 
 `towers` builds round towers, at most two: `[{at [x, z], height, radius,
 ramp_width, gradient, sides, start_angle, parapet, stone}]`. A tower is a shaft
@@ -978,7 +980,13 @@ of the ramp, 1.1 km, to the top 300 m up and stood there. With
 `far_view` a plain column a little smaller than the shaft goes into the
 far models as well; it showed from the hill above Cassardis, 4.25 cells
 away (NC120). The tower has no inside, the minimap does not show it,
-and the world-map drawing leaves it out.
+and the world-map drawing leaves it out. `new_land` takes `towers` too:
+the tower goes into the shipped neighbour's model and collision files
+that hold the new land itself. There the ground is not levelled for it
+(a warning says when it differs by more than 150 under the foot), and
+no far column is added. A stone tower 120 m high stood on 51m60n and
+held the party on its ramp, 7 m above the ground when last looked at
+(NC127; the climb to the top was not finished there).
 
 `far_view` (off unless set) adds a coarse copy of the new ground, 17 by
 17 points a cell and 150 lower, to the region models and to the world

@@ -279,7 +279,8 @@ def forest_step(assets, config, cells, ground, archives, options, clear=()):
             assets,
             config,
             built["repacked_archive_id"],
-            [(a["target"], a["repacked_archive_id"]) for a in archives],
+            # continue from what the build changed already; archives for cells the game ships none for stay out
+            [(a["target"], a["repacked_archive_id"]) for a in archives if (config.game / a["target"]).is_file()],
         )
         if hosted is None:
             rows.append({"cell": built["cell"], "trees": 0, "host": None})

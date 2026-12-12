@@ -1504,3 +1504,36 @@ def test_new_land_can_be_planted_with_grass_in_a_neighbours_grass_file(developme
             assert 0 <= x <= 10000 and -10000 <= z <= 0 and y == pytest.approx(10.0, abs=1.5)
     with pytest.raises(ToolFailure):
         new_land(assets, development, {**spec, "grass": {"colour": "green"}})
+
+
+def test_new_land_takes_a_forest_and_a_tower_held_where_the_land_is_held(development):
+    from test_forest import wooded_cell
+
+    from ddda_mcp.new_cells import cell_sub_target, cell_target, new_land, parse_cell
+
+    donor_world(development)
+    wooded_cell(development, 51, 51)  # the cell south of the new one holds objects
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "50m51n",
+        "donor_cell": "51m52n",
+        "base_height": 10.0,
+        "edge_blend": 0,
+        "forest": {"like": "51m51n", "trees": 30},
+        "towers": [{"at": [15000.0, 5000.0], "height": 2000.0}],
+    }
+    report = new_land(assets, development, spec)
+    (forest,) = report["forest"]
+    assert forest["trees"] == 30 and forest["host"] == cell_sub_target(51, 51)
+    (tower,) = report["towers"]
+    (host,) = report["collision_hosts"]
+    assert tower["cell"] == "50m51n" and tower["host"] == host["cell"] and tower["foot"] == pytest.approx(10.0, abs=1.0)
+    held = next(a for a in report["archives"] if a["target"] == cell_target(*parse_cell(host["cell"])))
+    assert held["repacked_archive_id"] == host["repacked_archive_id"] and held["hosts"] == ["50m51n"]
+    raw = assets.read(held["repacked_archive_id"], "asset_archive")[1]
+    model = model_summary(
+        unpack_entry(raw, next(r for r in arc_table(raw) if r["type_hash"] == MOD and r["name"].endswith(host["cell"])))
+    )
+    assert model["box_max"][1] == pytest.approx(10.0 + 2000.0 + 110.0, abs=2.0)
+    with pytest.raises(ToolFailure):  # off the new land
+        new_land(assets, development, {**spec, "towers": [{"at": [25000.0, 5000.0]}]})

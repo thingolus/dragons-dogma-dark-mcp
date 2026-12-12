@@ -94,6 +94,11 @@ def main():
         "layouts": [e["entry"] for item in report["layouts"] for e in item["entries"]],
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
         "grass": [f"{g['cell']}: {g['tufts']} tufts in {g['host']}" for g in report.get("grass", [])],
+        "forest": [f"{f['cell']}: {f['trees']} trees" for f in report.get("forest", [])],
+        "towers": [
+            f"{t['cell']} (held in {t['host']}): foot {t['foot']}, top {t['top']}, ramp {t['ramp_turns']} turns"
+            for t in report.get("towers", [])
+        ],
         "name": (report.get("name") or {}).get("slot"),
         "waypoint_tiles": [
             (t["cell"], "shipped" if t.get("shipped") else "new") for t in report["waypoints"]
