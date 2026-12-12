@@ -934,6 +934,7 @@ document.getElementById('lbuild').onclick = async () => {
   if (text('lplace')) body.place_name = text('lplace');
   body.map = document.getElementById('lmap').checked;
   if (text('lshape')) body.shape_from = text('lshape');
+  if (document.getElementById('lfar').checked) body.far_view = true;
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
   if (text('ltx') && text('ltz')) body.towers = [{at: [gnum('ltx'), gnum('ltz')], height: gnum('lth') ?? 30000, ...(text('ltscell') && text('ltstex') ? {stone: {cell: text('ltscell'), texture: text('ltstex')}} : {})}];
@@ -1377,6 +1378,7 @@ def new_land_request(body):
         "grass": body["grass"] if body.get("grass") is True or isinstance(body.get("grass"), dict) else None,
         "forest": body["forest"] if isinstance(body.get("forest"), dict) else None,
         "towers": body["towers"] if isinstance(body.get("towers"), list) else None,
+        "far_view": body.get("far_view") is True,
     }
     entrance = body.get("entrance")
     if entrance is not None:

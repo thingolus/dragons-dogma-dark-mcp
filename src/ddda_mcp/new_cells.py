@@ -2204,7 +2204,8 @@ def new_land(assets, config, spec):
     a shipped cell (default: donor_cell) over each new cell (forest.forest_step); towers: [{at [x, z],
     height, radius, ramp_width, gradient, sides, start_angle, parapet, stone}], at most two round towers
     with a ramp to the top, added where the land itself is held (structures.towers_step; the ground is
-    levelled under them first);
+    levelled under them first); far_view (bool): a coarse copy of the new ground, and a column
+    for each tower, in the region models and the world far model (scenery_area.far_view_models);
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
@@ -2420,7 +2421,7 @@ def new_land(assets, config, spec):
                 f"No grass on {', '.join(bare)}: no shipped cell beside it has a detail archive with a grass file."
             ]
         within_budget(len(archives), "The cells, layouts, objects, name and grass")
-    if spec.get("forest") or spec.get("towers"):
+    if spec.get("forest") or spec.get("towers") or spec.get("far_view"):
         from .forest import forest_step
         from .structures import tower_footprint, towers_step
 
@@ -2469,7 +2470,24 @@ def new_land(assets, config, spec):
             ]
             for row in report["towers"]:
                 row.pop("bound")  # every area texture is added as a loose file below
-        within_budget(len(archives), "The cells, layouts, objects, name, grass, forest and towers")
+        if spec.get("far_view"):
+            # a coarse copy of the new ground (and a column per tower) in what is drawn from afar
+            from .scenery_area import far_view_models
+
+            far_view = far_view_models(
+                assets,
+                config,
+                [parse_cell(c["cell"]) for c in block["cells"]],
+                stood_on,
+                [(a["target"], a["repacked_archive_id"]) for a in archives if a.get("shipped")],
+                towers=towers,
+            )
+            named = {f["target"] for f in far_view}
+            archives = [a for a in archives if a["target"] not in named] + [
+                {**f, "shipped": True} for f in far_view
+            ]
+            report["far_view"] = [{k: f[k] for k in ("target", "far_view_cells")} for f in far_view]
+        within_budget(len(archives), "The cells, layouts, objects, name, grass, forest, towers and far view")
     if spec.get("entrance"):
         report["entrance"], archives = _land_entrance(assets, config, spec, block, archives)
         within_budget(len(archives), "The cells, layouts, objects, name and entrance")

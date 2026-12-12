@@ -1551,8 +1551,10 @@ def test_new_land_levels_its_ground_under_a_tower(development):
         "edge_blend": 0,
         "hills": [{"x": 14200.0, "z": 5000.0, "height": 900.0, "radius": 1500.0}],  # a steep hill's side
         "towers": [{"at": [15000.0, 5000.0], "height": 2000.0}],
+        "far_view": True,
     }
     report = new_land(assets, development, spec)
+    assert report["far_view"] == []  # asked for; no far model of this synthetic world spans the cell
     assert not any("differs" in w for w in report.get("warnings") or [])
     assert report["towers"][0]["foot"] > 100.0  # the height under the tower's middle, on the hillside
     with pytest.raises(ToolFailure, match="whole foot"):  # at the land's border
