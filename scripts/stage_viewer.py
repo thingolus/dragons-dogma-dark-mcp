@@ -177,6 +177,7 @@ PAGE = """<!doctype html>
  <div><label><input type="checkbox" id="llink" checked> join to the tiles around</label>
   <label><input type="checkbox" id="lbridge"> also across old ground</label> within <input id="lbd" size="5" value="6000"></div>
  <div>call it <input id="lplace" size="14" placeholder="optional place name"> <label><input type="checkbox" id="lmap"> draw on the world map</label> <label><input type="checkbox" id="lfar"> seen from afar</label> <label><input type="checkbox" id="lgrass"> grass</label> above <input id="lgrassmin" size="6" placeholder="any height"></div>
+ <div title="Scenery areas only. A forest scatters the trees of a shipped cell over the area; a tower is a round shaft with a ramp winding up to its top">forest like <input id="lforest" size="6" placeholder="cell"> trees a cell <input id="ltrees" size="4" value="120"> &nbsp; tower at x <input id="ltx" size="7" placeholder="none"> z <input id="ltz" size="7"> height <input id="lth" size="6" value="30000"></div>
  <div title="A box the player walks into, in any stage; the party is taken to the arrival spot on the new land">way in: door in stage <input id="ldstage" size="3" value="100"> at x <input id="ldx" size="7" placeholder="none"> y <input id="ldy" size="6"> z <input id="ldz" size="7"> size <input id="ldsize" size="4" value="600"></div>
  <div>arrive at x <input id="lax" size="7" placeholder="centre"> z <input id="laz" size="7" placeholder="of first cell"> <span class="k">(a cell next to shipped land)</span></div>
  <div title="A second box, on the new land, leading to an existing entry point of a stage">way back: at x <input id="lbx" size="7" placeholder="none"> z <input id="lbz" size="7"> to stage <input id="lbstage" size="3" value="100"> entry <input id="lbentry" size="3" value="7"></div>
@@ -865,6 +866,8 @@ document.getElementById('sbuild').onclick = async () => {
   if (text('ldonor')) body.ground_from = text('ldonor');
   if (document.getElementById('lfar').checked) body.far_view = true;
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
+  if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
+  if (text('ltx') && text('ltz')) body.towers = [{at: [gnum('ltx'), gnum('ltz')], height: gnum('lth') ?? 30000}];
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -1459,6 +1462,10 @@ def scenery_area_request(body):
     spec["far_view"] = body.get("far_view") is True
     if body.get("grass") is True or isinstance(body.get("grass"), dict):
         spec["grass"] = body["grass"]
+    if isinstance(body.get("forest"), dict):
+        spec["forest"] = body["forest"]
+    if isinstance(body.get("towers"), list):
+        spec["towers"] = body["towers"]
     if isinstance(body.get("ground_from"), str) and body["ground_from"].strip():
         spec["ground_from"] = body["ground_from"].strip()
     if isinstance(body.get("place_name"), str) and body["place_name"].strip():

@@ -1729,6 +1729,19 @@ engine's origin shifts (world z 20,000 is the border):
   boxes moved onto 60m53n drew its grass there (so blocks may lie outside the file's cell, more
   blocks than shipped are accepted, and the unknown words may repeat); 15 blocks in one file
   (6 shipped, 9 planted) work; tufts kept two cells from where they stand are not drawn.
+- NC118-NC122, a tower and a forest. Plain triangles appended to a rebuilt cell's terrain model
+  as one more mesh (6,786 triangles, every face with its own vertices, in the rock mesh's
+  material and vertex format) and to both collision files as one more part in the floor group
+  are drawn and stood on 300 m above the ground: the model's box may be far taller than a
+  cell's ground, and the party and pawns follow a ramp of gradient 0.28 (0.35 at its inner
+  edge) for 15 turns without a waypoint under them. UVs are 16-bit floats, so each face drops
+  the whole turns of its texture coordinates. A column added to the region high model and to
+  `st100_all00` showed from 4.25 cells away. Trees are `s00` layout records (type 46) named
+  after their model (`om0524_50m46n_U119`); copies of such a record with a new identity,
+  place, `mAngle/1` and `mScale` appended to the host's `s00` are drawn, and a scale of 2.5
+  on all three axes drew the tree 2.5 times as large. Copies keep the pattern's name, so many
+  records share one; nothing went wrong with that. Tree-shaped `om05` models: 36 kinds over
+  the shipped detail archives.
 - A walk cut short by killing the helper left a movement key held down, and the next start's
   menu presses then chose "Exit Game" over and over; the launcher helper now releases the keys.
 

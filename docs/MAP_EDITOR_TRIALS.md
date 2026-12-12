@@ -180,6 +180,11 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | Grass: one block of 61m52n's grass file copied with its boxes moved onto 60m53n (NC113); the builder's `grass` option, tufts planted on the new ground of 60m53n in 60m52n's file (NC114); the same with 60m54n's tufts in 60m52n's file, two cells away (NC115, walked to 43,400 / 103,800) | NC113: grass blades around the party at the arrival point. NC114: grass over the island's ground, at ground height. NC115: bare ground on 60m54n | NC113-NC115 |
 | `scripts/scenery_area.py --example island` as printed, now with `grass` | Loads; forest, objects and grass on 60m53n | NC116 |
 | `new_land` example on 51m60n with `grass`: 16,051 tufts in 50m60n's file | Grass over the flat ground, the rock hill bare, tufts on its flat top | NC117 |
+| Island with `towers`: one tower at 35,000 / 106,500, 30,000 high, 6,786 triangles in the cell's rock material and in both collision files | Drawn in rock from the arrival point. The party and the three pawns walked the ramp's 15.25 turns to the flat top (height 60,479, the foot at 30,479) and stood on it inside its low wall | NC118 |
+| The same with `forest` (150 trees like 50m46n) | Pines and small trees at scattered places around the tower, with shade on the grass; the walk to the beach passed between them | NC119 |
+| The same with `far_view`, looked at from a new entry point on the hill 4.25 cells north (40,000 / 147,500) | The tower's column stands above the island against the sky | NC120 |
+| Forest of one kind (`om0524`) written at 2.5 times its size | Trunks about two and a half times as thick as in NC119 | NC121 |
+| `scripts/scenery_area.py --example island` as printed, now with `forest` and `towers` (and the goblin set) | Loads; the party stands among the trees facing the tower | NC122 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |
 | A copied stage-wide NPC set | No NPC | NC60, NC61 |
 

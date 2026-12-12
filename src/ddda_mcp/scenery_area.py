@@ -146,7 +146,9 @@ def lower_area_models(assets, config, rect, ground, margin=150.0, reach=2600.0, 
     return made
 
 
-def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.0, points=17, uv_repeat=4.0):
+def far_view_models(
+    assets, config, cells, ground, base_archives=(), margin=150.0, points=17, uv_repeat=4.0, towers=()
+):
     """Add a coarse copy of rebuilt cells' ground to the region models and the world far model.
 
     The region models (see lower_area_models) are what the game draws of land whose cells are not
@@ -155,16 +157,26 @@ def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.
     it once loaded, in the material of the region mesh that binds a grass texture, or else of its
     largest writable mesh. cells is [(m, n)]; ground(x, z) gives the new height or None.
     base_archives [(target, archive id)] continues from region archives already changed.
+    towers (tower_options results) each add a plain column inside the tower's shaft to the same
+    models, in the material of the mesh that binds a rock texture when there is one.
     Returns one archive per region model changed.
     """
     import hashlib
 
     from .assets import arc_table, unpack_entry
     from .mod_mesh import model_summary
-    from .mod_write import WRITABLE, refit_static_bounds
+    from .mod_write import (
+        WRITABLE,
+        append_static_mesh,
+        encode_vertex,
+        refit_static_bounds,
+        template_extra,
+        writable_format,
+    )
     from .mrl import material_summary
     from .new_cells import FAR_TERRAIN_MODEL, MOD_TYPE, MRL_TYPE
     from .stage_check import validate
+    from .structures import tower_far_geometry
     from .terrain import append_ground
 
     bases = dict(base_archives)
@@ -213,7 +225,7 @@ def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.
             ]
             if not inside or not writable:
                 continue
-            template = max(writable, key=lambda mesh: mesh.get("vertices", 0))
+            template = stone = max(writable, key=lambda mesh: mesh.get("vertices", 0))
             mrl_row = next((r for r in rows if r["type_hash"] == MRL_TYPE and r["name"] == row["name"]), None)
             if mrl_row is not None:
                 bound = {
@@ -225,11 +237,26 @@ def far_view_models(assets, config, cells, ground, base_archives=(), margin=150.
                 grassy = [mesh for mesh in writable if "grass" in bound.get(mesh.get("material"), "")]
                 if grassy:
                     template = max(grassy, key=lambda mesh: mesh.get("vertices", 0))
+                rocky = [mesh for mesh in writable if "rock" in bound.get(mesh.get("material"), "")]
+                stone = max(rocky, key=lambda mesh: mesh.get("vertices", 0)) if rocky else template
             model = original
             for key in sorted(inside):
                 origin, grid = grids[key]
                 model, _parts = append_ground(model, grid, origin, uv_repeat, {"template": template["mesh"]})
                 added.append(f"{key[0]}m{key[1]}n")
+            for tower in towers:
+                tx, tz = tower["at"]
+                foot = ground(tx, tz)
+                if (50 + math.floor(tz / 10000.0), 50 + math.floor(tx / 10000.0)) not in inside or foot is None:
+                    continue
+                shape = tower_far_geometry(tower)
+                vertex_format = writable_format(model, stone["mesh"], fallback=False)
+                extra = template_extra(model, stone["mesh"], fallback=False)
+                records = [
+                    encode_vertex((x + tx, y + foot, z + tz), normal, uv, extra=extra, vertex_format=vertex_format)
+                    for (x, y, z), normal, uv in zip(shape["positions"], shape["normals"], shape["uvs"], strict=True)
+                ]
+                model = append_static_mesh(model, records, shape["triangles"], stone["mesh"])
             model = refit_static_bounds(model)
             blob = assets.blob(model, {"format": "ddda_far_terrain_v1"})
             replacements.append(
@@ -500,7 +527,13 @@ def scenery_area(assets, config, spec):
     (spacing, max_slope, walkable as in add_world_waypoints; the tiles are not joined to others);
     name (a text, or {text, texts, at [x, z], radius}) adds a place name and a place area for it;
     props [{cell, donor, entries}] copies a donor cell's objects (placeables, target points, lights)
-    onto a cell of the area and hosts them in a shipped neighbour's detail archive.
+    onto a cell of the area and hosts them in a shipped neighbour's detail archive; towers [{at
+    [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet}] (at most two) builds
+    round towers with a ramp winding up to a flat top, on ground levelled for them, drawn in the
+    cell's rock and stood on; forest {like, trees, kinds, max_slope, min_height, spacing, scale, seed}
+    scatters the trees of the shipped cell `like` (default: ground_from) over every cell of the
+    area, `trees` to a cell (default 120), turned and sized at random, clear of towers, the
+    arrival point and the door back, and hosts them as props are hosted.
     Returns the private archives of the whole build with their offline checks; nothing is deployed.
     """
     from .new_cells import (
@@ -520,7 +553,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass",
+        "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass", "towers", "forest",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -586,6 +619,21 @@ def scenery_area(assets, config, spec):
                 "(list_world_cells: scenery_next_to_walked); give a height instead."
             )
         base = joined[0]
+    towers = spec.get("towers") or []
+    if towers:
+        from .structures import MAX_TOWERS, level_ground, tower_footprint, tower_options
+
+        if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
+            invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
+        towers = [tower_options(t) for t in towers]
+        bx, bz = 10000.0 * (n0 - 50), 10000.0 * (m0 - 50)
+        for tower in towers:
+            reach = tower_footprint(tower) + 200.0
+            if not (
+                bx + reach <= tower["at"][0] <= bx + 10000.0 * cells_n - reach
+                and bz + reach <= tower["at"][1] <= bz + 10000.0 * cells_m - reach
+            ):
+                invalid("A tower stands inside the area, its foot at least 200 from the area's edge.")
     if base is not None:
         if (
             isinstance(base, bool)
@@ -600,7 +648,9 @@ def scenery_area(assets, config, spec):
             for row, flat in zip(shaped, plain, strict=True)
         ]
     else:
-        heights = shaped
+        heights = [list(row) for row in shaped]
+    if towers:
+        level_ground(heights, (bx, bz), (10000.0 * cells_n, 10000.0 * cells_m), towers)
     region = replace_world_region(
         assets,
         config,
@@ -654,6 +704,7 @@ def scenery_area(assets, config, spec):
             [parse_cell(c) for c in block],
             ground_or_none,
             [(a["target"], a["repacked_archive_id"]) for a in archives],
+            towers=towers,
         )
         archives = [a for a in archives if a["target"] not in {f["target"] for f in far_view}] + far_view
     report = {
@@ -727,6 +778,26 @@ def scenery_area(assets, config, spec):
             report["object_hosts"].append(
                 {k: hosted[k] for k in ("cell", "target", "hosts", "resources_added")}
             )
+    if spec.get("forest"):
+        from .forest import forest_step
+        from .structures import tower_footprint
+
+        options = dict(spec["forest"]) if isinstance(spec["forest"], dict) else {}
+        options.setdefault("like", spec.get("ground_from"))
+        clear = [(t["at"][0], t["at"][1], tower_footprint(t) + 400.0) for t in towers]
+        entrance = spec.get("entrance") if isinstance(spec.get("entrance"), dict) else {}
+        for point in (entrance.get("arrive"), (entrance.get("back") or {}).get("at")):
+            if isinstance(point, (list, tuple)) and len(point) == 2:
+                clear.append((point[0], point[1], 600.0))
+        report["forest"], archives = forest_step(
+            assets, config, sorted(parse_cell(c) for c in block), ground_or_none, archives, options, clear
+        )
+        for row in report["forest"]:
+            if row.get("host") is None:
+                report["warnings"].append(
+                    f"No forest on {row['cell']}: "
+                    + (row.get("reason") or "no shipped cell beside it has a detail archive holding objects.")
+                )
     if spec.get("grass"):
         options = spec["grass"] if isinstance(spec["grass"], dict) else {}
         if set(options) - {"density", "max_slope", "min_height", "like", "seed"}:
@@ -835,6 +906,11 @@ def scenery_area(assets, config, spec):
                 drawn[tile["target"]] = tile
         report["map_tiles"] = list(drawn.values())
         archives += report["map_tiles"]
+    if towers:
+        from .structures import towers_step
+
+        # last of the steps that read the ground, so that none of them takes a tower for ground
+        report["towers"], archives = towers_step(assets, config, towers, ground_or_none, archives)
     if spec.get("ground_from"):
         # The borrowed materials' base colours stream from area packs; away from the donor's region
         # the game asks for them as loose files (see area_texture_files).

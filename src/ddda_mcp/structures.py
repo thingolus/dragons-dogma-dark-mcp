@@ -1,0 +1,386 @@
+"""Built structures on rebuilt ground: geometry generated here, drawn and stood on.
+
+A structure is plain triangles added to a cell's terrain model (in one of the materials the model
+already has) and to its collision files, the same two places the rebuilt ground itself goes.
+"""
+
+import math
+
+from .common import ToolFailure
+
+MAX_TOWER_HEIGHT = 60000.0
+MAX_TOWERS = 2
+
+
+def invalid(message):
+    raise ToolFailure("invalid_parameters", message)
+
+
+def _number(value, low, high, what):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        invalid(f"{what} is a number.")
+    if not low <= value <= high:
+        invalid(f"{what} is between {low:g} and {high:g}.")
+    return float(value)
+
+
+def tower_options(spec):
+    """Check a tower's options and fill in the defaults: {at, height, radius, ramp_width, gradient, ...}."""
+    if not isinstance(spec, dict) or set(spec) - {
+        "at", "height", "radius", "ramp_width", "gradient", "sides", "start_angle", "parapet",
+    }:  # fmt: skip
+        invalid("A tower is {at [x, z], height, radius, ramp_width, gradient, sides, start_angle, parapet}.")
+    at = spec.get("at")
+    if not isinstance(at, (list, tuple)) or len(at) != 2:
+        invalid("A tower stands at [x, z] in world units.")
+    sides = spec.get("sides", 32)
+    if type(sides) is not int or not 8 <= sides <= 64:
+        invalid("sides is a whole number from 8 to 64.")
+    return {
+        "at": [_number(at[0], -1e6, 1e6, "at x"), _number(at[1], -1e6, 1e6, "at z")],
+        "height": _number(spec.get("height", 30000.0), 500.0, MAX_TOWER_HEIGHT, "height"),
+        "radius": _number(spec.get("radius", 900.0), 200.0, 3000.0, "radius"),
+        "ramp_width": _number(spec.get("ramp_width", 450.0), 150.0, 1500.0, "ramp_width"),
+        "gradient": _number(spec.get("gradient", 0.28), 0.05, 0.5, "gradient"),
+        "sides": sides,
+        "start_angle": _number(spec.get("start_angle", 0.0), -7.0, 7.0, "start_angle"),
+        "parapet": _number(spec.get("parapet", 110.0), 0.0, 400.0, "parapet"),
+    }
+
+
+def tower_footprint(options):
+    """Radius of the ground a tower stands on, ramp included."""
+    return options["radius"] + options["ramp_width"]
+
+
+def tower_geometry(options, depth=300.0, thickness=60.0, uv_size=600.0):
+    """A round tower with a ramp winding up around it to the top.
+
+    Returns {positions, normals, uvs, triangles, turns, walk}: positions are relative to the foot
+    of the tower (y 0 is the ground it stands on, x east, z south); every face has its own
+    vertices and the triangles face outwards, wound like the ground's. The shaft reaches `depth`
+    below the ground. The ramp starts in the ground at start_angle, climbs anticlockwise seen from
+    above at `gradient` (rise over run along its middle line), keeps a low wall on its outer
+    edge and ends in a level landing flush with the flat top, whose own low wall is open there.
+    walk is the length of the ramp's middle line.
+    """
+    radius, width, height = options["radius"], options["ramp_width"], options["height"]
+    sides, parapet, gradient = options["sides"], options["parapet"], options["gradient"]
+    outer, middle = radius + width, radius + width / 2
+    positions, normals, uvs, triangles = [], [], [], []
+
+    def quad(a, b, c, d, u0, u1, v0, v1):
+        """a, b, c, d anticlockwise seen from outside; texture u runs from a to b, v from a to d."""
+        ux, uy, uz = (b[k] - a[k] for k in range(3))
+        vx, vy, vz = (d[k] - a[k] for k in range(3))
+        normal = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+        size = math.sqrt(sum(c * c for c in normal)) or 1.0
+        normal = tuple(c / size for c in normal)
+        base = len(positions)
+        # whole turns of the texture are dropped: UVs are 16-bit floats
+        u0, u1 = u0 - math.floor(min(u0, u1)), u1 - math.floor(min(u0, u1))
+        v0, v1 = v0 - math.floor(min(v0, v1)), v1 - math.floor(min(v0, v1))
+        positions.extend((a, b, c, d))
+        normals.extend((normal,) * 4)
+        uvs.extend(((u0, v0), (u1, v0), (u1, v1), (u0, v1)))
+        triangles.extend(((base, base + 1, base + 2), (base, base + 2, base + 3)))
+
+    def ring(r, y, angle):
+        return (r * math.cos(angle), y, -r * math.sin(angle))  # anticlockwise seen from above (+z is south)
+
+    step = 2 * math.pi / sides
+    around = max(1, round(2 * math.pi * radius / uv_size))
+    # shaft, in bands so that the texture keeps its size
+    bands = max(1, math.ceil((height + depth) / (2 * uv_size)))
+    for band in range(bands):
+        y0 = -depth + (height + depth) * band / bands
+        y1 = -depth + (height + depth) * (band + 1) / bands
+        for k in range(sides):
+            a0, a1 = k * step, (k + 1) * step
+            quad(
+                ring(radius, y0, a0), ring(radius, y0, a1), ring(radius, y1, a1), ring(radius, y1, a0),
+                around * k / sides, around * (k + 1) / sides, 0.0, (y1 - y0) / uv_size,
+            )  # fmt: skip
+    # flat top
+    for k in range(sides):
+        a0, a1 = k * step, (k + 1) * step
+        base = len(positions)
+        corners = ((0.0, height, 0.0), ring(radius, height, a0), ring(radius, height, a1))
+        positions.extend(corners)
+        normals.extend(((0.0, 1.0, 0.0),) * 3)
+        uvs.extend((p[0] / uv_size, p[2] / uv_size) for p in corners)
+        triangles.append((base, base + 1, base + 2))
+    # ramp: `landing` level segments at the top, the climb below them
+    landing = max(2, sides // 8)
+    rise = gradient * middle * step  # per segment
+    climb = math.ceil((height + 150.0) / rise)  # starts 150 or more below the ground
+    start = options["start_angle"]
+    low = height - climb * rise
+
+    def top(i):
+        return min(height, low + i * rise)
+
+    count = climb + landing
+    for i in range(count):
+        a0, a1 = start + i * step, start + (i + 1) * step
+        y0, y1 = top(i), top(i + 1)
+        u0, u1 = i * middle * step / uv_size, (i + 1) * middle * step / uv_size
+        inner0, inner1 = ring(radius, y0, a0), ring(radius, y1, a1)
+        edge0, edge1 = ring(outer, y0, a0), ring(outer, y1, a1)
+        quad(edge0, edge1, inner1, inner0, u0, u1, 0.0, width / uv_size)  # walked on
+        under = [(p[0], p[1] - thickness, p[2]) for p in (inner0, inner1, edge1, edge0)]
+        quad(*under, u0, u1, 0.0, width / uv_size)
+        wall0, wall1 = (edge0[0], y0 + parapet, edge0[2]), (edge1[0], y1 + parapet, edge1[2])
+        quad(under[3], under[2], wall1, wall0, u0, u1, 0.0, (thickness + parapet) / uv_size)  # outer face
+        if parapet:
+            inside = outer - min(40.0, width / 4)
+            in0, in1 = ring(inside, y0, a0), ring(inside, y1, a1)
+            up0, up1 = (in0[0], y0 + parapet, in0[2]), (in1[0], y1 + parapet, in1[2])
+            quad(in1, in0, up0, up1, u1, u0, 0.0, parapet / uv_size)  # the wall's inner face
+            quad(up0, wall0, wall1, up1, 0.0, 40.0 / uv_size, u0, u1)  # its top
+    # the ramp's far end, closed
+    end = start + count * step
+    quad(
+        ring(outer, height - thickness, end), ring(radius, height - thickness, end),
+        ring(radius, height + parapet, end), ring(outer, height + parapet, end),
+        0.0, width / uv_size, 0.0, (thickness + parapet) / uv_size,
+    )  # fmt: skip
+    # low wall around the top, open along the landing
+    if parapet:
+        inside = radius - min(40.0, radius / 4)
+        open_from = (start + climb * step) % (2 * math.pi)
+        for k in range(sides):
+            a0, a1 = k * step, (k + 1) * step
+            if (a0 + step / 2 - open_from) % (2 * math.pi) < landing * step:
+                continue
+            u0, u1 = around * k / sides, around * (k + 1) / sides
+            quad(
+                ring(inside, height, a1), ring(inside, height, a0),
+                ring(inside, height + parapet, a0), ring(inside, height + parapet, a1),
+                u1, u0, 0.0, parapet / uv_size,
+            )  # fmt: skip
+            quad(
+                ring(radius, height, a0), ring(radius, height, a1),
+                ring(radius, height + parapet, a1), ring(radius, height + parapet, a0),
+                u0, u1, 0.0, parapet / uv_size,
+            )  # fmt: skip
+            quad(
+                ring(inside, height + parapet, a0), ring(radius, height + parapet, a0),
+                ring(radius, height + parapet, a1), ring(inside, height + parapet, a1),
+                0.0, 40.0 / uv_size, u0, u1,
+            )  # fmt: skip
+    return {
+        "positions": positions,
+        "normals": normals,
+        "uvs": uvs,
+        "triangles": triangles,
+        "turns": round(climb * step / (2 * math.pi), 2),
+        "walk": round(climb * step * middle * math.hypot(1.0, gradient) + landing * step * middle),
+    }
+
+
+def tower_far_geometry(options, inset=60.0, sides=12, uv_size=2400.0):
+    """A plain column a little smaller than the tower's shaft, for the models drawn from far away.
+
+    Those models are drawn near as well, so the column stays inside the shaft and under its top.
+    Returns {positions, normals, uvs, triangles} as tower_geometry does, the foot at y 0.
+    """
+    radius, top = options["radius"] - inset, options["height"] - inset
+    positions, normals, uvs, triangles = [], [], [], []
+    bands = max(1, math.ceil(top / (4 * uv_size)))
+    for band in range(bands):
+        y0, y1 = top * band / bands, top * (band + 1) / bands
+        for k in range(sides):
+            a0, a1 = 2 * math.pi * k / sides, 2 * math.pi * (k + 1) / sides
+            base = len(positions)
+            for angle, y in ((a0, y0), (a1, y0), (a1, y1), (a0, y1)):
+                positions.append((radius * math.cos(angle), y, -radius * math.sin(angle)))
+                normals.append((math.cos(angle), 0.0, -math.sin(angle)))
+                uvs.append((2.0 * (angle - a0) / (a1 - a0), (y - y0) / uv_size))
+            triangles.extend(((base, base + 1, base + 2), (base, base + 2, base + 3)))
+    for k in range(sides):
+        a0, a1 = 2 * math.pi * k / sides, 2 * math.pi * (k + 1) / sides
+        base = len(positions)
+        positions.extend(
+            (
+                (0.0, top, 0.0),
+                (radius * math.cos(a0), top, -radius * math.sin(a0)),
+                (radius * math.cos(a1), top, -radius * math.sin(a1)),
+            )
+        )
+        normals.extend(((0.0, 1.0, 0.0),) * 3)
+        uvs.extend(((0.5, 0.5), (0.0, 0.0), (1.0, 0.0)))
+        triangles.append((base, base + 1, base + 2))
+    return {"positions": positions, "normals": normals, "uvs": uvs, "triangles": triangles}
+
+
+def level_ground(heights, origin, size, towers, fade=1500.0):
+    """Level a heights grid (rows from the lowest z) under each tower's footprint; returns the levels.
+
+    Inside the footprint and 200 around it the ground takes the height it had under the middle
+    of the tower; over `fade` beyond that it returns to its own shape.
+    """
+    rows, cols = len(heights), len(heights[0])
+    x0, z0 = origin
+    levels = []
+    for tower in towers:
+        tx, tz = tower["at"]
+        fc, fr = (tx - x0) / size[0] * (cols - 1), (tz - z0) / size[1] * (rows - 1)
+        c, r = min(cols - 2, max(0, int(fc))), min(rows - 2, max(0, int(fr)))
+        wc, wr = fc - c, fr - r
+        level = (
+            heights[r][c] * (1 - wc) * (1 - wr)
+            + heights[r][c + 1] * wc * (1 - wr)
+            + heights[r + 1][c] * (1 - wc) * wr
+            + heights[r + 1][c + 1] * wc * wr
+        )
+        pad = tower_footprint(tower) + 200.0
+        for row in range(rows):
+            z = z0 + size[1] * row / (rows - 1)
+            for col in range(cols):
+                x = x0 + size[0] * col / (cols - 1)
+                d = math.hypot(x - tx, z - tz)
+                if d >= pad + fade:
+                    continue
+                t = max(0.0, (d - pad) / fade)
+                t = t * t * (3 - 2 * t)
+                heights[row][col] = level + (heights[row][col] - level) * t
+        levels.append(level)
+    return levels
+
+
+def towers_step(assets, config, towers, ground, archives):
+    """Add towers to rebuilt cells: drawn in the cell's terrain model, stood on through its collision.
+
+    towers are tower_options results; ground(x, z) gives the rebuilt ground's height. Each tower
+    goes whole into the cell its middle stands in (a model may reach over its cell's border), in
+    the material of that model's rock mesh, or of its first writable mesh without one. Returns
+    (rows, archives).
+    """
+    import hashlib
+
+    from .assets import arc_table, unpack_entry
+    from .mod_write import (
+        append_static_mesh,
+        encode_vertex,
+        refit_static_bounds,
+        template_extra,
+        writable_format,
+    )
+    from .new_cells import MOD_TYPE, MRL_TYPE, cell_target, grass_and_rock
+    from .new_place import SBC_TYPE
+    from .sbc import append_collision_part, parse_sbc
+    from .stage_check import validate
+
+    rows = []
+    for tower in towers:
+        tx, tz = tower["at"]
+        m, n = 50 + math.floor(tz / 10000.0), 50 + math.floor(tx / 10000.0)
+        cell = f"{m}m{n}n"
+        target = cell_target(m, n)
+        current = next((a for a in archives if a["target"] == target), None)
+        foot = ground(tx, tz)
+        if current is None or foot is None:
+            invalid(f"The tower at {tx:g}, {tz:g} does not stand on a rebuilt cell.")
+        raw = assets.read(current["repacked_archive_id"], "asset_archive")[1]
+        table = arc_table(raw)
+        model_row = next(
+            (r for r in table if r["type_hash"] == MOD_TYPE and r["name"].endswith(f"st100_{cell}")), None
+        )
+        if model_row is None:
+            invalid(f"Cell {cell} has no terrain model.")
+        original = unpack_entry(raw, model_row)
+        mrl_row = next(
+            (r for r in table if r["type_hash"] == MRL_TYPE and r["name"] == model_row["name"]), None
+        )
+        layers = grass_and_rock(original, unpack_entry(raw, mrl_row) if mrl_row else None)
+        template = layers[1] if layers else None
+        shape = tower_geometry(tower)
+        cx, cz = 10000.0 * (n - 50), 10000.0 * (m - 50)
+        local = [(x + tx - cx, y + foot, z + tz - cz) for x, y, z in shape["positions"]]
+        vertex_format = writable_format(original, template, fallback=False)
+        extra = template_extra(original, template, fallback=False)
+        model, mesh_count = original, 0
+        # a mesh indexes at most 65,535 vertices; faces own their vertices, so cut between faces
+        faces = shape["triangles"]
+        at = 0
+        while at < len(faces):
+            used, part = {}, []
+            while at < len(faces) and len(used) <= 60000:
+                part.append(tuple(used.setdefault(i, len(used)) for i in faces[at]))
+                at += 1
+            records = [
+                encode_vertex(
+                    local[i], shape["normals"][i], shape["uvs"][i], extra=extra, vertex_format=vertex_format
+                )
+                for i in used
+            ]
+            model = append_static_mesh(model, records, part, template)
+            mesh_count += 1
+        model = refit_static_bounds(model)
+        replacements = [(model_row, original, model, "ddda_mod_0212_structure_v1")]
+        collisions = []
+        for row in table:
+            if row["type_hash"] != SBC_TYPE or not row["name"].endswith(
+                (f"st100h_{cell}_mrg00", f"st100e_{cell}_mrg00")
+            ):
+                continue
+            old = unpack_entry(raw, row)
+            info = parse_sbc(old)
+            words = [
+                int.from_bytes(old[info["groups_off"] + 32 * g : info["groups_off"] + 32 * g + 4], "little")
+                for g in range(info["group_count"])
+            ]
+            if 1 not in words:
+                continue
+            new = old
+            for start in range(0, len(faces), 30000):
+                part_faces = faces[start : start + 30000]
+                used = {}
+                part = [tuple(used.setdefault(i, len(used)) for i in tri) for tri in part_faces]
+                new = append_collision_part(
+                    new, [local[i] for i in used], part, group_index=words.index(1),
+                    part_group_id=info["parts"][0]["group"],
+                )  # fmt: skip
+            replacements.append((row, old, new, "ddda_collision_structure_v1"))
+            collisions.append(row["name"].replace("\\", "/").rsplit("/", 1)[-1])
+        if not collisions:
+            invalid(f"Cell {cell} has no collision file with a floor group for the tower.")
+        packed = assets.repack(
+            current["repacked_archive_id"],
+            [
+                {
+                    "index": row["index"],
+                    "artifact_id": assets.blob(new, {"format": label})["artifact_id"],
+                    "expected_sha256": hashlib.sha256(old).hexdigest(),
+                }
+                for row, old, new, label in replacements
+            ],
+        )
+        check = validate(
+            assets.read(packed["artifact_id"], "asset_archive")[1],
+            (config.game / target).read_bytes(),
+            cell_local=True,
+        )
+        made = {
+            **current,
+            "repacked_archive_id": packed["artifact_id"],
+            "verdict": check["verdict"],
+            "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
+        }
+        archives = [a for a in archives if a["target"] != target] + [made]
+        rows.append(
+            {
+                "cell": cell,
+                "at": [tx, tz],
+                "foot": round(foot, 1),
+                "top": round(foot + tower["height"], 1),
+                "triangles": len(faces),
+                "meshes": mesh_count,
+                "material": "rock" if layers else "ground",
+                "collision": collisions,
+                "ramp_turns": shape["turns"],
+                "ramp_walk": shape["walk"],
+            }
+        )
+    return rows, archives

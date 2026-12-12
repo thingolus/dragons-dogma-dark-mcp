@@ -335,6 +335,16 @@ def test_far_view_adds_a_coarse_copy_of_the_ground_to_models_that_span_the_cell(
     )
     assert len(after["meshes"]) == len(before["meshes"]) + 1
     assert after["meshes"][-1]["vertices"] == 17 * 17 and after["box_max"][1] >= 250.0
+    # a tower on the cell adds a column inside its shaft, reaching nearly its top
+    from ddda_mcp.structures import tower_options
+
+    tower = tower_options({"at": [4000.0, 5000.0], "height": 9000.0})
+    made = far_view_models(assets, development, [(50, 50)], lambda x, z: 400.0, towers=[tower])
+    (entry,) = [a for a in made if a["target"] == STAGE_ARCHIVE]
+    raw = assets.read(entry["repacked_archive_id"], "asset_archive")[1]
+    tall = model_summary(unpack_entry(raw, next(r for r in arc_table(raw) if r["name"].endswith("st100_all00"))))
+    assert len(tall["meshes"]) == len(before["meshes"]) + 2
+    assert tall["box_max"][1] == pytest.approx(400.0 + 9000.0 - 60.0, abs=1.0)
     # a cell the model does not span, or ground that is missing, adds nothing
     assert far_view_models(assets, development, [(60, 60)], lambda x, z: 400.0) == []
     assert far_view_models(assets, development, [(50, 50)], lambda x, z: None) == []

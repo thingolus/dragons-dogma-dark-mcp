@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC117 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC122 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -17,6 +17,8 @@ NC117 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 - islands on open-sea cells, in grass and rock borrowed from another cell;
 - grass tufts planted on new ground, and an area's shape seen from far
   off (`grass`, `far_view`);
+- a forest scattered over an area, and a round tower 300 m high whose
+  ramp the party walks to the top (`forest`, `towers`);
 - new land on cells the game shipped empty (ground and objects; enemies
   only beside it on shipped ground);
 - renamed places, added doors and entry points, moved start points.
@@ -81,6 +83,7 @@ or agent-driven work.
 | Say where a name applies | `inspect_place_areas`, `edit_place_areas` | Areas (position, radius, name) of the 23 stages that have them; not the Rift |
 | Move where the player appears (entry, autosave and restart points) | `export_stage_scene` to list them; `edit_start_points` | Position and facing of existing records, optional snap to the ground |
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
+| Plant a forest, raise a tower | `forest` and `towers` of `build_scenery_area` | A shipped cell's trees scattered over the area; a round tower with a walkable ramp to its top; both verified in game on the island (NC118-NC122) |
 | Build a new area with enemies on a scenery cell | `list_world_cells` (`scenery_cells`), `build_scenery_area` | Ground, collision, region model, door, way back and enemy sets in one call; verified in game on 52m61n |
 | Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
@@ -853,7 +856,8 @@ settings and saves it as a trial candidate. Its `--example` is the setup
 seen working in the game on 45m51n (NC84): joined to the walked ground
 east of it, a door from Gran Soren's west gate and one back, goblins, a
 forest copied from 50m46n and the place name "Highmoor"; `--example island`
-is the two-cell island of NC87 and NC90, with `far_view` as in NC109.
+is the two-cell island of NC87 and NC90, with `far_view` as in NC109,
+grass, a scattered forest and a tower (played as printed, NC122).
 
 ```powershell
 uv run python scripts/scenery_area.py --example > myarea.json
@@ -930,6 +934,44 @@ bare, with a warning: grass kept two cells away is not drawn (NC115), so
 the island's outer cell 60m54n has none. `new_land` takes the same
 `grass` key; on 51m60n the flat ground stood in grass and the rock hill
 stayed bare (NC117).
+
+`forest` scatters trees over the area. Trees are records of a cell's
+layout of large objects (`s00`) whose name starts with the object
+model's name; the plant models are the `om05` ones, and those at least
+600 high and as high as wide count as trees (36 over the shipped cells).
+`{like, trees, kinds, max_slope, min_height, spacing, scale, seed}`:
+`like` is the shipped cell whose trees are used (default: `ground_from`),
+`trees` how many to a cell (default 120, at most 400), `kinds` the
+models to use (`["om0522", "om0524"]`; default: every tree of the
+cell), `max_slope` the steepest ground a tree stands on (0.5),
+`spacing` the least distance between two (450), `scale` the smallest
+and largest size (0.8 to 1.25). Each tree is a copy of one of that
+cell's tree records at a random place, turned at random and sized at
+random; they are hosted in a shipped neighbour's detail archive as
+`props` are, with the models and textures they need, so a cell with no
+such neighbour gets none (a warning says so). Towers, the arrival point
+and the door back are kept clear. Seen in game on the island: 150 trees
+of 50m46n, pines and small trees mixed, with their shade (NC119); pines
+written at 2.5 times their size stood that large (NC121). Whether a
+tree's collision grows with its size was not tested.
+
+`towers` builds round towers, at most two: `[{at [x, z], height, radius,
+ramp_width, gradient, sides, start_angle, parapet}]`. A tower is a shaft
+(default radius 900) with a ramp (450 wide) that starts in the ground at
+`start_angle`, winds up around the shaft anticlockwise at `gradient`
+(rise over run along its middle, default 0.28), carries a low wall on
+its outer edge and ends level with the flat top, which has its own low
+wall. The default height is 30,000 (300 m); the most is 60,000. The
+ground under the tower is levelled first and returns to its shape over
+1,500 beyond the foot. The tower is added to the cell's terrain model in
+its rock material (the ground's when there is no rock) and to both
+collision files, so it is drawn and stood on like the ground. Seen in
+game on the island (NC118): the party and the pawns walked the 15 turns
+of the ramp, 1.1 km, to the top 300 m up and stood there. With
+`far_view` a plain column a little smaller than the shaft goes into the
+far models as well; it showed from the hill above Cassardis, 4.25 cells
+away (NC120). The tower has no inside, the minimap does not show it,
+and the world-map drawing leaves it out.
 
 `far_view` (off unless set) adds a coarse copy of the new ground, 17 by
 17 points a cell and 150 lower, to the region models and to the world

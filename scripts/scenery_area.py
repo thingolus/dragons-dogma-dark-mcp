@@ -78,10 +78,13 @@ ISLAND = {
             "height": 600.0,
         },
         "arrive": [35500.0, 103000.0],
+        "angle": 0.05,  # facing the tower
         "back": {"at": [36500.0, 102000.0], "to_stage": 100, "to_entry": 9},
     },
     "guards": [{"set": 25, "at": [41000.0, 104000.0], "any_hour": True}],
-    "props": [{"cell": "60m53n", "donor": "50m46n"}],
+    "forest": {"like": "50m46n", "trees": 120},  # that cell's trees, scattered (NC119)
+    # a round tower 300 m high with a ramp winding up to its top (NC118); far_view shows it from afar (NC120)
+    "towers": [{"at": [35000.0, 106500.0], "height": 30000.0}],
     "name": {"text": "Brine Rock", "at": [38000.0, 104000.0], "radius": 2000.0},
     "map": True,
     "far_view": True,  # the island's shape is then seen from beyond three cells (NC109)
@@ -135,6 +138,11 @@ def main():
         "objects": [(p["cell"], p["records"]) for p in report.get("props", [])],
         "object_hosts": [h["cell"] for h in report.get("object_hosts", [])],
         "grass": [f"{g['cell']}: {g['tufts']} tufts in {g['host']}" for g in report.get("grass", [])],
+        "forest": [f"{f['cell']}: {f['trees']} trees" for f in report.get("forest", [])],
+        "towers": [
+            f"{t['cell']}: foot {t['foot']}, top {t['top']}, ramp {t['ramp_turns']} turns, {t['ramp_walk']} to walk"
+            for t in report.get("towers", [])
+        ],
         "enemy_sets": [g.get("set") for g in report.get("guards", [])],
         "name": (report.get("name") or {}).get("slot"),
         "warnings": report.get("warnings", []),
