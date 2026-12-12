@@ -190,6 +190,7 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | A stone tower 3,000 high with battlements on its top, climbed | The party stands on the top inside the battlements, raised and low pieces in turn, the gap at the ramp's landing | NC128 |
 | The same tower with `guards` set 25 at its middle (`any_hour`) | Goblins and hobgoblins stand on the tower top and fight the party there | NC129 |
 | `new_land` on 51m60n with a 300 m tower and `far_view`, looked at from shipped ground at (49300, 1400), 5.5 cells away | The tower's column stands against the sky beside the Bluemoon Tower ruins, a sliver of the new ground at its foot. A first vantage point (95000, -25000) lay in a canyon and showed nothing (NC132) | NC132, NC133 |
+| `scripts/new_land.py --example` as printed: grass, forest, 300 m stone tower, `far_view`, guards at the border | Loads; from the arrival point the party stands in grass among the trees with the tower behind them. Not walked further | NC134 |
 | `scripts/scenery_area.py --example island` as printed, with `guards` on the 300 m tower | The party climbed the ramp to the top (about 20 minutes) and fought the goblins standing there | NC130 |
 | `scripts/scenery_area.py --example island` as printed, with the stone tower | Loads; the party walks among the trees beside the tower's foot | NC124 |
 | Region far models `fm_index` sunk out of sight, high or low detail | No visible change at the scenery cell | NC66, NC67 |

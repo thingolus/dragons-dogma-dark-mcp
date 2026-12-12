@@ -50,6 +50,13 @@ EXAMPLE = {
         "back": {"at": [104000.0, 13500.0], "to_stage": 100, "to_entry": 9},
     },
     "guards": [{"set": 25, "at": [104000.0, 9300.0], "any_hour": True}],
+    "grass": True,  # tufts on the gentle ground (NC117)
+    "forest": {"trees": 100},  # the donor cell's trees, scattered (NC125)
+    # a round stone tower 300 m high with a ramp to its top (NC127); far_view shows it from afar (NC133)
+    "towers": [
+        {"at": [102500.0, 16500.0], "height": 30000.0, "stone": {"cell": "50m61n", "texture": "stone10"}}
+    ],
+    "far_view": True,
 }
 
 

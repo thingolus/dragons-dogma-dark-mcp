@@ -9,7 +9,7 @@ first game trials in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md).
 private artifacts that a journaled profile applies and rolls back. Each
 part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
-NC133 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
+NC134 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
 - new areas on scenery cells: ground, hills, enemies, copied objects,
   a place name with its banner, the world-map drawing, saving and loading,
@@ -992,7 +992,9 @@ scenery area (synthetic check only: the tower tried in game stood on
 flat ground). With `far_view: true` in the `new_land` spec the new
 ground and a column for each tower go into the models drawn from afar:
 the 300 m tower on 51m60n stood against the sky from 5.5 cells away
-across the bay (NC133). A stone tower 120 m high stood on 51m60n and
+across the bay (NC133). `scripts/new_land.py --example` prints this
+land with grass, forest, tower and `far_view`; as printed it loaded
+with all of them in view from the arrival point (NC134). A stone tower 120 m high stood on 51m60n and
 held the party on its ramp, 7 m above the ground when last looked at
 (NC127; the climb to the top was not finished there).
 
