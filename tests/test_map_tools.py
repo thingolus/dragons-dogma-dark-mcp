@@ -42,7 +42,7 @@ def test_relief_is_the_base_plus_hills_and_reports_the_summit():
 
 
 def test_examples_name_their_builder():
-    assert set(EXAMPLES) == {"land", "continent", "highmoor", "island"}
+    assert set(EXAMPLES) == {"land", "continent", "highmoor", "island", "highland"}
     assert EXAMPLES["continent"]["spec"]["landform"]["kind"] == "continent"
     assert {e["kind"] for e in EXAMPLES.values()} == {"new_land", "scenery_area"}
     json.dumps(EXAMPLES)

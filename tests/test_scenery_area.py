@@ -342,7 +342,9 @@ def test_far_view_adds_a_coarse_copy_of_the_ground_to_models_that_span_the_cell(
     made = far_view_models(assets, development, [(50, 50)], lambda x, z: 400.0, towers=[tower])
     (entry,) = [a for a in made if a["target"] == STAGE_ARCHIVE]
     raw = assets.read(entry["repacked_archive_id"], "asset_archive")[1]
-    tall = model_summary(unpack_entry(raw, next(r for r in arc_table(raw) if r["name"].endswith("st100_all00"))))
+    tall = model_summary(
+        unpack_entry(raw, next(r for r in arc_table(raw) if r["name"].endswith("st100_all00")))
+    )
     assert len(tall["meshes"]) == len(before["meshes"]) + 2
     assert tall["box_max"][1] == pytest.approx(400.0 + 9000.0 - 60.0, abs=1.0)
     # a cell the model does not span, or ground that is missing, adds nothing
@@ -380,3 +382,29 @@ def test_grass_is_planted_in_the_grass_file_of_a_shipped_cell_beside_the_area(de
             assert 0 <= x <= 10000 and 10000 <= z <= 20000 and y == pytest.approx(250.0, abs=1.5)
     with pytest.raises(ToolFailure):
         scenery_area(assets, development, {**spec, "grass": {"height": 3}})
+
+
+def test_a_landform_shapes_a_scenery_area_and_gives_towers_a_summit(development):
+    open_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m52n",
+        "base_height": 250.0,
+        "edge_blend": 0,
+        "landform": {"kind": "continent", "seed": 3, "peak": 3000},
+    }
+    report = scenery_area(assets, development, spec)
+    form = report["landform"]
+    assert form["kind"] == "continent" and form["hills"] > 20
+    sx, sz = form["summit"]
+    assert 20000.0 < sx < 30000.0 and 10000.0 < sz < 20000.0
+    raw = assets.read(report["archives"][0]["repacked_archive_id"], "asset_archive")[1]
+    top = ground_heights(development, 100, sx, sz, {}, {CELL: raw})["heights"]
+    rim = ground_heights(development, 100, 20100.0, 10100.0, {}, {CELL: raw})["heights"]
+    assert max(top) > 2500.0 and max(rim) == pytest.approx(250.0, abs=20.0)
+    with pytest.raises(ToolFailure):  # a summit needs a landform
+        scenery_area(
+            assets, development, {"cell": "51m52n", "base_height": 250.0, "towers": [{"at": "summit"}]}
+        )
+    with pytest.raises(ToolFailure):
+        scenery_area(assets, development, {"cell": "51m52n", "landform": {"kind": "moon"}})

@@ -894,8 +894,8 @@ flat with a hill, a door beside Gran Soren's west gate led to a new entry
 point on it, and a copied goblin set placed on it fought the party there.
 
 `build_scenery_area` does it in one call: `cell` (with `cells_m`,
-`cells_n` for a block of up to four), `base_height` and `hills` for the
-ground, `auto_materials` for the cell's grass and rock, `entrance` (a
+`cells_n` for a block of up to eight), `base_height`, `hills` and a
+`landform` (as for [a continent](#a-continent)) for the ground, `auto_materials` for the cell's grass and rock, `entrance` (a
 door on shipped ground, `arrive` on the area, an optional way `back`) and
 `guards` (up to three enemy sets, as in `add_stage_enemy_set`). Two things
 it does that the single steps do not:
@@ -1133,12 +1133,32 @@ only 51m58n and 51m59n lie beside one (50m59n). The game can also start
 only on those two cells; the rest is reached on foot. The mountains are
 smooth at the ground's 156-unit grid and too steep to climb.
 
+### A highland: a large land where everything works
+
+Enemies, place names and saving work on scenery cells and not on empty
+ones, so the largest land with all of them is the largest block of
+scenery cells: eight mountain cells at the world's western edge (47m35n,
+4 by 2). `python scripts/scenery_area.py --example highland` (the viewer's
+*highland* example, `map_editor_examples` in MCP) rebuilds them with a
+generated landform, grass and forest, goblins standing on the land, the
+name "The Westmarch", the world-map drawing, `far_view` and a 300 m stone
+tower on the summit. Seen in game on 12 December 2026 (HL1): the party
+arrives among trees and grass and the pawns fight the goblins at once.
+Grass and trees grow on the four eastern cells only (the western four
+have no shipped cell with a detail archive beside them). The tower and
+the banner were not looked at in that trial. It builds in under three
+minutes.
+
 ### What new land does not have yet
 
 - enemies and NPCs standing on the new land itself (see above for its border);
 - a minimap, and paths on it;
 - trees and grass on cells with no shipped cell beside them that holds
-  objects or a grass file.
+  objects or a grass file;
+- the place-name banner.
+
+These were each tried several ways in the game without success (see the
+research notes); where they matter, build on scenery cells instead.
 
 From a distance new land is seen only with `far_view` (see "towers"
 above); without it the world's far model is just lowered under the land.

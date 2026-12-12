@@ -3,7 +3,7 @@
 Copyright (c) 2026 Thingolus. MIT.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field
 
@@ -12,34 +12,16 @@ from .stage_tools import (
     AreaEntrance,
     AreaForest,
     AreaGuard,
+    AreaLandform,
     AreaProps,
+    AreaTower,
     BaseArchive,
     Coordinate,
     Hill,
-    TowerStone,
 )
 
 Cell = Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
 CandidateName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,23}$")]
-
-
-class Landform(Contract):
-    kind: Literal["continent"] = "continent"
-    seed: Annotated[int, Field(ge=0, le=1000000)] = 1
-    shore: Annotated[float, Field(ge=500, le=10000)] = 2200.0
-    peak: Annotated[float, Field(ge=500, le=30000)] = 10000.0
-    peaks: Annotated[int, Field(ge=0, le=24)] = 9
-    roughness: Annotated[float, Field(ge=0, le=1)] = 0.5
-
-
-class LandTower(Contract):
-    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)] | Literal["summit"]
-    height: Annotated[float, Field(ge=500, le=60000)] = 30000.0
-    radius: Annotated[float, Field(ge=200, le=3000)] = 900.0
-    ramp_width: Annotated[float, Field(ge=150, le=1500)] = 450.0
-    gradient: Annotated[float, Field(ge=0.05, le=0.5)] = 0.28
-    start_angle: Annotated[float, Field(ge=-7, le=7)] = 0.0
-    stone: TowerStone | None = None
 
 
 class LandLayout(Contract):
@@ -107,7 +89,7 @@ def register_tools(mcp, app):
         cells_n: Annotated[int, Field(ge=1, le=4)] = 1,
         base_height: Coordinate | None = None,
         hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
-        landform: Landform | None = None,
+        landform: AreaLandform | None = None,
         shape_from: Cell | None = None,
         edge_blend: Annotated[float, Field(ge=0, le=10000)] = 3000.0,
         uv_repeat: Annotated[float, Field(gt=0, le=1000)] = 8.0,
@@ -118,7 +100,7 @@ def register_tools(mcp, app):
         grass: bool = False,
         grass_min_height: Annotated[float, Field(ge=-1000000, le=1000000)] | None = None,
         forest: AreaForest | None = None,
-        towers: Annotated[list[LandTower], Field(max_length=2)] | None = None,
+        towers: Annotated[list[AreaTower], Field(max_length=2)] | None = None,
         entrance: AreaEntrance | None = None,
         guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
         props: Annotated[list[AreaProps], Field(max_length=4)] | None = None,
@@ -193,7 +175,7 @@ def register_tools(mcp, app):
         cells_n: Annotated[int, Field(ge=1, le=4)] = 1,
         base_height: Coordinate = 0.0,
         hills: Annotated[list[Hill], Field(max_length=64)] | None = None,
-        landform: Landform | None = None,
+        landform: AreaLandform | None = None,
         sea: Coordinate | None = None,
         rows: Annotated[int, Field(ge=4, le=16)] = 8,
     ) -> Result:

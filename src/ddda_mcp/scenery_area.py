@@ -22,7 +22,7 @@ VERIFIED = (
     "Soren's west gate led to a new entry point on it, a copied goblin set on it fought the party there, and "
     "the way back returned the party to shipped ground."
 )
-MAX_CELLS = 4
+MAX_CELLS = 8
 
 
 def invalid(message):
@@ -504,7 +504,7 @@ def border_height(m_range, n_range, walked, height, points=19):
 def scenery_area(assets, config, spec):
     """Rebuild scenery cells as a new area, with a way in and enemies, in one go.
 
-    spec: cell (the block's lowest cell, such as "52m61n"), cells_m, cells_n (at most four cells);
+    spec: cell (the block's lowest cell, such as "52m61n"), cells_m, cells_n (at most eight cells);
     base_height (flat ground at that height; "border" takes the height of the level walked ground
     beside the area, so the two can be walked between; left out, the area keeps its current shape), hills
     [{x, z, height, radius}] in world units (negative heights dig), edge_blend (default 2500),
@@ -554,7 +554,7 @@ def scenery_area(assets, config, spec):
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
         "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
-        "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass", "towers", "forest",
+        "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass", "towers", "forest", "landform",
     }  # fmt: skip
     if unknown:
         invalid(f"Unknown keys: {sorted(unknown)}.")
@@ -596,6 +596,20 @@ def scenery_area(assets, config, spec):
     hills = spec.get("hills") or []
     if not isinstance(hills, list):
         invalid("hills is a list of {x, z, height, radius}.")
+    landform = None
+    if spec.get("landform") is not None:
+        from .landforms import continent
+
+        form = spec["landform"]
+        if not isinstance(form, dict) or form.get("kind", "continent") != "continent":
+            invalid('landform is {kind: "continent", seed, shore, peak, peaks, roughness}.')
+        made, summit = continent(
+            (10000.0 * (n0 - 50), 10000.0 * (m0 - 50)),
+            (10000.0 * cells_n, 10000.0 * cells_m),
+            {k: v for k, v in form.items() if k != "kind"},
+        )
+        hills = made + list(hills)  # the spec's own hills are added on top of the generated ones
+        landform = {"kind": "continent", "hills": len(made), "summit": list(summit)}
     m_range, n_range = [m0, m0 + cells_m - 1], [n0, n0 + cells_n - 1]
     side = 32 * max(cells_m, cells_n) + 1
     shaped, _stats = region_heights(config, m_range, n_range, hills, side)  # also checks the hills
@@ -626,6 +640,13 @@ def scenery_area(assets, config, spec):
 
         if not isinstance(towers, list) or len(towers) > MAX_TOWERS:
             invalid(f"towers is a list of at most {MAX_TOWERS} towers.")
+        if any(isinstance(t, dict) and t.get("at") == "summit" for t in towers):
+            if landform is None:
+                invalid('A tower at "summit" needs a landform; give at as [x, z].')
+            towers = [
+                {**t, "at": landform["summit"]} if isinstance(t, dict) and t.get("at") == "summit" else t
+                for t in towers
+            ]
         towers = [tower_options(t) for t in towers]
         bx, bz = 10000.0 * (n0 - 50), 10000.0 * (m0 - 50)
         for tower in towers:
@@ -929,6 +950,8 @@ def scenery_area(assets, config, spec):
             f"This area needs {len(archives)} archives; one trial candidate holds at most {MAX_TRIAL_ARCHIVES}."
         )
     report["archives"] = archives + report.get("loose_textures", [])
+    if landform:
+        report["landform"] = landform
     report["verified"] = VERIFIED
     report["limitations"] = (
         "The region models are only lowered under the new ground, never raised, so ground built higher than the "

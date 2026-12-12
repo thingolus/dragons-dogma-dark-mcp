@@ -824,7 +824,12 @@ def save_candidate_record(folder, name, report, edit):
     target = candidate_record_path(folder, name)
     # loose files (area textures for new land) carry no archive verdict; the offline check covers them
     if any(
-        (a.get("verdict") != "clean" or a.get("new_findings")) and not (a.get("loose") and "verdict" not in a)
+        (
+            a.get("verdict") != "clean"
+            # notes of severity info (placements beyond a host cell's collision) do not block saving
+            or any(not isinstance(f, dict) or f.get("severity") != "info" for f in a.get("new_findings") or [])
+        )
+        and not (a.get("loose") and "verdict" not in a)
         for a in report["archives"]
     ):
         invalid("Only results whose archives all validate clean are saved as candidates.")
@@ -1019,8 +1024,8 @@ def region_heights(config, m_range, n_range, hills=(), side=33):
     from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
 
     (m0, m1), (n0, n1) = m_range, n_range
-    if not (2 <= side <= 129) or len(hills) > 64:
-        invalid("Use 2-129 grid points per side and at most 64 hills.")
+    if not (2 <= side <= 129) or len(hills) > 464:
+        invalid("Use 2-129 grid points per side and at most 464 hills.")
     for hill in hills:
         values = [hill.get(k) for k in ("x", "z", "height", "radius")]
         if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):

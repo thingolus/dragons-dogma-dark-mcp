@@ -27,7 +27,7 @@ from ddda_mcp.artifacts import Artifacts  # noqa: E402
 from ddda_mcp.assets import Assets  # noqa: E402
 from ddda_mcp.common import ToolFailure  # noqa: E402
 from ddda_mcp.config import Config  # noqa: E402
-from ddda_mcp.map_examples import ISLAND  # noqa: E402
+from ddda_mcp.map_examples import HIGHLAND, ISLAND  # noqa: E402
 from ddda_mcp.map_examples import SCENERY_AREA as EXAMPLE  # noqa: E402
 from ddda_mcp.new_place import save_candidate_record  # noqa: E402
 from ddda_mcp.scenery_area import scenery_area  # noqa: E402
@@ -42,12 +42,12 @@ def main():
         "--example",
         nargs="?",
         const="area",
-        choices=("area", "island"),
-        help="print an example spec and stop: area (joined to walked ground, the default) or island",
+        choices=("area", "island", "highland"),
+        help="print an example spec and stop: area (joined to walked ground, the default), island or highland",
     )
     args = parser.parse_args()
     if args.example:
-        print(json.dumps(ISLAND if args.example == "island" else EXAMPLE, indent=1))
+        print(json.dumps({"island": ISLAND, "highland": HIGHLAND}.get(args.example, EXAMPLE), indent=1))
         return
     if not args.spec:
         parser.error("give a spec file, or --example")

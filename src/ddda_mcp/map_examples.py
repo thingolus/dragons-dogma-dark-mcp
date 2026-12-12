@@ -146,6 +146,44 @@ ISLAND = {
 }
 
 
+# The highland walked in the game on 12 December 2026 (HL1): the largest block of scenery cells,
+# eight mountain cells at the world's western edge, rebuilt as a generated land with a tower on its
+# summit. On a scenery area the goblins stand on the land itself and the place name shows. Grass
+# and forest grow on the four eastern cells, which lie beside shipped cells with detail archives.
+HIGHLAND = {
+    "cell": "47m35n",
+    "cells_m": 4,
+    "cells_n": 2,
+    "base_height": 62000.0,
+    "materials": "auto",
+    "slope": 0.45,
+    "landform": {"kind": "continent", "seed": 7, "shore": 1500.0, "peak": 9000.0, "peaks": 5},
+    "grass": {"like": "50m46n"},
+    "forest": {"like": "50m46n", "trees": 90},
+    "towers": [
+        {
+            "at": "summit",
+            "height": 30000.0,
+            "radius": 1000.0,
+            "stone": {"cell": "50m61n", "texture": "stone10"},
+        }
+    ],
+    "guards": [{"set": 25, "at": [-134000.0, -6000.0], "any_hour": True}],
+    "name": {"text": "The Westmarch", "at": [-135000.0, -5000.0], "radius": 6000.0},
+    "map": True,
+    "far_view": True,
+    "entrance": {
+        "door": {
+            "stage": 100,
+            "center": [26268.0, 32100.0, 59347.0],
+            "size": [800.0, 800.0],
+            "height": 600.0,
+        },
+        "arrive": [-132500.0, -5000.0],
+        "angle": -1.5,
+    },
+}
+
 EXAMPLES = {
     "land": {
         "kind": "new_land",
@@ -161,6 +199,11 @@ EXAMPLES = {
         "kind": "scenery_area",
         "about": "Scenery cell 45m51n joined to the walked ground beside it, with goblins, a forest and a place name.",
         "spec": SCENERY_AREA,
+    },
+    "highland": {
+        "kind": "scenery_area",
+        "about": "Eight mountain scenery cells in the far west as a generated highland: forest, goblins on it, a place name, a 300 m tower on the summit.",
+        "spec": HIGHLAND,
     },
     "island": {
         "kind": "scenery_area",

@@ -101,6 +101,7 @@ PAGE = """<!doctype html>
  select { max-width:100%; }
  button { cursor:pointer; background:#2a2f39; padding:3px 9px; }
  button:hover { background:#353b47; }
+ button:disabled, button.primary:disabled { opacity:.45; cursor:default; background:#2a2f39; border-color:#3a404b; }
  button.primary { background:#238636; border-color:#2ea043; color:#fff; font-weight:600; padding:5px 12px; }
  button.primary:hover { background:#2ea043; }
  button.pick { padding:2px 7px; color:var(--blue); border-color:#2d5563; }
@@ -259,6 +260,7 @@ PAGE = """<!doctype html>
   <div class="row"><button id="exland" title="One cell of grass and rock hills west of Gran Soren, with forest, tower and doors">hills (1 cell)</button>
    <button id="excontinent" title="Sixteen cells in the bay east of Gran Soren: generated landmass, mountain range, 600 m tower">continent (16 cells)</button>
    <button id="exisland" title="A scenery area: an island on two open-sea cells">island (scenery)</button>
+   <button id="exhighland" title="A scenery area: eight mountain cells in the far west as a generated highland with forest, goblins, a name and a tower">highland (scenery, 8 cells)</button>
    <button id="exreset">clear form</button></div>
   <div class="hint">Each fills the form below with a setup that was walked in the game. <b>New land</b> goes on empty cells
    (orange dashes on the map); a <b>scenery area</b> rebuilds shipped cells nothing walks on (blue dots), where enemies and place names also work.</div>
@@ -332,7 +334,7 @@ PAGE = """<!doctype html>
   <h3><span class="step">7</span> Build</h3>
   <div class="row">save as <input id="lname" size="12" placeholder="candidate name" title="Saves the result as private/native-trial/candidate_NAME.json for scripts/stage_profile.py"></div>
   <div class="row"><button id="lbuild" class="primary" title="For empty cells (orange dashes)">build new land</button>
-   <button id="sbuild" class="primary" title="For shipped scenery cells (blue dots), at most four">build scenery area</button></div>
+   <button id="sbuild" class="primary" title="For shipped scenery cells (blue dots), at most eight">build scenery area</button></div>
   <div class="hint">Builds a private candidate and checks it offline; nothing is deployed. A continent takes about 90 seconds.</div>
   <div id="lresult" class="result"></div>
  </div>
@@ -1060,6 +1062,7 @@ document.getElementById('sbuild').onclick = async () => {
   if (document.getElementById('lgrass').checked) body.grass = gnum('lgrassmin') == null ? true : {min_height: gnum('lgrassmin')};
   if (text('lforest')) body.forest = {like: text('lforest'), trees: parseInt(text('ltrees')) || 120};
   { const towers = towersFromForm(); if (towers.length) body.towers = towers; }
+  { const form = landformFromForm(); if (form) body.landform = form; }
   if (!/^[0-9][0-9]m[0-9][0-9]n$/.test(body.cell)){ out.textContent = 'give the first cell, like 52m61n'; return; }
   if (text('lgset') && text('lgx') && text('lgz')) body.guards = [{set: parseInt(text('lgset')), at: [gnum('lgx'), gnum('lgz')], any_hour: document.getElementById('lghour').checked, cell: text('lgcell') || null}];
   if (text('ldx')){
@@ -1312,14 +1315,15 @@ async function loadExample(kind){
   const out = document.getElementById('lresult');
   try {
     const res = await (await fetch('/api/examples')).json();
-    fillLandForm(res[kind], kind === 'island');
-    out.textContent = kind === 'island' ? 'Island example loaded: press "build scenery area".'
+    fillLandForm(res[kind], kind === 'island' || kind === 'highland');
+    out.textContent = kind === 'island' || kind === 'highland' ? 'Scenery example loaded: press "build scenery area".'
       : 'Example loaded: press "preview the shape on the map" or "build new land".';
   } catch (err) { out.textContent = 'unavailable: the examples could not be read'; }
 }
 document.getElementById('exland').onclick = () => loadExample('land');
 document.getElementById('excontinent').onclick = () => loadExample('continent');
 document.getElementById('exisland').onclick = () => loadExample('island');
+document.getElementById('exhighland').onclick = () => loadExample('highland');
 document.getElementById('exreset').onclick = () => { fillLandForm({materials: 'auto', ambience: true}, false); document.getElementById('lresult').textContent = ''; };
 document.getElementById('lfdice').onclick = () => {
   setv('lfseed', 1 + Math.floor(Math.random() * 9999)); setc('lfon', true); document.getElementById('lpreview').click(); };
@@ -1509,7 +1513,7 @@ async function load(stage){
   const hash = new URLSearchParams(location.hash.slice(1));
   if (stages.length) { sel.value = stages.includes(100) ? 100 : stages[0]; await load(parseInt(sel.value)); }
   if (hash.get('tab')) showTab(hash.get('tab'));
-  if (['land', 'continent', 'island'].includes(hash.get('example'))){
+  if (['land', 'continent', 'island', 'highland'].includes(hash.get('example'))){
     await loadExample(hash.get('example'));
     if (hash.get('preview')) document.getElementById('lpreview').click();
   }
@@ -2015,6 +2019,8 @@ def scenery_area_request(body):
         spec["forest"] = body["forest"]
     if isinstance(body.get("towers"), list):
         spec["towers"] = body["towers"]
+    if isinstance(body.get("landform"), dict):
+        spec["landform"] = body["landform"]
     if isinstance(body.get("ground_from"), str) and body["ground_from"].strip():
         spec["ground_from"] = body["ground_from"].strip()
     if isinstance(body.get("place_name"), str) and body["place_name"].strip():
