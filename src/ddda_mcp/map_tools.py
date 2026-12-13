@@ -369,6 +369,67 @@ def register_tools(mcp, app):
 
         return await app.invoke("add_scenery_kit", run)
 
+    @mcp.tool(annotations=Write)
+    async def add_ground_layer(
+        cell: Cell,
+        origin: Annotated[list[Coordinate], Field(min_length=2, max_length=2)],
+        size: Annotated[list[Annotated[float, Field(ge=1, le=10000)]], Field(min_length=2, max_length=2)],
+        height: Coordinate,
+        rim: Annotated[float, Field(ge=0, le=2000)] | None = None,
+        relief: Annotated[
+            list[
+                Annotated[
+                    list[Annotated[float, Field(ge=-20000, le=20000)]], Field(min_length=2, max_length=65)
+                ]
+            ],
+            Field(min_length=2, max_length=65),
+        ]
+        | None = None,
+        points: Annotated[int, Field(ge=2, le=65)] | None = None,
+        uv_repeat: Annotated[float, Field(ge=0.01, le=500)] | None = None,
+        mesh: Annotated[int, Field(ge=0, le=4095)] | None = None,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Add a second layer of ground over an open-world cell that ships terrain, as a private candidate archive: a rectangle (origin [x, z] is its corner with the smallest x and z, size [x, z], both in world units, inside the cell) at height, added beside the ground the cell already has. Nothing is removed or cut: one mesh joins the cell's terrain model and one part its collision files. This is the way to more room than the map has: the game creates enemies and NPCs by cell, not by height, so a layer far above (or away from) the old ground takes everything an empty cell refuses. Seen in game (SKY2): on a platform 150 m above walked cell 55m51n the party arrived by a door, a copied guard walked up and talked, sixteen copied goblins attacked and were fought, and the minimap showed the cell's tile. rim (default 120, 0 for none) raises the outer tenth so nobody walks off; relief instead gives rows of offsets added to height (first row at the smallest z) for ground that is not flat; points (default 33) is the grid of a flat layer; mesh names the terrain mesh whose material the layer takes (default: the first writable one; inspect_stage_ground lists them). Get onto it with add_entrance or add_teleport given a height; add_stage_enemy_set, add_stage_npc, add_placed_objects and add_scenery stand things on the highest ground at a point, so with this result in base_archives they land on a layer above the old ground. Reports the ground the cell has under the rectangle now and warns when the layer comes within 300 units of it or lies below it. Limits: the layer is single-sided ground with no underside or edge faces; the banner, the view from below and from afar, a layer below the old ground and layers meeting across a cell border have not been looked at; waypoints and the minimap tile stay those of the old ground."""
+
+        def run():
+            from .ground_layer import add_ground_layer as build
+
+            app.config.require_development()
+            spec = {
+                "cell": cell,
+                "origin": origin,
+                "size": size,
+                "height": height,
+                "rim": rim,
+                "relief": relief,
+                "points": points,
+                "uv_repeat": uv_repeat,
+                "mesh": mesh,
+            }
+            report = build(
+                app.assets,
+                app.config,
+                {k: v for k, v in spec.items() if v is not None},
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+            out = {
+                **{k: v for k, v in report.items() if k != "archives"},
+                "archives": [
+                    {
+                        "target": a["target"],
+                        "archive_id": a["repacked_archive_id"],
+                        "verdict": a.get("verdict"),
+                    }
+                    for a in report["archives"]
+                ],
+            }
+            out["candidate"] = saved(report, save_as, 100, "a second layer of ground")
+            return out
+
+        return await app.invoke("add_ground_layer", run)
+
     @mcp.tool(annotations=Read)
     async def list_placeable_objects() -> Result:
         """The objects add_placed_objects can place: every object the open world's placeable layouts ship (chests, pickups, crates, barrels, gather spots and so on, by their om names), most used first, with how many the game ships and which item-set tables and item numbers shipped copies carry. kinds names the three with plain names: chest, large_chest and pickup (an item lying on the ground). Read from the installed game."""

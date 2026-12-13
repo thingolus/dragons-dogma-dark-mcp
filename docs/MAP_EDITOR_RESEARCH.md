@@ -1930,8 +1930,68 @@ starting state; each state has `mpLinkList` entries with `mDestinationNodeId` an
 and `mpProcessList` entries with a command name (`mContainerName`) and its parameters. Changing the
 start state and link targets by value is enough to reorder a script (EL36). 146 command names occur
 in the 2,988 shipped scripts. `ApplyPosition` (33 uses in 17 stage scripts, targets by kind, group
-and index with a world position) is the one position command not tried: it runs from stage scripts
-that quests start, and no always-running script of stage 100 uses it.
+and index with a world position) runs from stage scripts that quests start and from object scripts;
+it was tried from an object script (AP1-AP3, next section).
 
 NPCs elsewhere: a scripted NPC is created on an untouched scenery cell as well (EL31); the rebuilt
 ground of a scenery area is not what makes it work.
+
+## Object scripts, a lever, and `ApplyPosition` (AP1-AP3, 13 December 2026)
+
+No asset file names the always-on stage scripts (`scr\st100\fsm\fix`, `fix_nosave`,
+`event\st100\stage_FSM`): a search of all 240,184 archive entries for nine of their names found
+only the three checkpoint scripts, each named by an object record's `mFSMPath` in a cell's
+placeable layout (`om7115`, the gate, with `sekisho_gateopen`; `om4525`, the lever, with
+`sekisho_lever`). An object's script is therefore the one script an asset edit can start anywhere.
+
+- A copy of the gate record in the static layout of scenery cell 50m60n, its `mFSMPath` renamed to
+  a copy of the script in the same archive, loads and runs the script (AP1-AP3).
+- `ApplyPosition` targets: `mType` 5 is an NPC of stage-wide layout `st100_00m00n_nNN` (`mNo0` the
+  set number, `mNo1` the record's `index` value, not its position in the file; AP1 named index 0 and
+  moved nobody); `mType` 2 an enemy group; `mType` 1 with `mNo1` 65535 and `mPosType` 2 takes a
+  start position number instead of a point (in the shipped script: four entries, probably the
+  party). With `mPosType` 1 the NPC is put at `mPos` exactly (AP2), again on every pass when the
+  script loops.
+- A lever works as a trigger: the copied lever's script sets a stage flag when the player examines
+  it, and the gate's script, changed by value to wait for that flag (its condition's `mIndex`),
+  then runs its command once (AP3). Flag 397 is one of the numbers no script in `stage100.arc`
+  uses.
+- Onto an empty cell the command does not help: the flagged guard, alive at his post until the
+  lever is pulled, is removed when the command sends him 1,500 units into new land (AP3); in the
+  looping script he never appears (AP2). A debug position write leaves the same NPC alive there
+  (EL33), so the command goes through the same check as creation.
+
+What this adds for scenery cells and shipped ground: levers and scripted objects can be copied with
+a script of their own, and a script can move NPCs and enemy groups when a flag is set. No tool
+does this yet; the trials were built with the local helper.
+
+## A second layer of ground over a shipped cell (EL38, SKY2, 13 December 2026)
+
+The checks that refuse actors on an empty cell look at the cell, not at the height. So new ground
+was put where the cell is valid: 150 m above a normal walked cell (55m51n, outside the west gate
+of the capital), leaving the cell's own ground, collision, waypoints and layouts as they are.
+
+- Built with the ground writer and no removals: `replace_stage_ground` with `remove_meshes` and
+  `cut_regions` empty adds one mesh to the cell's terrain model and one part to its collision
+  files, for a rectangle smaller than the cell. One cell archive changes.
+- The placing tools need no change: the door's entry point takes a height, and the enemy and NPC
+  tools stand their records on the highest ground at the point, which is now the platform. The
+  guard's script places moved to the platform's height as well.
+- In game (SKY2): the party arrives on the platform; the guard walks up and talks; sixteen copied
+  goblins run at the party and are fought and killed there; the minimap shows the shipped tile of
+  the cell with the party's arrows. Waypoints of the cell lie on the ground 150 m below; the
+  goblins still closed 2,100 units and attacked.
+- Layers of neighbouring cells join (SKY3, built by `add_ground_layer`): two layers at the same
+  height meeting at the border of 55m51n and 55m50n are walked as one. Pawns, goblins and the
+  player crossed the seam. Each layer takes a material of its own cell, so the seam shows where
+  the cells' ground differs.
+- Edges are open: with `rim` 0 the player ran off the far edge and died of the 150 m fall. Keep
+  the rim, or build walls or a slope down.
+- The copied guard is created when the party is near his place (present at 720 units in SKY2;
+  absent at 1,000 units in SKY3 until the party came close), on a layer as on the ground.
+- Not looked at yet: the place-name banner, how a layer looks from the ground below and from far
+  away, a layer below the shipped ground, and heights other than 46,000.
+
+This is the working way past the map's limits found so far: the 418 cells that ship terrain can
+each carry more ground at another height, with everything that walks. `add_ground_layer` builds
+it (SKY3); EL38 and SKY2 used a local helper around the same functions.

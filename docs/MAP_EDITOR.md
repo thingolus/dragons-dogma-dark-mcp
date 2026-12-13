@@ -1404,15 +1404,54 @@ have no shipped cell with a detail archive beside them). The tower and
 the banner were not looked at in that trial. It builds in under three
 minutes.
 
+### A second layer: more ground over the same map
+
+The game decides by cell, not by height, whether an enemy or an NPC may exist. An empty cell takes
+none; a cell that ships terrain takes them at any height. `add_ground_layer` uses that: it adds
+ground at another height over one of the 418 cells that ship terrain, beside the ground the cell
+already has. One mesh joins the cell's terrain model and one part its collision files; nothing is
+removed, so the world below stays as it was.
+
+```json
+{"cell": "55m51n", "origin": [12000, 52000], "size": [6000, 6000], "height": 46000}
+```
+
+- `origin` is the corner with the smallest x and z, `size` the rectangle's sides, both in world
+  units and inside the cell. For more than a cell, add a layer per cell at the same height: the
+  layers are walked as one (SKY3). Each takes a ground material of its own cell (`mesh` picks
+  which), so pick cells with like ground, or expect a visible seam.
+- `rim` (default 120) raises the outer tenth. Keep it on outer edges: a layer has no walls, and a
+  run off the edge of the trial layer was a 150 m fall and a death. Use `rim` 0 only on the sides
+  where another layer continues.
+- `relief` gives rows of offsets added to `height`, for ground that is not flat.
+- The result names the ground the cell has under the rectangle now, and warns when the layer comes
+  within 300 units of it or lies below it.
+- Getting there and filling it: pass the result as `base_archives` to `add_entrance` or
+  `add_teleport` with a height for the way in, and to `add_stage_enemy_set`, `add_stage_npc`,
+  `add_placed_objects` and `add_scenery`, which stand things on the highest ground at a point and
+  so land on a layer above the old ground.
+
+Seen in game on a layer 150 m above a walked cell outside the capital's west gate: the party
+arrives by door, a copied gate guard walks up and talks, sixteen copied goblins attack and are
+fought and killed, the minimap shows the cell's shipped tile, and pawns, goblins and the player
+cross between the layers of two cells (SKY2, SKY3).
+
+Not known yet: the place-name banner on a layer, how a layer looks from the ground below and from
+far away (it is single-sided ground with no underside), a layer below the shipped ground, and
+other heights. The cell's waypoints stay on the old ground; the goblins found the party without
+them.
+
 ### What new land does not have yet
 
 - enemies and NPCs standing on new land over empty cells (see above for its
   border; on scenery cells both work). The game refuses each asset-side way
   of getting one there: a record on the land is not created, a walker is
-  held 535 units before the border, and a script's position command is
-  ignored. An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
+  held 535 units before the border, and a script's position commands are
+  ignored or remove the NPC (EL35, EL36, AP3). An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
   land once it is there (EL33), which only a debug tool managed; an enemy
-  moved the same way stands frozen (EL37);
+  moved the same way stands frozen (EL37). What does work is new ground at
+  another height over a cell that ships terrain: enemies fight and NPCs talk
+  on a platform 150 m above a walked cell (`add_ground_layer`; SKY2, SKY3);
 - a minimap outside the 17 cells that ship a tile, and paths on any of them;
 - trees and grass on cells with no shipped cell beside them that holds
   objects or a grass file;
