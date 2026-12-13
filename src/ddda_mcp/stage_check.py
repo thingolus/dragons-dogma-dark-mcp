@@ -693,19 +693,21 @@ def named_candidate(folder, key):
 def _content_changes(base_raw, raw):
     import hashlib
 
-    def hashes(blob):
-        return {
-            f"{row['name']}|{row['type_hash']:08x}": (
-                row,
-                hashlib.sha256(unpack_entry(blob, row)).hexdigest(),
-            )
-            for row in arc_table(blob)
-        }
+    def stored(blob, row):
+        return blob[row["offset"] : row["offset"] + row["packed_size"]]
 
-    before, after = hashes(base_raw), hashes(raw)
-    changed = [
-        {"index": row["index"], "name": row["name"], "format": FORMATS.get(row["type_hash"])}
-        for key, (row, sha) in after.items()
-        if key in before and before[key][1] != sha
-    ]
+    def content(blob, row):
+        return hashlib.sha256(unpack_entry(blob, row)).digest()
+
+    before = {f"{row['name']}|{row['type_hash']:08x}": row for row in arc_table(base_raw)}
+    changed = []
+    for row in arc_table(raw):
+        old = before.get(f"{row['name']}|{row['type_hash']:08x}")
+        # The same stored bytes unpack to the same content; only entries stored differently are unpacked.
+        if old is None or (row["size"] == old["size"] and stored(raw, row) == stored(base_raw, old)):
+            continue
+        if row["size"] != old["size"] or content(raw, row) != content(base_raw, old):
+            changed.append(
+                {"index": row["index"], "name": row["name"], "format": FORMATS.get(row["type_hash"])}
+            )
     return {"total": len(changed), "entries": changed[:50]}

@@ -1623,18 +1623,28 @@ def cell_lot_target(m, n):
     return f"nativePC/rom/stage/stage100/lot/m{m // 10 * 10}/st100_{m}m{n}n_lot.arc"
 
 
+_SET_NUMBERS: dict = {}  # layout folder -> (file stamps, numbers)
+
+
 def shipped_set_numbers(config):
     """The e### and n## numbers used by the open world's shipped layout entries."""
     from .assets import arc_table
 
-    used = {"e": set(), "n": set()}
     root = config.game / "nativePC/rom/stage/stage100/lot"
-    for path in root.glob("m*/st100_*_lot.arc") if root.is_dir() else ():
-        for row in arc_table(path.read_bytes()):
-            match = re.search(r"_([en])(\d+)$", row["name"])
-            if match and row["type_hash"] == LOT_TYPE:
-                used[match.group(1)].add(int(match.group(2)))
-    return used
+    paths = sorted(root.glob("m*/st100_*_lot.arc")) if root.is_dir() else []
+    # Kept while the layout archives are the same files (name, size, change time): reading all of
+    # them is a few seconds of every build.
+    stamp = tuple((str(path), (stat := path.stat()).st_size, stat.st_mtime_ns) for path in paths)
+    kept = _SET_NUMBERS.get(str(root))
+    if kept is None or kept[0] != stamp:
+        used = {"e": set(), "n": set()}
+        for path in paths:
+            for row in arc_table(path.read_bytes()):
+                match = re.search(r"_([en])(\d+)$", row["name"])
+                if match and row["type_hash"] == LOT_TYPE:
+                    used[match.group(1)].add(int(match.group(2)))
+        kept = _SET_NUMBERS[str(root)] = (stamp, used)
+    return {letter: set(numbers) for letter, numbers in kept[1].items()}
 
 
 def taken_set_numbers(config):

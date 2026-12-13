@@ -145,7 +145,8 @@ def add_teleport(assets, config, a, b, two_way=True, marker="archway", base_arch
                 100,
                 {
                     "position": [other["arrive"][0], other["arrive_height"] + 5.0, other["arrive"][1]],
-                    "angle": other["turn"],
+                    # an entry point takes -pi to pi; a turn may be given past that
+                    "angle": math.atan2(math.sin(other["turn"]), math.cos(other["turn"])),
                 },
                 base_archives=list(archives.items()),
                 base_limit=base_limit,

@@ -7,6 +7,7 @@ of its own (a new texture and a new material in the cell's archive), from a ship
 (stone) or from the cell's rock.
 """
 
+import functools
 import hashlib
 import json
 import math
@@ -503,6 +504,7 @@ def _stone(x, y):
     return _shade((150, 146, 140), (0.78 + 0.22 * _noise(shifted // 64, row)) * (0.93 + 0.07 * _noise(x, y)))
 
 
+@functools.lru_cache(maxsize=1)
 def cottage_picture():
     """The cottage's colours as (width, height, RGBA): plaster wall, roof tiles, planks and stone, 2 by 2."""
     size, half = PICTURE_SIZE, PICTURE_SIZE // 2

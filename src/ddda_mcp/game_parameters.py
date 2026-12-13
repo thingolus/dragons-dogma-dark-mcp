@@ -83,6 +83,9 @@ class Field:
             raise ToolFailure("parameter_range", "Value overflows its storage type.") from exc
 
 
+_PACKERS: dict = {}  # storage code -> compiled little-endian struct; read hundreds of thousands of times
+
+
 class Reader:
     def __init__(self, raw):
         if not 8 <= len(raw) <= MAX_ENTRY:
@@ -97,7 +100,10 @@ class Reader:
         return start
 
     def number(self, storage, end=None):
-        return struct.unpack_from("<" + storage, self.raw, self.take(struct.calcsize(storage), end))[0]
+        packer = _PACKERS.get(storage)
+        if packer is None:
+            packer = _PACKERS[storage] = struct.Struct("<" + storage)
+        return packer.unpack_from(self.raw, self.take(packer.size, end))[0]
 
     def string(self, end):
         start = self.pos

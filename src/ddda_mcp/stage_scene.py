@@ -9,6 +9,7 @@ z in [10000*(m-50), +10000); every sampled placement fell inside its cell.
 Scenes are structural reads; they say nothing about runtime loading.
 """
 
+import os
 import re
 import struct
 import zlib
@@ -54,15 +55,23 @@ _ROWS_CACHE = {}  # (root, stage) -> (listing, rows): resolving every path is mo
 
 def stage_archive_rows(config, stage):
     root = native_root(config)
-    listing = []
-    for pattern in ("rom/stage/**/*.arc", "rom/dl1/**/*.arc"):
-        for path in sorted(root.glob(pattern)):
-            row = classify(path.relative_to(root).as_posix())
-            if row is None or row["stage"] != stage or row["domain"] not in {"stage", "dl1"}:
-                continue
-            listing.append((path, row))
-            if len(listing) > MAX_SCENE_ARCHIVES:
-                raise ToolFailure("scene_limit", "Stage scene covers at most 2,000 archives.")
+    listing, prefix = [], len(str(root)) + 1
+    for folder in ("rom/stage", "rom/dl1"):
+        found = []
+        # Walked by name: building a path object for each of the game's thousands of archives
+        # to classify it cost most of this listing. Links and junctions are not followed.
+        for directory, _folders, files in os.walk(root / folder):
+            for name in files:
+                if not name.lower().endswith(".arc"):
+                    continue
+                relative = f"{directory[prefix:]}/{name}".replace(os.sep, "/")
+                row = classify(relative)
+                if row is None or row["stage"] != stage or row["domain"] not in {"stage", "dl1"}:
+                    continue
+                found.append((root / relative, row))
+        listing += sorted(found, key=lambda item: item[0])
+        if len(listing) > MAX_SCENE_ARCHIVES:
+            raise ToolFailure("scene_limit", "Stage scene covers at most 2,000 archives.")
     if not listing:
         raise ToolFailure("stage_not_found", "No archives classify to this stage.")
     key, names = (str(root), stage), tuple(str(path) for path, _row in listing)

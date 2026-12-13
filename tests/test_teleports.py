@@ -86,3 +86,14 @@ def test_a_one_way_teleport_and_a_bare_one(stage):  # noqa: F811
             teleports.add_teleport(assets, config, a, b, base_archives=base, **more)
     with pytest.raises(ToolFailure, match="give a height"):  # the shipped synthetic cell has no ground there
         teleports.add_teleport(assets, config, A, B)
+
+
+def test_a_turn_past_half_a_circle_gives_the_same_entry_angle(stage):  # noqa: F811
+    config, assets, _originals = stage
+    base = flat(config, assets)
+    # 1.5 pi faces west like -0.5 pi; the entry point's angle is kept within -pi to pi
+    report = teleports.add_teleport(
+        assets, config, A, {"at": [27000.0, 16000.0], "turn": 1.5 * math.pi}, base_archives=base
+    )
+    assert report["ends"][0]["leads_to"][0] == pytest.approx(26550.0)
+    assert entries(assets, report)[2] == pytest.approx(-math.pi / 2)

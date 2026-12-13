@@ -7,6 +7,7 @@ block's principal colour axis, a box-filtered mip chain): a plain encoder,
 not a quality-tuned one, and no colour-space conversion.
 """
 
+import functools
 import hashlib
 import struct
 import zlib
@@ -463,6 +464,11 @@ def from_image(original, w, h, rgba):
 
 def new_texture(w, h, rgba):
     """A new opaque BC1 TEX with a full mip chain from an RGBA image; sides are powers of two, 4-2048."""
+    return _new_texture(w, h, bytes(rgba))
+
+
+@functools.lru_cache(maxsize=4)  # the same picture on several pieces is encoded once
+def _new_texture(w, h, rgba):
     if not all(4 <= side <= 2048 and side & (side - 1) == 0 for side in (w, h)) or len(rgba) != 4 * w * h:
         raise ToolFailure("texture_incompatible", "A new texture's sides are powers of two from 4 to 2048.")
     if any(rgba[i] < 128 for i in range(3, len(rgba), 4)):

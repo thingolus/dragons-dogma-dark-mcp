@@ -1,5 +1,6 @@
 """Shared contracts. Copyright (c) 2026 Thingolus. MIT."""
 
+import functools
 import hashlib
 import json
 import os
@@ -25,8 +26,14 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+@functools.lru_cache(maxsize=64)
+def _resolved_root(root: Path) -> Path:
+    return root.resolve()
+
+
 def contained(root: Path, path: Path) -> Path:
-    root, path = root.resolve(), path.resolve()
+    # The root is resolved once: a root later swapped for a link then fails the check, never passes it.
+    root, path = _resolved_root(root), path.resolve()
     if not path.is_relative_to(root):
         raise ToolFailure("invalid_path", "Path escapes its configured root (including links/junctions).")
     return path

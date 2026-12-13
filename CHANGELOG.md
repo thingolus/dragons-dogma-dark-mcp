@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `add_teleport` with an end turned past half a circle (a turn above pi or below -pi, which the tool accepts up to 7) was refused at the entry-point step, after the archways were already built. The entry angle is now brought into -pi to pi.
+- Faster: `add_teleport` on the installed game takes 5.6 s the first time and 2.8 s after that in one server session (9.1 s and 7.5 s before). The built-in picture is painted and compressed once per session instead of once per piece; the stage archive listing is four times faster (walked by name); the change report unpacks only entries whose stored bytes differ; the parameter reader uses compiled structs; the root of a path check is resolved once; `build_new_land` keeps the shipped set numbers while the layout archives are unchanged. Results are the same: the listing was compared for every stage of the installed game, and the 907 tests pass (the suite runs in 297 s, 376 s before).
+
 ## 0.14.0
 
 Teleports (13 December 2026): 177 typed tools. Details below.
