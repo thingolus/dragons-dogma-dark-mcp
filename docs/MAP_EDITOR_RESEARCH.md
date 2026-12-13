@@ -1936,7 +1936,7 @@ it was tried from an object script (AP1-AP3, next section).
 NPCs elsewhere: a scripted NPC is created on an untouched scenery cell as well (EL31); the rebuilt
 ground of a scenery area is not what makes it work.
 
-## Object scripts, a lever, and `ApplyPosition` (AP1-AP3, 13 December 2026)
+## Object scripts, a lever, and `ApplyPosition` (AP1-AP8, 13 and 14 December 2026)
 
 No asset file names the always-on stage scripts (`scr\st100\fsm\fix`, `fix_nosave`,
 `event\st100\stage_FSM`): a search of all 240,184 archive entries for nine of their names found
@@ -1964,6 +1964,14 @@ placeable layout (`om7115`, the gate, with `sekisho_gateopen`; `om4525`, the lev
   (`AI\FSM\Npc\st100\quest\q0018_n104_02`); a guard running a copy that keeps it set is still
   removed when the lever's command sends him onto new land, while the guard sent to another place
   on the scenery cell arrives there.
+
+- A script's own creation command was tried too (AP6-AP8). The only object script with one is the
+  south gate's, `sekisho_gateopen2`, whose `EnemyGroup` command names a group number and an action
+  type. A copy rewired to run that command for a copied goblin group when the lever is pulled made
+  no actor on new land, and on the scenery cell it neither removed nor changed the ten goblins
+  already there, with action type 0 or 1. The other creation commands (`NpcSet`, `EnemySet`,
+  `SetLayout`) are in no object script, and no asset names the scripts that hold them, so they
+  cannot be reached from a copied object.
 
 What this adds for scenery cells and shipped ground: levers and scripted objects can be copied with
 a script of their own, and a script can move NPCs and enemy groups when a flag is set. No tool

@@ -1460,7 +1460,7 @@ onto empty cells: a layer needs a cell that ships terrain under it at every poin
   border; on scenery cells both work). The game refuses each asset-side way
   of getting one there: a record on the land is not created, a walker is
   held 535 units before the border, and a script's position commands are
-  ignored or remove the NPC (EL35, EL36, AP3, AP5). An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
+  ignored or remove the NPC, and a script's enemy-group command creates nothing there (EL35, EL36, AP3, AP5, AP6). An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
   land once it is there (EL33), which only a debug tool managed; an enemy
   moved the same way stands frozen (EL37). What does work is new ground at
   another height over a cell that ships terrain: enemies fight and NPCs talk
