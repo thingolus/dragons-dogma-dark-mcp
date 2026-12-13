@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Minimap on new land: the game shows only the minimap tiles it shipped, and it ships one for 17 empty cells (`list_world_cells`: `minimap_cells`). `build_new_land` now redraws that tile from the new ground on those cells and reports the cells it cannot draw for. Seen in game on 51m59n (EL15, EL17). A tile for any other cell stays black.
+- Tried and not working (EL12-EL21): enemies on new land over empty cells, also on a cell where the minimap works; the place-name banner there. No shipped record of any kind stands over an empty cell, and a second, wider search of the asset files found no list of the cells that have terrain or a minimap.
+
 ## 0.15.0
 
 Chests, models and kits (13 December 2026): 180 typed tools. Details below.

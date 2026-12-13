@@ -473,6 +473,77 @@ def minimap_template_archive(config):
     path.write_bytes(archive([("id\\minimap\\st100\\mm100_1829_ID", 0x241F5DEB, texture)]))
 
 
+def shipped_minimap_tile(config, m, n, extra=()):
+    """A shipped waypoint archive for cell m, n holding its 256 by 256 BC1 minimap tile (synthetic)."""
+    import struct
+
+    from test_stage_check import archive
+
+    from ddda_mcp.new_cells import cell_way_target, minimap_number
+
+    header = struct.pack(
+        "<4s4I", b"TEX\0", 0x20000099, 1 + (256 << 6) + (256 << 19), 1 + (20 << 8) + (1 << 16), 20
+    )
+    texture = header + b"\0" * (256 * 256 // 2)
+    path = config.game / cell_way_target(m, n)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    name = f"id\\minimap\\st100\\mm100_{minimap_number(m, n):04d}_ID"
+    path.write_bytes(archive([*extra, (name, 0x241F5DEB, texture)]))
+    return name
+
+
+def test_the_shipped_minimap_tile_of_an_empty_cell_is_redrawn_from_the_new_ground(development):
+    from ddda_mcp.new_cells import cell_way_target, minimap_cells, new_cell_minimap
+    from ddda_mcp.stage_check import preflight
+    from ddda_mcp.textures import decode
+
+    donor_world(development)
+    other = ("scr\\st100\\etc\\note", 0x12345678, b"kept as stored")
+    name = shipped_minimap_tile(development, 51, 53, [other])
+    assets = Assets(development, Artifacts(development))
+    assert minimap_cells(development) == ["51m53n"]  # no terrain there, and a shipped tile
+    hill = {"x": 32000.0, "z": 15000.0, "height": 5000.0, "radius": 1500.0}
+    ground = new_world_cell(
+        assets, development, "51m53n", "51m52n", base_height=10.0, hills=[hill], edge_blend=0
+    )
+    report = new_cell_minimap(assets, development, "51m53n", [ground["repacked_archive_id"]])
+    assert report["target"] == cell_way_target(51, 53) and report["minimap"]["entry"] == name
+    _, raw = assets.read(report["repacked_archive_id"], "asset_archive")
+    rows = arc_table(raw)
+    assert [r["name"] for r in rows] == [other[0], name]
+    assert unpack_entry(raw, rows[0]) == other[2]
+    w, h, rgba = decode(unpack_entry(raw, rows[1]))
+    assert (w, h) == (256, 256)
+
+    def pixel(u, v):  # u along x, v along z; row 0 is the cell's smallest z
+        return rgba[4 * (int(v * 255) * 256 + int(u * 255))]
+
+    assert pixel(0.2 + 0.1, 0.5) == 0  # the hill's steep flank
+    assert pixel(0.9, 0.1) == 255 and pixel(0.9, 0.9) == 255  # flat new ground
+    assert 0.5 < report["minimap"]["walkable_share"] < 1.0
+    ok, _ = preflight(development, assets, [(report["target"], report["repacked_archive_id"])])
+    assert ok
+    with pytest.raises(ToolFailure):  # 51m54n ships no tile, and an added one stays black in game
+        new_cell_minimap(assets, development, "51m54n", [ground["repacked_archive_id"]])
+
+
+def test_new_land_redraws_the_minimap_where_the_game_ships_a_tile(development):
+    from ddda_mcp.new_cells import cell_way_target, new_land
+
+    donor_world(development)
+    assets = Assets(development, Artifacts(development))
+    spec = {"cell": "51m53n", "donor_cell": "51m52n", "base_height": 10.0, "edge_blend": 0}
+    without = new_land(assets, development, spec)
+    assert without["minimap"]["drawn"] == [] and without["minimap"]["not_shown"] == ["51m53n"]
+    assert cell_way_target(51, 53) not in [a["target"] for a in without["archives"]]
+    shipped_minimap_tile(development, 51, 53)
+    report = new_land(assets, development, spec)
+    assert report["minimap"]["drawn"] == ["51m53n"] and report["minimap"]["not_shown"] == []
+    tile = next(a for a in report["archives"] if a["target"] == cell_way_target(51, 53))
+    assert tile["minimap"]["walkable_share"] > 0.9
+    assert new_land(assets, development, {**spec, "minimap": False})["minimap"]["drawn"] == []
+
+
 def test_new_waypoint_tiles_carry_a_minimap_drawn_from_the_ground_slope(development):
     from ddda_mcp.new_cells import minimap_number, new_cell_waypoints
     from ddda_mcp.textures import decode

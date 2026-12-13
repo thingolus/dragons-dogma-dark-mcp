@@ -1814,3 +1814,52 @@ Conclusion: characters are kept out of cells the game did not ship. Enemies are 
 line and are not created beyond it; the party is held 535 short of it and gets onto new land only
 through an entry point. Nothing in the asset files decides this.
 
+## The minimap on new land, and more on enemies (EL12-EL21, 13 December 2026)
+
+The minimap. `st100_51m59n_way.arc` is one of 26 waypoint archives the game ships for cells with no
+terrain; 17 of them carry a minimap tile (`id\minimap\st100\mm100_<100 (m - 40) + n - 29>_ID`), 14
+with nothing else in the archive. With new land on 51m59n the minimap disc was light instead of black
+(EL14, EL16): the game was showing that shipped tile. EL15 put marked tiles (a checkerboard, a solid
+corner at image row 0, column 0, and a diagonal) into all four waypoint archives over the cell:
+
+- the tile replacing shipped `mm100_1130` (51m59n) showed, ending exactly at the terrain cell's east
+  and south borders, the diagonal running from the north-west to the south-east: a tile covers the
+  terrain cell of its name, columns along x, rows along z from the smallest z;
+- the tile in the new file `st100_51m60n_way.arc` did not show;
+- the tiles added to shipped `st100_52m59n_way.arc` and `st100_52m60n_way.arc`, which hold
+  waypoints but had no tile, did not show.
+
+So the game shows the 331 tiles it shipped and no other; which tiles exist is its own record, like the
+terrain cells. `new_cell_minimap` redraws a shipped tile from the ground and `new_land` does it for
+each new cell that has one (EL17). The 17 cells: 48m55n, 48m56n, 51m59n, 51m63n, 53m59n, 54m59n,
+59m40n, 64m56n-64m59n, 65m56n-65m59n, 66m52n, 67m52n; nine touch shipped land. The 78 scenery cells
+ship no waypoint archive and so no tile.
+
+Enemies, continued.
+
+- EL12, EL13: a goblin moved onto new land by writing its position. Without `mIsOnSplitAreaIgnore`
+  its actor was freed within a second and a fresh one set at its record. With the flag it stayed,
+  snapped to the new ground, and stood still while the others stayed pinned on the border. The game
+  removes an enemy that is on a cell it did not ship unless the record says to ignore that; the flag
+  lifts neither the border hold (EL11) nor the refusal to set a record there (EL3). These moves are a
+  debugging aid outside the repository, not something a tool does.
+- EL16: enemies set on 51m59n do not appear either. A shipped waypoint archive and minimap tile do
+  not make a cell count for enemies.
+- No shipped record stands over an empty cell. Every layout of the open world (the master archive,
+  201 layout archives, 333 detail archives; 23,481 records of 40 classes with a position) was read:
+  none lies in a cell without terrain. `mIsOnSplitAreaIgnore` is set on 10 enemy records and 124 NPC
+  records, all over shipped cells.
+- A second asset search, wider than the first. Every archive entry and loose file outside sound and
+  video (about 68,000 entries, 1.4 GB unpacked) was searched for a list or grid of cells
+  that matches the shipped terrain set, the minimap set, the waypoint set, the detail set or the
+  layout set: cell numbers as byte pairs, 16-bit or 32-bit pairs in either order and with the
+  origins 0, 30/40 and 29/40, the minimap number, m * 100 + n, grid indices, float pairs of cell
+  origins or centres, names in text, and one value per cell in byte or bit grids 40, 64, 100 or 128
+  wide in either order with 1 to 8 bytes per cell. The only matches are the three group lists
+  already known (`st100_e`, `st100_p`, `st100_t`, which follow the layout archives). No file lists
+  the cells that have terrain or the tiles that have a minimap.
+- `scr\st100\etc\st100h_` in `stage100.arc` (the waypoint index) has non-zero entries for 404
+  tiles, 117 of them tiles with no waypoint archive at all, so it is not a list of what exists.
+- The per-cell far models (`splitfmfore/f00_fore.arc` to `f09`) cover 194 walked cells, all with
+  terrain; nothing there for empty cells.
+- EL20 (and EL18): a named circle on 51m59n showed no banner.

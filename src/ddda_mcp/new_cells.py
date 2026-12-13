@@ -1609,6 +1609,12 @@ def world_cells(config):
             "scenery_next_to_walked lists those that share a border with a cell the game does walk: the party "
             "walked off 52m61n over such a border, and can walk in where the old ground there is not too steep."
         ),
+        "minimap_cells": minimap_cells(config),
+        "minimap_note": (
+            "Empty cells the game ships a minimap tile for. The game shows a minimap only on tiles it shipped, "
+            "so these are the empty cells where new land gets one (new_land redraws the tile). "
+            + MINIMAP_VERIFIED
+        ),
         "grid": rows,
         "grid_key": "# terrain archive, . registered and empty; rows are m from 72 down to 40, columns n from 30 to 69",
         "source": "The registered grid comes from the executable's cell archive path strings (docs/MAP_EDITOR_RESEARCH.md, New cells).",
@@ -1869,13 +1875,13 @@ def minimap_template(config):
 
 
 def render_minimap(ground, rect, walkable=0.45, samples=128, size=256):
-    """RGBA of a minimap mask over rect (x0, z0, x1, z1); row 0 is the south edge (smallest z).
+    """RGBA of a minimap mask over rect (x0, z0, x1, z1); row 0 is the smallest z (north on the map: +z is south).
 
     Shipped tiles are masks: compared with the collision under them, white marks gentle ground
     (median slope 0.19), black steep ground and places with no ground (median slope 0.69), greys
     mostly gentle ground such as paths. This draws white where the ground's slope is at most
     `walkable` and black elsewhere; no greys. A shipped tile covers the terrain cell of its name
-    with row 0 at the south edge: drawn that way from the installed ground, four tiles agree with
+    with row 0 at its smallest z: drawn that way from the installed ground, four tiles agree with
     the shipped masks on 50-86% of pixels (the low one has many paths).
     """
     x0, z0, x1, z1 = rect
@@ -2039,6 +2045,129 @@ def new_cell_waypoints(
 
 
 MAX_TRIAL_ARCHIVES = 32  # what the offline trial check accepts in one candidate
+
+
+MINIMAP_VERIFIED = (
+    "In game (13 December 2026, EL14-EL17): on empty cell 51m59n, whose shipped waypoint archive carries minimap tile "
+    "mm100_1130, the replaced tile shows on the minimap over the new land. A tile added to a new waypoint archive "
+    "(51m60n) or to a shipped one that had none (52m59n) stays black: the game shows only the tiles it shipped."
+)
+
+
+def shipped_minimap_entry(config, m, n):
+    """Archive row of the minimap tile the game ships for cell m, n (in that cell's waypoint archive), or None."""
+    from .assets import arc_table
+
+    path = config.game / cell_way_target(m, n)
+    if not path.exists():
+        return None
+    wanted = f"mm100_{minimap_number(m, n):04d}_ID".lower()
+    for row in arc_table(path.read_bytes()):
+        if row["type_hash"] == TEX_TYPE and tail_of(row["name"]).lower() == wanted:
+            return row
+    return None
+
+
+def minimap_cells(config):
+    """Empty cells (no shipped terrain) the game ships a minimap tile for: the only new land a minimap shows on."""
+    cells = []
+    for m in REGISTERED_M:
+        for n in REGISTERED_N:
+            if not (config.game / cell_target(m, n)).exists() and shipped_minimap_entry(config, m, n):
+                cells.append(f"{m}m{n}n")
+    return cells
+
+
+def new_cell_minimap(
+    assets, config, cell, ground_archive_ids=(), walkable=0.45, base_archive_id=None, overrides=None
+):
+    """Redraw the minimap tile the game ships for a cell, from the ground there (new-cell candidates and installed terrain).
+
+    The game shows a minimap only for the tiles it shipped (331 of them); 17 belong to cells with no
+    terrain, which is where new land can have a minimap. The tile covers the terrain cell of its
+    name; image row 0 is the cell's smallest z (north on the map). White marks ground whose slope
+    is at most `walkable`, black steeper ground and places with none. Returns the cell's shipped
+    waypoint archive with that one texture replaced; every other entry is copied as stored.
+    base_archive_id: a candidate for the same archive to build on (e.g. one with linked waypoints).
+    """
+    from .assets import arc_table, unpack_entry
+    from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
+    from .textures import from_image
+
+    m, n = parse_cell(cell)
+    if m not in REGISTERED_M or n not in REGISTERED_N:
+        invalid(f"Cell {cell} is outside the grid the game registers (m 40-72, n 30-69).")
+    if not (isinstance(walkable, (int, float)) and 0.05 <= walkable <= 5.0):
+        invalid("walkable (the minimap's slope limit, rise over run) is 0.05-5.")
+    if len(ground_archive_ids) > 16:
+        invalid("Give at most 16 new-cell ground archives.")
+    shipped = shipped_minimap_entry(config, m, n)
+    if shipped is None:
+        invalid(
+            f"The game ships no minimap tile for cell {cell}, and it shows only the tiles it shipped "
+            "(a tile added to an archive stays black in game)."
+        )
+    target = cell_way_target(m, n)
+    base_id = base_archive_id or assets.open(target)["artifact_id"]
+    meta, raw = assets.read(base_id, "asset_archive")
+    if meta.get("game_path") != target:
+        invalid(f"base_archive_id is not a candidate for {target}.")
+    rows = arc_table(raw)
+    at = next(
+        (
+            i
+            for i, r in enumerate(rows)
+            if r["type_hash"] == TEX_TYPE and r["name"].lower() == shipped["name"].lower()
+        ),
+        None,
+    )
+    if at is None:
+        invalid("The base archive no longer holds the cell's minimap tile.")
+    surfaces = [new_cell_surface(assets, asset_id) for asset_id in ground_archive_ids]
+    cache = {}
+
+    def ground(x, z):
+        found = []
+        for (ox, oz), query in surfaces:
+            if 0.0 <= x - ox <= CELL and 0.0 <= z - oz <= CELL:
+                found += query(x - ox, z - oz)
+        try:
+            found += ground_heights(config, 100, x, z, cache, overrides)["heights"]
+        except ToolFailure:
+            pass
+        return max(found) if found else None
+
+    cx, cz = GRID_SCALE * (n - GRID_BASE), GRID_SCALE * (m - GRID_BASE)
+    rgba = render_minimap(ground, (cx, cz, cx + CELL, cz + CELL), walkable)
+    old = unpack_entry(raw, rows[at])
+    texture = from_image(old, 256, 256, rgba)
+    entries = [
+        (r["name"], r["type_hash"], unpack_entry(raw, r), r["quality"], packed_of(raw, r)) for r in rows
+    ]
+    entries[at] = (rows[at]["name"], TEX_TYPE, texture, rows[at]["quality"])
+    rebuilt = build_archive(entries)
+    for (name, kind, payload, *_rest), row in zip(entries, arc_table(rebuilt), strict=True):
+        if row["name"] != name or row["type_hash"] != kind or unpack_entry(rebuilt, row) != payload:
+            raise ToolFailure("asset_invalid", "The waypoint archive did not read back as written.")
+    stored = assets.blob(
+        rebuilt,
+        {
+            "game_path": target,
+            "entries": arc_table(rebuilt),
+            "base_id": base_id,
+            "base_sha256": meta["sha256"],
+            "changes": [{"entry": rows[at]["name"], "change": "minimap tile redrawn"}],
+        },
+        "asset_archive",
+    )
+    return {
+        "cell": cell,
+        "target": target,
+        "repacked_archive_id": stored["artifact_id"],
+        "shipped": True,
+        "minimap": {"entry": rows[at]["name"], "walkable_share": round(rgba[0::4].count(255) / 65536, 3)},
+        "native_acceptance": MINIMAP_VERIFIED,
+    }
 
 
 def way_tiles_over(m0, n0, cells_m, cells_n):
@@ -2240,6 +2369,8 @@ def new_land(assets, config, spec):
     with a ramp to the top, added where the land itself is held (structures.towers_step; the ground is
     levelled under them first); far_view (bool): a coarse copy of the new ground, and a column
     for each tower, in the region models and the world far model (scenery_area.far_view_models);
+    minimap (default on): redraw the shipped minimap tile of each new cell that has one (new_cell_minimap, slope
+    limit `walkable`); the other cells are listed as not_shown, since the game shows no tile it did not ship.
     map: draw the new cells on the world map (contour, default 500); waypoints (bool) with spacing, max_slope, minimap, walkable, and
     link_waypoints (default on), reach and bridge_old_ground for link_waypoint_tiles. The
     archives together stay within the trial check's 32: waypoint tiles with the most nodes first,
@@ -2668,6 +2799,39 @@ def new_land(assets, config, spec):
             tiles = linked["archives"]
             report["waypoints"] = tiles
         archives += tiles
+    report["minimap"] = {"drawn": [], "not_shown": []}
+    if spec.get("minimap", True):
+        # The game shows a minimap only on tiles it shipped; redraw those of the new cells that have one.
+        ground_ids = [c["repacked_archive_id"] for c in block["cells"]]
+        for cell in block["cells"]:
+            cm, cn = parse_cell(cell["cell"])
+            if shipped_minimap_entry(config, cm, cn) is None:
+                report["minimap"]["not_shown"].append(cell["cell"])
+                continue
+            target = cell_way_target(cm, cn)
+            earlier = next((a for a in archives if a["target"] == target), None)
+            if earlier is None and len(archives) >= MAX_TRIAL_ARCHIVES:
+                report["minimap"]["not_shown"].append(cell["cell"])
+                continue
+            tile = new_cell_minimap(
+                assets,
+                config,
+                cell["cell"],
+                ground_ids,
+                spec.get("walkable", 0.45),
+                earlier["repacked_archive_id"] if earlier else None,
+            )
+            if earlier:
+                earlier["repacked_archive_id"] = tile["repacked_archive_id"]
+                earlier["minimap"] = tile["minimap"]
+            else:
+                archives.append(tile)
+            report["minimap"]["drawn"].append(cell["cell"])
+        report["minimap"]["note"] = "The game shows a minimap only on the tiles it shipped. " + (
+            MINIMAP_VERIFIED
+            if report["minimap"]["drawn"]
+            else "None of these cells has one, so the minimap stays black here."
+        )
     report["map_tiles"] = []
     if spec.get("map"):
         # Draw every new cell on the world map (stage 100's measured calibration); shared tiles accumulate.

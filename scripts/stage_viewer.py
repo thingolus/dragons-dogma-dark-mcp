@@ -332,7 +332,7 @@ PAGE = """<!doctype html>
  </details>
  <details class="card" data-tabs="land">
   <summary>Advanced: layouts and waypoints (new land)</summary>
-  <div class="hint">In the game so far, enemies copied onto new land do not appear and its minimap stays blank.</div>
+  <div class="hint">In the game so far, enemies copied onto new land do not appear. Its minimap shows only on the 17 empty cells the game ships a minimap tile for.</div>
   <div class="row">enemies from <input id="llot" size="7" placeholder="none"> onto <input id="llotto" size="7" placeholder="first cell"> <button id="llist">list groups</button></div>
   <div id="lgroups" class="hint"></div>
   <div class="row"><label><input type="checkbox" id="lkeep"> keep their set numbers</label></div>

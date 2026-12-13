@@ -25,7 +25,8 @@ NC140 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
   only beside it on shipped ground);
 - renamed places, added doors and entry points, moved start points.
 
-Not working, and said so where it applies: the minimap on new areas,
+Not working, and said so where it applies: the minimap on new areas
+(except on the 17 empty cells the game ships a minimap tile for),
 enemies standing on new land over empty cells, the place-name banner
 there, and three things on a cell with no detail archive in or around it
 (the two-cell island's outer cell is one): objects, grass, and arriving
@@ -643,9 +644,9 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | Land more than one cell from shipped land | Drawn and solid, but out of reach: the game cannot start there (an entry point there never loads, and neither does a save made there) and the party cannot walk there |
 | Saving on new land next to shipped land | Works: the save loads and the party stands on the new ground |
 | World map drawing | Works; it shows once the player has been there, as everywhere |
-| Enemies and NPCs | Do not appear when placed on new land, whichever files hold them: the game creates no actor for them (EL3). A copied enemy set on shipped ground at the border works (`guards`); its enemies come up to the border line and stop there (EL1, EL2, EL11), so they fight a party standing at the land's edge and no further in |
-| Minimap | Stays blank |
-| Place name | No banner on new land: walking into a named circle there showed nothing in two runs (NC76). The same name on a rebuilt scenery cell shows its banner (NC75), so name a place on a scenery area or on shipped ground |
+| Enemies and NPCs | Do not appear when placed on new land, whichever files hold them: the game creates no actor for them (EL3), also on a cell where the minimap works (EL16). No shipped record of any kind stands over an empty cell, so there is no setting to copy. A copied enemy set on shipped ground at the border works (`guards`); its enemies come up to the border line and stop there (EL1, EL2, EL11), so they fight a party standing at the land's edge and no further in |
+| Minimap | Works on 17 empty cells, black on the rest. The game shows only the minimap tiles it shipped, and it ships one for 48m55n, 48m56n, 51m59n, 51m63n, 53m59n, 54m59n, 59m40n, 64m56n to 64m59n, 65m56n to 65m59n, 66m52n and 67m52n (`list_world_cells`: `minimap_cells`; nine of them touch shipped land). On those, `build_new_land` redraws the tile from the new ground: light where it is gentle, black where it is steep (EL15, EL17). A tile added for any other cell is not shown |
+| Place name | No banner on new land: walking into a named circle there showed nothing in two runs (NC76), nor on 51m59n where the minimap works (EL20). The same name on a rebuilt scenery cell shows its banner (NC75), so name a place on a scenery area or on shipped ground |
 
 Arriving on new land also needs the area's base-colour textures as loose
 files; `new_land` adds them to the candidate.
@@ -780,9 +781,17 @@ with the same name. It is drawn white where the ground is gentle and black
 where it is steep or missing, as shipped minimaps are (they also show
 paths, which a drawn one does not).
 
-In game the minimap stays blank on new land, whichever file carries the
-tile (the new cell's waypoint archive, the host cell's, or a loose file),
-and a place name shows no banner there (NC76), though the same name
+In game the minimap shows only the tiles the game shipped. A tile for
+another cell stays black whichever file carries it: a new waypoint
+archive, a shipped one that had no tile, the host cell's, or a loose file
+(EL15). 17 empty cells do ship a tile, in a waypoint archive that holds
+nothing else (14) or waypoints as well (3): 48m55n, 48m56n, 51m59n, 51m63n, 53m59n, 54m59n, 59m40n, 64m56n to 64m59n, 65m56n to 65m59n, 66m52n and 67m52n.
+On those, new land has a minimap: `build_new_land` replaces the shipped
+tile with one drawn from the new ground (`minimap`, on by default; the
+report lists the cells drawn and the ones that cannot be). Seen on 51m59n
+with a hill and a steep rim (EL17). A tile covers the terrain cell of its
+name, with image row 0 at the cell's smallest z, which is north on the map.
+A place name shows no banner on new land (NC76, EL20), though the same name
 on a scenery area does (NC75). The world-map
 drawing does show: the map's fog opens where the player has walked, on
 new land as elsewhere.
@@ -958,8 +967,9 @@ saving on the area and loading that save (NC68). `draw_on_map` draws the
 area on the world map, which shows where the party has walked (NC69).
 `name` gives the area a place name whose banner shows when the party
 walks into its circle (NC75).
-The minimap is blank there; `waypoints` adds waypoint tiles with minimap
-textures, but the game showed no sign of reading them. `props` copies a
+The minimap is blank there: scenery cells ship no minimap tile, and the
+game shows only the tiles it shipped (EL15). `waypoints` adds waypoint
+tiles. `props` copies a
 donor cell's trees, rocks, buildings and lights onto a cell of the area;
 they are written into the detail archive of the nearest shipped cell that
 already holds object layouts, the only place the game reads them from
@@ -1367,7 +1377,7 @@ minutes.
 ### What new land does not have yet
 
 - enemies and NPCs standing on the new land itself (see above for its border);
-- a minimap, and paths on it;
+- a minimap outside the 17 cells that ship a tile, and paths on any of them;
 - trees and grass on cells with no shipped cell beside them that holds
   objects or a grass file;
 - the place-name banner.
