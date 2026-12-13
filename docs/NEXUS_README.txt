@@ -1,11 +1,11 @@
-DRAGONS DOGMA DARK MCP 0.13.0 - EXPERIMENTAL
+DRAGONS DOGMA DARK MCP 0.14.0 - EXPERIMENTAL
 Created by Thingolus. MIT license; retain the included notices.
 
 A local mod-development toolkit for Dragon's Dogma: Dark Arisen.
-Connect an MCP-compatible AI client to 176 typed research, asset-editing,
-map-editing, monster, SDK and diagnostic tools. New in 0.13: a monster
-creator, a creature importer and scenery of your own, on top of 0.12's
-map editor for the open world. This download is a Python source package.
+Connect an MCP-compatible AI client to 177 typed research, asset-editing,
+map-editing, monster, SDK and diagnostic tools. New in 0.14: teleports
+between two places of the open world. Since 0.13: a monster creator, a
+creature importer and scenery of your own, on top of 0.12's map editor for the open world. This download is a Python source package.
 
 MANUAL INSTALLATION
 
@@ -55,7 +55,15 @@ it says for each part what was seen in the game and what does not work
 yet (the minimap on new areas; enemies and place-name banners on land
 built over empty cells).
 
-MONSTERS AND SCENERY (NEW IN 0.13, EXPERIMENTAL)
+TELEPORTS (NEW IN 0.14, EXPERIMENTAL)
+
+add_teleport joins two places of the open world: a walk-in door at each
+end, marked by a stone archway, leads in front of the other end. The
+built-in models are now cottage, archway and bridge. Note: the party
+cannot walk from one new cell of build_new_land into the next; each new
+cell is reached by its own entry point (docs/MAP_EDITOR.md).
+
+MONSTERS AND SCENERY (SINCE 0.13, EXPERIMENTAL)
 
 The editor page's Monsters tab makes a sized variant of a listed creature
 and builds a pack at a place picked on the map (create_monster and

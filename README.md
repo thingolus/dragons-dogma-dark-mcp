@@ -2,9 +2,15 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. Version **0.13.0** implements 176 typed MCP tools (177 on the main branch, with teleports), five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. Version **0.14.0** implements 177 typed MCP tools, five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
-Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.13.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
+Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.14.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
+
+## New in 0.14: teleports
+
+- **Teleports:** `add_teleport` joins two places of the open world by a walk-in door at each end, marked by a stone archway. Seen in game both ways.
+- **More built-in models:** `archway` and `bridge` (a plank bridge 20 m long) beside the cottage, placed with `add_scenery`. Both seen in game.
+- **A correction:** the party cannot walk from one new cell of `build_new_land` into the next; each new cell is reached by its own entry point. See [how far out](docs/MAP_EDITOR.md#how-far-out).
 
 ## New in 0.13: monsters and scenery of your own
 

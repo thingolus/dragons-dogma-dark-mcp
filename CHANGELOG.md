@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
+
+Teleports (13 December 2026): 177 typed tools. Details below.
 
 - Teleports (177 tools): `add_teleport` joins two places of the open world by a walk-in door at each end that leads in front of the other, marked by a stone archway (or bare with `marker: null`; one way with `two_way: false`). Seen in game both ways (TP1). See docs/MAP_EDITOR.md.
 - Correction: the party cannot walk from one new cell into the next. On two eight-cell strips (DEEP1, DEEP3) it was held 535 units inside the border of the new cell it arrived on, with the ground beyond drawn. The earlier entry below saying deep land works when walked onto came from debug position writes. `build_new_land` now warns about it for every block of more than one cell; the guide, trials list and research notes are corrected. Blocks stay at most 4 by 4.

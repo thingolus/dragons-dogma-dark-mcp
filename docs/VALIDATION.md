@@ -1,6 +1,12 @@
 # Validation and remaining acceptance
 
-Version **0.13.0**, release preparation on 13 December 2026; the map editor's and monster tools' in-game observations are from 10-13 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+Version **0.14.0**, release preparation on 13 December 2026; the map editor's and monster tools' in-game observations are from 10-13 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+
+## Teleports (v0.14, 13 December 2026)
+
+The release preparation passes **906 Windows Python tests** with Ruff lint and format checks; the server registers **177 typed tools**. The new tests are synthetic.
+
+In-game observations, made as before (no co-op runtime, install restored with the save matching after each): a teleport between an archway on the bridge west of Gran Soren and one seven cells south worked both ways (TP1); the built-in plank bridge was walked along (BR1). Found not to work: walking from one new cell of new land into the next. On two eight-cell strips the party was held 535 units inside the border of the cell it arrived on (DEEP1, DEEP3); the earlier statement that land further out is walked onto came from position writes and is withdrawn. Not tried: a teleport end on new land or on a scenery area, and the far archway of TP1 was not photographed.
 
 ## Monsters and scenery (v0.13, 13 December 2026)
 
