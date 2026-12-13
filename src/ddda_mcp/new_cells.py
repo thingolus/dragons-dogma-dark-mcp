@@ -1609,6 +1609,12 @@ def world_cells(config):
             "scenery_next_to_walked lists those that share a border with a cell the game does walk: the party "
             "walked off 52m61n over such a border, and can walk in where the old ground there is not too steep."
         ),
+        "scenery_minimap_cells": scenery_minimap_cells(config, built & registered),
+        "scenery_minimap_note": (
+            "Cells with terrain, a shipped minimap tile and nothing that walks (no layout archive, no waypoint). "
+            "build_scenery_area takes them as scenery cells and redraws the tile, so an area there has enemies, "
+            "a place-name banner and a minimap. " + SCENERY_MINIMAP_VERIFIED
+        ),
         "minimap_cells": minimap_cells(config),
         "minimap_note": (
             "Empty cells the game ships a minimap tile for. The game shows a minimap only on tiles it shipped, "
@@ -2078,6 +2084,41 @@ def minimap_cells(config):
     return cells
 
 
+SCENERY_MINIMAP_VERIFIED = (
+    "In game (13 December 2026, EL22): sea cell 60m52n, which ships terrain, a minimap tile and no layouts or "
+    "waypoints, rebuilt as an island by build_scenery_area: a copied goblin set on it fought the party, the place "
+    "name's banner showed on walking into its circle, and the minimap showed the redrawn tile."
+)
+
+
+def scenery_minimap_cells(config, built):
+    """Cells with terrain that ship a minimap tile and nothing that walks: no layout archive and no waypoint.
+
+    These are scenery like the cells with no waypoint archive at all (their archive holds the tile, and for a
+    few an empty waypoint table), so build_scenery_area rebuilds them, and their minimap can be redrawn.
+    """
+    from .assets import arc_table, unpack_entry
+    from .way import parse_way
+
+    cells = []
+    for m, n in sorted(built):
+        path = config.game / cell_way_target(m, n)
+        if (config.game / cell_lot_target(m, n)).is_file() or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        rows = arc_table(raw)
+        wanted = f"mm100_{minimap_number(m, n):04d}_ID".lower()
+        if not any(r["type_hash"] == TEX_TYPE and tail_of(r["name"]).lower() == wanted for r in rows):
+            continue
+        try:
+            if any(r["type_hash"] == WAY_TYPE and parse_way(unpack_entry(raw, r))["nodes"] for r in rows):
+                continue
+        except (ToolFailure, ValueError, KeyError, IndexError):
+            continue
+        cells.append(f"{m}m{n}n")
+    return cells
+
+
 def new_cell_minimap(
     assets, config, cell, ground_archive_ids=(), walkable=0.45, base_archive_id=None, overrides=None
 ):
@@ -2091,6 +2132,7 @@ def new_cell_minimap(
     base_archive_id: a candidate for the same archive to build on (e.g. one with linked waypoints).
     """
     from .assets import arc_table, unpack_entry
+    from .stage_check import validate
     from .stage_scene import GRID_BASE, GRID_SCALE, ground_heights
     from .textures import from_image
 
@@ -2149,6 +2191,7 @@ def new_cell_minimap(
     for (name, kind, payload, *_rest), row in zip(entries, arc_table(rebuilt), strict=True):
         if row["name"] != name or row["type_hash"] != kind or unpack_entry(rebuilt, row) != payload:
             raise ToolFailure("asset_invalid", "The waypoint archive did not read back as written.")
+    check = validate(rebuilt, (config.game / target).read_bytes(), cell_local=True)
     stored = assets.blob(
         rebuilt,
         {
@@ -2165,6 +2208,8 @@ def new_cell_minimap(
         "target": target,
         "repacked_archive_id": stored["artifact_id"],
         "shipped": True,
+        "verdict": check["verdict"],
+        "new_findings": [f for f in check["findings"] if not f.get("pre_existing")][:10],
         "minimap": {"entry": rows[at]["name"], "walkable_share": round(rgba[0::4].count(255) / 65536, 3)},
         "native_acceptance": MINIMAP_VERIFIED,
     }

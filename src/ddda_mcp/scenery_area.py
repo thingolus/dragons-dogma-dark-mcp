@@ -512,6 +512,40 @@ def border_height(m_range, n_range, walked, height, points=19):
     return best
 
 
+def _area_npcs(assets, config, npcs, archives, cell_targets):
+    """The npcs step: copies of scripted NPCs standing on the rebuilt ground (stage_npcs.add_stage_npc)."""
+    from .new_cells import FAR_TERRAIN_ARCHIVE
+    from .stage_npcs import add_stage_npc
+
+    if not isinstance(npcs, list) or not 1 <= len(npcs) <= 4 or not all(isinstance(n, dict) for n in npcs):
+        invalid("npcs is a list of one to four {cell, set, at [x, z], record, npc}.")
+    reports = []
+    for npc in npcs:
+        unknown = set(npc) - {"cell", "set", "at", "record", "npc"}
+        if unknown or not {"cell", "set", "at"} <= set(npc):
+            invalid("An NPC is {cell, set, at [x, z], record, npc}.")
+        made = add_stage_npc(
+            assets,
+            config,
+            npc["cell"],
+            npc["set"],
+            npc["at"],
+            npc.get("record", 0),
+            npc.get("npc"),
+            base_archives=[
+                (a["target"], a["repacked_archive_id"])
+                for a in archives
+                if a["target"] == FAR_TERRAIN_ARCHIVE or a["target"] in cell_targets
+            ],
+        )
+        named = {a["target"] for a in made["archives"]}
+        archives = [a for a in archives if a["target"] not in named] + [
+            {**a, "shipped": True} for a in made["archives"]
+        ]
+        reports.append({k: v for k, v in made.items() if k not in ("archives", "apply_with")})
+    return reports, archives
+
+
 def scenery_area(assets, config, spec):
     """Rebuild scenery cells as a new area, with a way in and enemies, in one go.
 
@@ -529,7 +563,10 @@ def scenery_area(assets, config, spec):
     that it is seen from more than about three cells away (in game, NC109; nearer, the cell itself shows);
     entrance {door {stage, center, size, height, turn}, arrive [x, z], angle, back {at, to_stage,
     to_entry, size}} and guards [{set, at, radius, any_hour, cell}] as in new_land, except that here
-    enemies stand on the rebuilt ground itself; allow_walked (default off) accepts cells that have
+    enemies stand on the rebuilt ground itself; npcs [{cell, set, at, record, npc}] copies up to four
+    scripted NPCs onto the area (stage_npcs.add_stage_npc); minimap (default on) redraws the minimap
+    tile of each cell that ships one (the report's minimap lists cells drawn and not shown);
+    allow_walked (default off) accepts cells that have
     waypoints or layouts, whose paths and placements are then moved onto the new ground; keep_walls
     (default off) keeps the old cliffs and walls in the collision, which are otherwise cut with the
     old floor so that nothing unseen stands on the new ground; map (default off) draws the cells on
@@ -566,7 +603,7 @@ def scenery_area(assets, config, spec):
         invalid("Give cell, the block's lowest cell, such as 52m61n.")
     unknown = set(spec) - {
         "cell", "cells_m", "cells_n", "base_height", "hills", "edge_blend", "uv_repeat", "materials", "slope",
-        "entrance", "guards", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
+        "entrance", "guards", "npcs", "allow_walked", "keep_walls", "map", "contour", "waypoints", "minimap", "spacing",
         "max_slope", "walkable", "props", "name", "ground_from", "far_view", "grass", "towers", "forest", "landform",
         "scenery",
     }  # fmt: skip
@@ -604,10 +641,13 @@ def scenery_area(assets, config, spec):
             f"{', '.join(bare)} has no terrain model of its own (collision only), so there is no ground to "
             "rebuild; of the scenery cells only 48m61n is like that."
         )
-    walked = [c for c in block if c not in listing["scenery_cells"]]
+    walked = [
+        c for c in block if c not in listing["scenery_cells"] and c not in listing["scenery_minimap_cells"]
+    ]
     if walked and not spec.get("allow_walked"):
         invalid(
             f"{', '.join(walked)} is not a scenery cell: it has waypoints or layouts, so the game uses it. "
+            "(Cells in list_world_cells' scenery_minimap_cells are taken as scenery.) "
             "Pass allow_walked to rebuild it anyway."
         )
     hills = spec.get("hills") or []
@@ -928,6 +968,18 @@ def scenery_area(assets, config, spec):
                 continue
             report["waypoints"].append(tile)
         archives += report["waypoints"]
+    report["minimap"] = {"drawn": [], "not_shown": []}
+    if spec.get("minimap", True) is not False:
+        # The game shows a minimap only on tiles it shipped: redraw those of the block's cells from the new ground.
+        from .new_cells import new_cell_minimap, shipped_minimap_entry
+
+        for cell in block:
+            if shipped_minimap_entry(config, *parse_cell(cell)) is None:
+                report["minimap"]["not_shown"].append(cell)
+                continue
+            tile = new_cell_minimap(assets, config, cell, (), spec.get("walkable", 0.45), overrides=overrides)
+            archives.append(tile)
+            report["minimap"]["drawn"].append(cell)
     if spec.get("map"):
         from .map_tiles import redraw_map_tiles
         from .new_cells import CELL, _model_meshes
@@ -969,6 +1021,8 @@ def scenery_area(assets, config, spec):
         # after the towers: enemies stand on the highest surface at their place, so a set placed at
         # the middle of a tower stands on its top
         report["guards"], archives = _land_guards(assets, config, spec["guards"], archives, also=cell_targets)
+    if spec.get("npcs"):
+        report["npcs"], archives = _area_npcs(assets, config, spec["npcs"], archives, cell_targets)
     bound = {
         path for row in report.get("towers", []) + report.get("scenery", []) for path in row.pop("bound")
     }
@@ -993,8 +1047,10 @@ def scenery_area(assets, config, spec):
         "The region models are only lowered under the new ground, never raised, so ground built higher than the "
         "old is not seen from far away; where the new ground meets a much higher or lower neighbour the border "
         "is a steep ramp. Saving and loading on the area works (NC68). With map, the world map shows the "
-        "area where the party has walked (NC69). The minimap stays blank, also with waypoints, so whether the game "
-        "reads waypoint tiles added for a scenery cell is not known."
+        "area where the party has walked (NC69). The minimap shows only on cells the game ships a minimap tile "
+        "for (list_world_cells: scenery_minimap_cells); there the tile is redrawn from the new ground (EL22), and "
+        "the report's minimap lists the cells drawn and those not shown. Waypoint tiles added for a scenery cell "
+        "showed no effect in game."
     )
     report["next_step"] = (
         "Save the archives as one candidate and check them together (scripts/stage_profile.py check)."

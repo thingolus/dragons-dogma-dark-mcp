@@ -103,6 +103,43 @@ def test_a_scenery_area_can_get_waypoint_tiles_on_the_rebuilt_ground(development
     assert inside and all(abs(p[1] - 250.0) < 1.0 for p in inside)
 
 
+def test_a_scenery_cell_that_ships_a_minimap_tile_gets_it_redrawn(development):
+    from test_new_cells import shipped_minimap_tile
+
+    from ddda_mcp.new_cells import cell_way_target, world_cells
+    from ddda_mcp.textures import decode
+
+    open_world(development)
+    name = shipped_minimap_tile(development, 51, 52)
+    listing = world_cells(development)
+    assert listing["scenery_minimap_cells"] == ["51m52n"] and "51m52n" not in listing["scenery_cells"]
+    assets = Assets(development, Artifacts(development))
+    spec = {
+        "cell": "51m52n",
+        "base_height": 250.0,
+        "edge_blend": 0,
+        "hills": [{"x": 25000.0, "z": 15000.0, "height": 3000.0, "radius": 2500.0}],
+    }
+    report = scenery_area(assets, development, spec)
+    assert report["minimap"] == {"drawn": ["51m52n"], "not_shown": []}
+    assert not any("used by the game" in w for w in report["warnings"])
+    tile = next(a for a in report["archives"] if a["target"] == cell_way_target(51, 52))
+    assert tile["verdict"] == "clean" and tile["shipped"] is True
+    raw = assets.read(tile["repacked_archive_id"], "asset_archive")[1]
+    row = next(r for r in arc_table(raw) if r["name"] == name)
+    width, height, rgba = decode(unpack_entry(raw, row))
+    assert (width, height) == (256, 256)
+    light = [rgba[4 * (256 * y + x)] > 128 for y in range(256) for x in range(256)]
+    assert light[256 * 20 + 20] and 0.5 < sum(light) / 65536 < 1.0
+    # a cell without a shipped tile is reported, not drawn; minimap False leaves the tile alone
+    (development.game / cell_way_target(51, 52)).unlink()
+    assert scenery_area(assets, development, spec)["minimap"] == {"drawn": [], "not_shown": ["51m52n"]}
+    shipped_minimap_tile(development, 51, 52)
+    off = scenery_area(assets, development, {**spec, "minimap": False})
+    assert off["minimap"] == {"drawn": [], "not_shown": []}
+    assert all(a["target"] != cell_way_target(51, 52) for a in off["archives"])
+
+
 def test_objects_for_a_scenery_area_go_into_a_shipped_neighbours_detail_archive(development):
     from test_stage_check import archive as plain_archive
     from test_stage_layout import light_record, lot

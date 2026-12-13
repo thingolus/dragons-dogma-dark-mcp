@@ -111,6 +111,14 @@ class AreaGuard(Contract):
     cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")] | None = None
 
 
+class AreaNpc(Contract):
+    cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
+    set: Annotated[int, Field(ge=0, le=511)]
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+    record: Annotated[int, Field(ge=0, le=255)] = 0
+    npc: Annotated[int, Field(ge=1, le=9999)] | None = None
+
+
 class AreaProps(Contract):
     cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
     donor: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
@@ -963,6 +971,56 @@ def register_tools(mcp, app):
 
         return await app.invoke("add_stage_enemy_set", run)
 
+    @mcp.tool(annotations=Read)
+    async def inspect_stage_npcs(
+        near: Annotated[list[Coordinate], Field(min_length=2, max_length=2)] | None = None,
+        radius: Annotated[float, Field(gt=0, le=1000000)] = 3000.0,
+        offset: Annotated[int, Field(ge=0, le=100000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=200)] = 60,
+    ) -> Result:
+        """List the open world's NPC records that a script places (about half of the shipped NPC records; the others follow a day schedule and cannot be copied): cell (00m00n for a stage-wide set), set, record, NPC id, script name, the record's place, and how many places the script names near the record (they move with a copy) and far from it (they stay, so a copy may walk off towards them). near [x, z] with radius keeps the records standing within it. These are the sources add_stage_npc copies."""
+
+        def run():
+            from .stage_npcs import stage_npcs
+
+            return stage_npcs(
+                app.config, app.assets, None if near is None else list(near), radius, offset, limit
+            )
+
+        return await app.invoke("inspect_stage_npcs", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_stage_npc(
+        cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")],
+        set: Annotated[int, Field(ge=0, le=511)],
+        at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)],
+        record: Annotated[int, Field(ge=0, le=255)] = 0,
+        npc: Annotated[int, Field(ge=1, le=9999)] | None = None,
+        any_hour: bool = True,
+        always: bool = True,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+    ) -> Result:
+        """Copy one scripted NPC of the open world to another place on shipped ground: at [x, z]. cell, set and record name the source (inspect_stage_npcs lists them; cell 00m00n is a stage-wide set). The copy is a stage-wide layout of that one record under a clone of the source group in the lowest free group number, standing on the ground at the place; its script is copied under a new name of the same length with every place it names within 5,000 units of the record moved along, so the NPC's post is at the new place (places further off stay and are reported). npc replaces the NPC id, which is who it is; any_hour (default on) lets the copy be out at all hours, and always (default on) clears the copy's load flag, scenario window and script condition so that it does not wait for story progress. The place must be over a cell the game shipped with; a rebuilt scenery cell counts when its archive is among base_archives (build_scenery_area's npcs does that). Returns a private repacked master archive with an offline check verdict. Verified in game (13 December 2026): gate guard 323 (cell 55m52n, set 66) copied onto a rebuilt scenery cell walked up to the party and spoke, and the same record as NPC 324 stood at its post. Not appearing: a record with no script, the record as NPC 900, and any NPC over a cell the game did not ship with. Other scripted NPCs are copied the same way but were not tried."""
+
+        def run():
+            from .stage_npcs import add_stage_npc as build
+
+            app.config.require_development()
+            return build(
+                app.assets,
+                app.config,
+                cell,
+                set,
+                list(at),
+                record,
+                npc,
+                any_hour,
+                always,
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+
+        return await app.invoke("add_stage_npc", run)
+
     @mcp.tool(annotations=Write)
     async def build_scenery_area(
         cell: Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")],
@@ -976,6 +1034,7 @@ def register_tools(mcp, app):
         slope: Annotated[float, Field(gt=0, le=20)] = 0.6,
         entrance: AreaEntrance | None = None,
         guards: Annotated[list[AreaGuard], Field(max_length=3)] | None = None,
+        npcs: Annotated[list[AreaNpc], Field(max_length=4)] | None = None,
         allow_walked: bool = False,
         keep_walls: bool = False,
         draw_on_map: bool = False,
@@ -995,7 +1054,7 @@ def register_tools(mcp, app):
         landform: AreaLandform | None = None,
         save_as: Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,23}$")] | None = None,
     ) -> Result:
-        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most eight cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. props copies a donor cell's objects (trees, rocks, buildings, lights; entries such as ["p10", "s00"] picks layouts) onto a cell of the area, set on the new ground and written into a shipped neighbour's detail archive, because the game reads no detail archive added for the cell itself; verified in game with the objects of 50m46n. The result's borders lists each side that has a walked cell beyond it with the share of the border that can be walked across, the longest such stretch and the ground heights outside: join_border (with no base_height) builds at the height of the level walked ground beside the area, and built at about that height the area joins the world on foot (verified in game on 45m51n, walked into and out of with no door), so entrance is optional. An open-sea scenery cell built a few hundred above the water (30,000) makes an island with a beach at its edge (verified in game on 60m53n). ground_from names a shipped cell with grass and rock (such as 50m46n) whose two materials the new ground is drawn in instead of the area's own, with their textures copied into the cell archive and the area-pack base colours added as loose texture files; in game the island on 60m53n showed that cell's grass. grass plants grass tufts on the new ground (at the density of the neighbouring shipped grass, not on slopes steeper than slope, not below grass_min_height, which keeps an island's beach bare); they go into the grass file of a shipped cell beside each rebuilt cell, and a cell with no such neighbour stays bare (in game the island's first cell was covered in grass, its outer cell was not). towers builds up to two round towers (at [x, z], height up to 60,000, radius, ramp_width, gradient, start_angle) with a ramp winding up to a flat top, on ground levelled for them, drawn in the cell's rock material, or with stone {cell, texture} in the material of that shipped cell's terrain model that binds a texture with that word in its name (50m61n with stone10 gave stone blocks in game), and stood on; in game the party walked a 300 m tower's ramp to the top, and with far_view its column showed from 4.25 cells away. forest scatters the trees of a shipped cell (like; default ground_from) over every cell of the area, trees to a cell, at random places, turns and sizes, clear of towers and the arrival point, hosted like props (seen in game on the island; a cell with no object-holding shipped neighbour gets none). far_view adds a coarse copy of the new ground to the region models and the world far model, so the area's shape (not its objects) is seen from more than about three cells away, where it would otherwise be missing; in game an island's hill showed from 4.25 cells away with it and not without. name gives the area a place name as name_world_place does (a place area at name_at, default the block's centre, with name_radius); in game its banner showed when the party walked into the circle. draw_on_map draws the cells on the world map, which showed in game where the party had walked; waypoints adds a waypoint tile with a minimap texture for each tile name over the block that ships none, but in game the minimap stayed blank with them, so whether the game reads those tiles is not known. scenery adds up to eight models of your own to the area's ground model and collision, each {model (a .json, .gltf or .glb file in private/scenery/; list_scenery_files explains the format) or example ("cottage"), at [x, z], turn, scale, lift, height, solid, and picture (a .png there, which becomes a new texture and material) or stone}; add_scenery does the same on ground the game ships and tells what was seen in game."""
+        """Rebuild scenery cells of the open world (list_world_cells: scenery_cells and scenery_minimap_cells, shipped cells with terrain that nothing walks on) as a new playable area in one go: a block of at most eight cells from cell northwards (cells_m) and eastwards (cells_n) gets new ground (flat at base_height, or its current shape, plus hills in world coordinates; auto_materials picks the cell's grass and rock by slope), both collision files rebuilt with every old wall and cliff cut (keep_walls keeps them), and the region terrain models that stay drawn over a loaded cell lowered under the new ground. entrance adds a door on shipped ground (door: stage, center, size, height, turn) leading to a new entry point at arrive [x, z] on the area, with an optional way back (back: at [x, z], to_stage, to_entry); guards copies up to three enemy sets onto the area (set, at, radius, any_hour, cell as in add_stage_enemy_set). Unlike new land on empty cells, enemies placed on a rebuilt scenery cell are set by the game. npcs copies up to four scripted NPCs onto the area (cell, set, at, record, npc as in add_stage_npc; seen in game, EL25). On the 43 scenery_minimap_cells the game ships a minimap tile, which is redrawn from the new ground, so an area there has a minimap as well (EL22); on the other scenery cells it stays black. Returns private archives with offline check verdicts; nothing is deployed. Verified in game (11 December 2026): cell 52m61n rebuilt flat with a hill, entered through a door beside Gran Soren's west gate, goblins fought on it, the way back returned the party, and a save made on a two-cell area loaded back onto it. props copies a donor cell's objects (trees, rocks, buildings, lights; entries such as ["p10", "s00"] picks layouts) onto a cell of the area, set on the new ground and written into a shipped neighbour's detail archive, because the game reads no detail archive added for the cell itself; verified in game with the objects of 50m46n. The result's borders lists each side that has a walked cell beyond it with the share of the border that can be walked across, the longest such stretch and the ground heights outside: join_border (with no base_height) builds at the height of the level walked ground beside the area, and built at about that height the area joins the world on foot (verified in game on 45m51n, walked into and out of with no door), so entrance is optional. An open-sea scenery cell built a few hundred above the water (30,000) makes an island with a beach at its edge (verified in game on 60m53n). ground_from names a shipped cell with grass and rock (such as 50m46n) whose two materials the new ground is drawn in instead of the area's own, with their textures copied into the cell archive and the area-pack base colours added as loose texture files; in game the island on 60m53n showed that cell's grass. grass plants grass tufts on the new ground (at the density of the neighbouring shipped grass, not on slopes steeper than slope, not below grass_min_height, which keeps an island's beach bare); they go into the grass file of a shipped cell beside each rebuilt cell, and a cell with no such neighbour stays bare (in game the island's first cell was covered in grass, its outer cell was not). towers builds up to two round towers (at [x, z], height up to 60,000, radius, ramp_width, gradient, start_angle) with a ramp winding up to a flat top, on ground levelled for them, drawn in the cell's rock material, or with stone {cell, texture} in the material of that shipped cell's terrain model that binds a texture with that word in its name (50m61n with stone10 gave stone blocks in game), and stood on; in game the party walked a 300 m tower's ramp to the top, and with far_view its column showed from 4.25 cells away. forest scatters the trees of a shipped cell (like; default ground_from) over every cell of the area, trees to a cell, at random places, turns and sizes, clear of towers and the arrival point, hosted like props (seen in game on the island; a cell with no object-holding shipped neighbour gets none). far_view adds a coarse copy of the new ground to the region models and the world far model, so the area's shape (not its objects) is seen from more than about three cells away, where it would otherwise be missing; in game an island's hill showed from 4.25 cells away with it and not without. name gives the area a place name as name_world_place does (a place area at name_at, default the block's centre, with name_radius); in game its banner showed when the party walked into the circle. draw_on_map draws the cells on the world map, which showed in game where the party had walked; waypoints adds a waypoint tile for each tile name over the block that ships none; in game they showed no effect, and a minimap tile the game did not ship is not shown. scenery adds up to eight models of your own to the area's ground model and collision, each {model (a .json, .gltf or .glb file in private/scenery/; list_scenery_files explains the format) or example ("cottage"), at [x, z], turn, scale, lift, height, solid, and picture (a .png there, which becomes a new texture and material) or stone}; add_scenery does the same on ground the game ships and tells what was seen in game."""
 
         def run():
             from .scenery_area import scenery_area
@@ -1016,6 +1075,8 @@ def register_tools(mcp, app):
             }
             if props:
                 spec["props"] = [p.model_dump(exclude_none=True) for p in props]
+            if npcs:
+                spec["npcs"] = [n.model_dump(exclude_none=True) for n in npcs]
             if ground_from:
                 spec["ground_from"] = ground_from
             if far_view:

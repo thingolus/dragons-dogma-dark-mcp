@@ -90,6 +90,8 @@ def main():
             for s in report.get("scenery", [])
         ],
         "enemy_sets": [g.get("set") for g in report.get("guards", [])],
+        "npcs": [f"NPC {n['npc']} as set {n['set']} at {n['position']}" for n in report.get("npcs", [])],
+        "minimap": report.get("minimap"),
         "name": (report.get("name") or {}).get("slot"),
         "warnings": report.get("warnings", []),
         "archives": len(archives),

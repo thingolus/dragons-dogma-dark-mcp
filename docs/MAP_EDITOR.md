@@ -11,7 +11,8 @@ part below says whether it has been seen working in the running game or
 only checked on files. Seen in game (10-12 December 2026, trials NC1 to
 NC140 in [MAP_EDITOR_TRIALS.md](MAP_EDITOR_TRIALS.md)):
 
-- new areas on scenery cells: ground, hills, enemies, copied objects,
+- new areas on scenery cells: ground, hills, enemies, NPCs, copied objects,
+  a minimap on the 43 cells that ship a minimap tile,
   a place name with its banner, the world-map drawing, saving and loading,
   a door in and back, or walking in over a level border;
 - islands on open-sea cells, in grass and rock borrowed from another cell;
@@ -967,9 +968,38 @@ saving on the area and loading that save (NC68). `draw_on_map` draws the
 area on the world map, which shows where the party has walked (NC69).
 `name` gives the area a place name whose banner shows when the party
 walks into its circle (NC75).
-The minimap is blank there: scenery cells ship no minimap tile, and the
+The minimap is blank on those 78 cells: they ship no minimap tile, and the
 game shows only the tiles it shipped (EL15). `waypoints` adds waypoint
-tiles. `props` copies a
+tiles.
+
+43 more cells are scenery with a minimap (`list_world_cells`:
+`scenery_minimap_cells`): they ship terrain and a minimap tile, and no
+layout archive and no waypoint, so nothing walks there either. Many are
+open sea beside the coast (60m40n to 60m45n, 60m52n, 62m54n, 62m55n), some
+are mountains at the map's edge. `build_scenery_area` takes them like the
+others and redraws the tile from the new ground (`minimap`, on by
+default; the result lists the cells drawn and those not shown). An area
+there has everything: in game (EL22) an island on 60m52n had a goblin
+pack that fought the party, the banner of its place name, and the
+minimap showing the new ground.
+
+`npcs` puts people on the area: each is a copy of one scripted NPC of
+the open world (`inspect_stage_npcs` lists them; `add_stage_npc` is the
+same step on its own, for any shipped ground). About half of the shipped
+NPC records name a script, and such an NPC is created where its record
+stands and then does what the script says. Many scripts name fixed
+places, such as a post to return to, so the copy gets its own copy of the
+script with every place within 5,000 units of the record moved along. In
+game (EL25) gate guard Ser Rickart (cell 55m52n, set 66), copied onto the
+island, walked up to the party and spoke his line, and the same record
+given NPC 324 stood at its post. Left with the original script he walked
+to the island's north edge, towards the gate (EL23). What did not appear:
+a record with no script, which follows the NPC's day schedule (EL24); the
+guard's record given NPC 900 (EL25); and any NPC on new land over an empty
+cell (EL26). A copied NPC says and does what the original does; other
+scripted NPCs are copied the same way but were not tried.
+
+`props` copies a `props` copies a
 donor cell's trees, rocks, buildings and lights onto a cell of the area;
 they are written into the detail archive of the nearest shipped cell that
 already holds object layouts, the only place the game reads them from
@@ -1360,8 +1390,8 @@ smooth at the ground's 156-unit grid and too steep to climb.
 
 ### A highland: a large land where everything works
 
-Enemies, place names and saving work on scenery cells and not on empty
-ones, so the largest land with all of them is the largest block of
+Enemies, NPCs, place names and saving work on scenery cells and not on empty
+ones (and on 43 of them the minimap too, see above), so the largest land with all of them is the largest block of
 scenery cells: eight mountain cells at the world's western edge (47m35n,
 4 by 2). `python scripts/scenery_area.py --example highland` (the viewer's
 *highland* example, `map_editor_examples` in MCP) rebuilds them with a
@@ -1376,11 +1406,12 @@ minutes.
 
 ### What new land does not have yet
 
-- enemies and NPCs standing on the new land itself (see above for its border);
+- enemies and NPCs standing on new land over empty cells (see above for its
+  border; on scenery cells both work);
 - a minimap outside the 17 cells that ship a tile, and paths on any of them;
 - trees and grass on cells with no shipped cell beside them that holds
   objects or a grass file;
-- the place-name banner.
+- the place-name banner over empty cells.
 
 These were each tried several ways in the game without success (see the
 research notes); where they matter, build on scenery cells instead.

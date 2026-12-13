@@ -1863,3 +1863,34 @@ Enemies, continued.
 - The per-cell far models (`splitfmfore/f00_fore.arc` to `f09`) cover 194 walked cells, all with
   terrain; nothing there for empty cells.
 - EL20 (and EL18): a named circle on 51m59n showed no banner.
+
+## Everything on one cell, and NPCs (EL22-EL26, 13 December 2026)
+
+Scenery cells with a minimap. Of the 418 cells with terrain, 43 ship a waypoint archive that holds a
+minimap tile and no waypoint (39 with the tile alone, 4 with an empty waypoint table) and have no
+layout archive. Nothing walks there, so they are scenery like the 78 cells with no waypoint archive,
+but the game shows a minimap on them. `world_cells` lists them as `scenery_minimap_cells`, and
+`scenery_area` takes them without `allow_walked` and redraws the tile. EL22 (60m52n, open sea south
+of the capital): enemies, the place-name banner and the minimap all work on one rebuilt cell.
+
+NPCs. A copied NPC set did not appear in NC60 and NC61. The reason is in the records, not the place:
+
+- 163 of the 328 shipped NPC records name a script (`mFSMPath`), an XFS state machine among the 279
+  in the master archive; 161 have none and are placed by the NPC's day schedule (`mUse24Schedule`).
+- A record with a script is created where it stands, on shipped ground and on a rebuilt scenery cell
+  alike (EL23), under a stage-wide layout `st100_00m00n_n<group>` and a clone of its group in
+  `st100_n` with the load flag cleared. A record with no script is not created that way (EL24).
+- The guard's script (`q0019_southGate`) has five states: talk when the party comes near, walk to
+  the party, return, wait, finish. "Return" names a fixed place (`SetInterfaceDemo`, a position at
+  the gate) and "talk" a place to measure from (`Set Check Pos`), both in world coordinates. With
+  those left alone the copy ran 2,600 units towards the gate and stopped at the cell's edge (EL23);
+  with both moved to the record's new place it behaved as at the gate (EL25).
+- Across the scripted records, 64 have every place of their script within 3,000 units of the
+  record, 63 have scripts that name no place, and 36 name places further away (escorts and walks).
+  `add_stage_npc` moves the places within 5,000 units of the record and reports the others.
+- A record's script is named by path, so a copy with moved places needs its own script entry. The
+  copy takes a name of the same length (the last two characters replaced), which lets the path be
+  written in place in the record.
+- Who appears is not free: NPC 324 appeared under the guard's record and script, NPC 900 did not
+  (EL25). Which ids the game will create this way was not mapped.
+- Over an empty cell no NPC is created (EL26), as no enemy is.
