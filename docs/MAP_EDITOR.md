@@ -1408,38 +1408,51 @@ minutes.
 
 The game decides by cell, not by height, whether an enemy or an NPC may exist. An empty cell takes
 none; a cell that ships terrain takes them at any height. `add_ground_layer` uses that: it adds
-ground at another height over one of the 418 cells that ship terrain, beside the ground the cell
-already has. One mesh joins the cell's terrain model and one part its collision files; nothing is
+ground at another height over the 418 cells that ship terrain, beside the ground they already
+have. One mesh joins each cell's terrain model and one part its collision files; nothing is
 removed, so the world below stays as it was.
 
 ```json
-{"cell": "55m51n", "origin": [12000, 52000], "size": [6000, 6000], "height": 46000}
+{"origin": [5000, 52000], "size": [10000, 5000], "height": 46000,
+ "hills": [{"x": 10000, "z": 54500, "radius": 1500, "height": 500}]}
 ```
 
-- `origin` is the corner with the smallest x and z, `size` the rectangle's sides, both in world
-  units and inside the cell. For more than a cell, add a layer per cell at the same height: the
-  layers are walked as one (SKY3). Each takes a ground material of its own cell (`mesh` picks
-  which), so pick cells with like ground, or expect a visible seam.
-- `rim` (default 120) raises the outer tenth. Keep it on outer edges: a layer has no walls, and a
-  run off the edge of the trial layer was a 150 m fall and a death. Use `rim` 0 only on the sides
-  where another layer continues.
-- `relief` gives rows of offsets added to `height`, for ground that is not flat.
-- The result names the ground the cell has under the rectangle now, and warns when the layer comes
-  within 300 units of it or lies below it.
+- `origin` is the corner with the smallest x and z, `size` the rectangle's sides, in world units.
+  The rectangle may cover up to 16 cells, all of which must ship terrain (`list_world_cells`). It
+  is cut at the cell borders into pieces that share their border points, so a hill on a border is
+  walked without a gap. Each piece takes a ground material of its own cell (`mesh` picks which),
+  so pick cells with like ground, or expect a visible seam.
+- `rim` (default 300) is the height of a wall of about 61 degrees along the outer edge. It stops
+  the player, walking or jumping at it. A layer has no other walls: with `rim` 0 and with a gentle
+  rim the player walked off and died of the fall. The result gives the wall's angle
+  (`rim_wall_degrees`); it drops, with a warning below 45 degrees, when `spacing` is coarser than
+  `rim` / 1.8.
+- `hills` are bumps and hollows (`height` may be negative); `relief` gives rows of offsets over the
+  whole rectangle instead, for ground of any shape. `spacing` sets the distance between ground
+  points and `texture_span` the length one repeat of the ground picture covers.
+- The result names, cell by cell, the ground under the rectangle now, and warns when the layer
+  comes within 300 units of it or lies below it.
 - Getting there and filling it: pass the result as `base_archives` to `add_entrance` or
-  `add_teleport` with a height for the way in, and to `add_stage_enemy_set`, `add_stage_npc`,
-  `add_placed_objects` and `add_scenery`, which stand things on the highest ground at a point and
-  so land on a layer above the old ground.
+  `add_teleport` with a height for the way in, to `name_world_place` with the layer's height for a
+  place name, and to `add_stage_enemy_set`, `add_stage_npc`, `add_placed_objects` and
+  `add_scenery`, which stand things on the highest ground at a point and so land on a layer above
+  the old ground.
 
-Seen in game on a layer 150 m above a walked cell outside the capital's west gate: the party
-arrives by door, a copied gate guard walks up and talks, sixteen copied goblins attack and are
-fought and killed, the minimap shows the cell's shipped tile, and pawns, goblins and the player
-cross between the layers of two cells (SKY2, SKY3).
+Seen in game on layers 150 m above two walked cells outside the capital's west gate (SKY2 to
+SKY7): the party arrives by door, a copied gate guard walks up and talks, sixteen copied goblins
+attack and are fought (they also killed a player who stood still among them), the minimap shows
+the cell's shipped tile, a new place name shows its banner, and pawns, goblins and the player
+cross between the pieces of two cells.
 
-Not known yet: the place-name banner on a layer, how a layer looks from the ground below and from
-far away (it is single-sided ground with no underside), a layer below the shipped ground, and
-other heights. The cell's waypoints stay on the old ground; the goblins found the party without
-them.
+What a layer is not: it is single-sided ground. From below its flat is not drawn, and from the
+old ground 150 m under it nothing of it was seen, so it is room to play on, not a floating island
+to look at. The cell's waypoints stay on the old ground; the goblins found the party without
+them. A layer below the shipped ground has not been tried.
+
+The height is free. A layer does not have to float: one that starts under the old ground and
+rises out of it is walked onto from the old ground, as a ramp to a terrace 820 units up was in
+SKY8. That is the way to a plateau, a bridge or a second storey inside the map. It is not a way
+onto empty cells: a layer needs a cell that ships terrain under it at every point.
 
 ### What new land does not have yet
 
@@ -1447,7 +1460,7 @@ them.
   border; on scenery cells both work). The game refuses each asset-side way
   of getting one there: a record on the land is not created, a walker is
   held 535 units before the border, and a script's position commands are
-  ignored or remove the NPC (EL35, EL36, AP3). An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
+  ignored or remove the NPC (EL35, EL36, AP3, AP5). An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
   land once it is there (EL33), which only a debug tool managed; an enemy
   moved the same way stands frozen (EL37). What does work is new ground at
   another height over a cell that ships terrain: enemies fight and NPCs talk

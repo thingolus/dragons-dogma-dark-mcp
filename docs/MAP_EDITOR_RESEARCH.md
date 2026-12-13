@@ -1960,12 +1960,16 @@ placeable layout (`om7115`, the gate, with `sekisho_gateopen`; `om4525`, the lev
   lever is pulled, is removed when the command sends him 1,500 units into new land (AP3); in the
   looping script he never appears (AP2). A debug position write leaves the same NPC alive there
   (EL33), so the command goes through the same check as creation.
+- "Set No Delete" does not help either (AP5). One shipped script sets it
+  (`AI\FSM\Npc\st100\quest\q0018_n104_02`); a guard running a copy that keeps it set is still
+  removed when the lever's command sends him onto new land, while the guard sent to another place
+  on the scenery cell arrives there.
 
 What this adds for scenery cells and shipped ground: levers and scripted objects can be copied with
 a script of their own, and a script can move NPCs and enemy groups when a flag is set. No tool
 does this yet; the trials were built with the local helper.
 
-## A second layer of ground over a shipped cell (EL38, SKY2, 13 December 2026)
+## A second layer of ground over a shipped cell (EL38, SKY2-SKY7, 13 December 2026)
 
 The checks that refuse actors on an empty cell look at the cell, not at the height. So new ground
 was put where the cell is valid: 150 m above a normal walked cell (55m51n, outside the west gate
@@ -1985,12 +1989,32 @@ of the capital), leaving the cell's own ground, collision, waypoints and layouts
   height meeting at the border of 55m51n and 55m50n are walked as one. Pawns, goblins and the
   player crossed the seam. Each layer takes a material of its own cell, so the seam shows where
   the cells' ground differs.
-- Edges are open: with `rim` 0 the player ran off the far edge and died of the 150 m fall. Keep
-  the rim, or build walls or a slope down.
+- Edges are open: with `rim` 0 the player ran off the far edge and died of the 150 m fall (SKY3),
+  and a gentle rim, 120 high over 500 units, was walked over by the player and a goblin (SKY5).
+  A rim built as a wall stops the player: 300 high at 61 degrees against walking and against
+  walking while jumping, 150 high at 61 degrees the same, 300 high at 45 degrees against walking
+  (SKY7). `add_ground_layer` builds the 61-degree wall by default.
+- One rectangle may cover several cells (SKY5, SKY6): `add_ground_layer` cuts it at the cell
+  borders into pieces that share their border points. A hill of 500 lying on the border of 55m50n
+  and 55m51n was walked from both sides without a gap.
+- The place-name banner works on a layer: with two names from `name_world_place`, one on each
+  half, walking from one area into the other showed the second name (SKY6). One name alone showed
+  no banner when the party arrived inside its area and walked out and back in (SKY5).
+- From below, the flat of a layer is not drawn: from 800 units below only the inner slopes of a
+  ledge's rim showed, as thin strips (SKY5), and from the old ground 150 m below nothing of the
+  layers was seen in four directions (SKY4). A layer is ground to stand on, not a floating island
+  to look at from underneath.
 - The copied guard is created when the party is near his place (present at 720 units in SKY2;
   absent at 1,000 units in SKY3 until the party came close), on a layer as on the ground.
-- Not looked at yet: the place-name banner, how a layer looks from the ground below and from far
-  away, a layer below the shipped ground, and heights other than 46,000.
+- Enemies are as dangerous as anywhere: the sixteen goblins killed the player standing among them
+  (SKY6).
+- The height is free (SKY8): a strip that starts 300 under the old ground of 55m51n and rises to a
+  terrace 820 above it is walked onto from the old ground, with no door. So a layer can be far
+  above the map, or lie on it and join it like a hill or a bridge. Where a layer is within a few
+  hundred units of the old ground the two are one surface to walk on.
+- Not looked at yet: a layer below the shipped ground, and an enemy set on a layer close to the
+  old ground (the guard placed on the SKY8 terrace was found on the old ground under it; whether
+  he walked off its open edge is not known).
 
 This is the working way past the map's limits found so far: the 418 cells that ship terrain can
 each carry more ground at another height, with everything that walks. `add_ground_layer` builds

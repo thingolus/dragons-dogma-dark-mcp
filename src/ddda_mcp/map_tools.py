@@ -371,11 +371,11 @@ def register_tools(mcp, app):
 
     @mcp.tool(annotations=Write)
     async def add_ground_layer(
-        cell: Cell,
         origin: Annotated[list[Coordinate], Field(min_length=2, max_length=2)],
-        size: Annotated[list[Annotated[float, Field(ge=1, le=10000)]], Field(min_length=2, max_length=2)],
+        size: Annotated[list[Annotated[float, Field(ge=1, le=40000)]], Field(min_length=2, max_length=2)],
         height: Coordinate,
         rim: Annotated[float, Field(ge=0, le=2000)] | None = None,
+        hills: Annotated[list[Hill], Field(max_length=32)] | None = None,
         relief: Annotated[
             list[
                 Annotated[
@@ -385,27 +385,27 @@ def register_tools(mcp, app):
             Field(min_length=2, max_length=65),
         ]
         | None = None,
-        points: Annotated[int, Field(ge=2, le=65)] | None = None,
-        uv_repeat: Annotated[float, Field(ge=0.01, le=500)] | None = None,
+        spacing: Annotated[float, Field(ge=0.01, le=5000)] | None = None,
+        texture_span: Annotated[float, Field(ge=0.01, le=100000)] | None = None,
         mesh: Annotated[int, Field(ge=0, le=4095)] | None = None,
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
         save_as: CandidateName | None = None,
     ) -> Result:
-        """Add a second layer of ground over an open-world cell that ships terrain, as a private candidate archive: a rectangle (origin [x, z] is its corner with the smallest x and z, size [x, z], both in world units, inside the cell) at height, added beside the ground the cell already has. Nothing is removed or cut: one mesh joins the cell's terrain model and one part its collision files. This is the way to more room than the map has: the game creates enemies and NPCs by cell, not by height, so a layer far above (or away from) the old ground takes everything an empty cell refuses. Seen in game (SKY2): on a platform 150 m above walked cell 55m51n the party arrived by a door, a copied guard walked up and talked, sixteen copied goblins attacked and were fought, and the minimap showed the cell's tile. rim (default 120, 0 for none) raises the outer tenth so nobody walks off; relief instead gives rows of offsets added to height (first row at the smallest z) for ground that is not flat; points (default 33) is the grid of a flat layer; mesh names the terrain mesh whose material the layer takes (default: the first writable one; inspect_stage_ground lists them). Get onto it with add_entrance or add_teleport given a height; add_stage_enemy_set, add_stage_npc, add_placed_objects and add_scenery stand things on the highest ground at a point, so with this result in base_archives they land on a layer above the old ground. Reports the ground the cell has under the rectangle now and warns when the layer comes within 300 units of it or lies below it. Limits: the layer is single-sided ground with no underside or edge faces; the banner, the view from below and from afar, a layer below the old ground and layers meeting across a cell border have not been looked at; waypoints and the minimap tile stay those of the old ground."""
+        """Add a second layer of ground over open-world cells that ship terrain, as private candidate archives: a rectangle (origin [x, z] is its corner with the smallest x and z, size [x, z], both in world units; it may cover up to 16 cells and is cut into one piece per cell, the pieces sharing their border points) at height, added beside the ground the cells already have. Nothing is removed or cut: one mesh joins each cell's terrain model and one part its collision files. This is the way to more room than the map has: the game creates enemies and NPCs by cell, not by height, so a layer far above the old ground takes everything an empty cell refuses, and every cell under the rectangle must ship terrain (list_world_cells). Seen in game (SKY2-SKY8): on layers 150 m above walked cells 55m51n and 55m50n the party arrived by a door, a copied guard walked up and talked, sixteen copied goblins attacked and were fought, the minimap showed the cell's tile, a place name from name_world_place showed its banner, and pawns, goblins and the player crossed between the pieces of two cells, over a hill on the border. The height is free: a layer that starts under the old ground and rises out of it was walked onto from the old ground with no door (SKY8), so a layer can also be a plateau, a bridge or a second storey inside the map. rim (default 300, or 0 with relief; 0 for none) is the height of a wall of about 61 degrees along the outer edge: it stopped the player walking and jumping at it, where a gentle rim (120 over 500 units) and no rim both ended in a fall to the death; the result gives the wall's angle (rim_wall_degrees), which drops when spacing is coarser than rim / 1.8. hills are {x, z, radius, height} bumps in world units (negative height for a hollow); relief gives rows of offsets over the whole rectangle (first row at the smallest z), read between its points; spacing is the distance between ground points (default a 32nd of the longest piece side; at most 65 points a side); texture_span is the length one repeat of the ground picture covers (default 2000); mesh names the terrain mesh whose material each piece takes (default: the cell's first writable one; inspect_stage_ground lists them). Get onto it with add_entrance or add_teleport given a height; add_stage_enemy_set, add_stage_npc, add_placed_objects and add_scenery stand things on the highest ground at a point, so with this result in base_archives they land on a layer above the old ground. Reports per cell the ground there now and warns when the layer comes within 300 units of it or lies below it. Limits: each piece is single-sided ground in a material of its own cell, so cells with different ground show a seam; there are no edge faces and from below the flat of a layer is not drawn; a layer below the old ground has not been looked at; waypoints and the minimap tile stay those of the old ground."""
 
         def run():
             from .ground_layer import add_ground_layer as build
 
             app.config.require_development()
             spec = {
-                "cell": cell,
                 "origin": origin,
                 "size": size,
                 "height": height,
                 "rim": rim,
+                "hills": [h.model_dump() for h in hills] if hills else None,
                 "relief": relief,
-                "points": points,
-                "uv_repeat": uv_repeat,
+                "spacing": spacing,
+                "texture_span": texture_span,
                 "mesh": mesh,
             }
             report = build(
