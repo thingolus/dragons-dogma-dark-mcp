@@ -636,7 +636,8 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | Ground materials | Work: the host's material, or the donor's grass and rock |
 | Trees, rocks, lights and other objects | Work, added to the host's detail archive |
 | A way in and a way back | Works: a door area and a new entry point (`entrance`) |
-| Land more than one cell from shipped land | Works on foot (four cells out was tried). The game cannot start there: an entry point there never loads, and neither does a save made there |
+| Walking from one new cell into the next | Does not work: the party is held 535 units inside the border of the new cell it arrived on (DEEP1, DEEP3). The ground beyond is drawn and solid, and the border to a shipped cell is open. A block of new cells is one cell to walk on per entry point, and scenery beyond |
+| Land more than one cell from shipped land | Drawn and solid, but out of reach: the game cannot start there (an entry point there never loads, and neither does a save made there) and the party cannot walk there |
 | Saving on new land next to shipped land | Works: the save loads and the party stands on the new ground |
 | World map drawing | Works; it shows once the player has been there, as everywhere |
 | Enemies and NPCs | Do not appear when placed on new land, whichever files hold them. A copied enemy set on shipped ground at the border works (`guards`) and fights the party on the new land's edge |
@@ -850,12 +851,21 @@ one further out.
 ### How far out
 
 Cells more than one away from shipped land are built and hosted like the
-rest, and the result lists them as `deep_cells`. In the game the party
-walks onto them and they are drawn and solid (a strip four cells long was
-walked to its end). The game cannot start on one, though: an entry point
-there, or a save made there, stays on the loading screen. Until that is
-solved, treat deep land as somewhere to walk through, and tell players not
-to save there.
+rest, and the result lists them as `deep_cells`. In the game they are
+drawn, and solid where the player was put on them by a debug position
+write (a strip four cells long, NC48). They cannot be reached in play,
+though. The game cannot start on one: an entry point there, or a save
+made there, stays on the loading screen. And the party cannot walk
+there: on two strips of eight new cells (DEEP1 on 51m60n southwards,
+DEEP3 on 51m59n) the party was held 535 units inside the border of the
+cell it arrived on, on the side of the next new cell and on the side of
+an empty cell alike, with the ground beyond in view; the border to the
+shipped cell beside it stayed open. So a block of new cells gives one
+cell to walk on for each entry point on a cell beside shipped land, and
+the rest is scenery. An earlier version of this guide said such land is
+walked onto; that came from position writes, not from walking. The
+block stays at most 4 by 4. For a large land that is walked from end to
+end, rebuild scenery cells (`build_scenery_area`, up to eight).
 
 ### Enemies beside new land
 
@@ -1240,7 +1250,8 @@ about 90 seconds.
 What it does not have: trees and grass anywhere but the north-east
 peninsula. Both are kept in a shipped neighbour's detail archive, and
 only 51m58n and 51m59n lie beside one (50m59n). The game can also start
-only on those two cells; the rest is reached on foot. The mountains are
+only on those two cells, and the party cannot leave the cell it arrives
+on (see [How far out](#how-far-out)): the rest is a view. The mountains are
 smooth at the ground's 156-unit grid and too steep to climb.
 
 ### A highland: a large land where everything works

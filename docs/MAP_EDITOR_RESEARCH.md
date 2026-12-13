@@ -1747,3 +1747,23 @@ engine's origin shifts (world z 20,000 is the border):
 
 One run of NC74 closed by itself 84 seconds after the game started, before any input; the same
 candidate ran normally on the next start. Not explained.
+
+## Walking between new cells does not work (DEEP1, DEEP3; 13 December 2026)
+
+Two strips of eight new cells (`cells_m` 8, flat at 38,400): 51m60n to 58m60n and 51m59n to 58m59n,
+the west-gate entry point moved onto the first cell, the party sent south with real key presses
+(`border_walk.py`). In both the party stopped at runtime z 9,465 (world z 19,465), 535 short of the
+border to the next new cell, and stayed on that line for minutes while moving freely along it; towards
+the empty cell to the west it stopped at runtime x 535 (world x 100,535 and 90,535). Towards the
+shipped cell 51m61n it went on to world x 109,959. The built collision files of the three hosts hold
+only level faces near those lines, and no shipped collision reaches them, so the stop is the game's:
+it keeps the player out of cells it ships no terrain for, at 535 units from their border.
+
+This corrects the NC47-NC49 reading above. Those crossings were made with `step.py`, which writes
+the player's position; the run took three and a half minutes including the launch, far less than
+walking four cells takes. What NC47-NC49 show is that the hosted ground is drawn and solid out
+there, not that it can be walked onto.
+
+`scr\st100\etc\st100h_` in `stage100.arc` has entries over both strips (it indexes waypoint tiles,
+which the game ships over sea as well), so it is not what decides this.
+

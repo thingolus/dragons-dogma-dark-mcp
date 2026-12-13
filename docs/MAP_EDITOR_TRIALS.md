@@ -146,7 +146,8 @@ walking there from the inn. `docs/MAP_EDITOR_RESEARCH.md` has every run.
 | World map drawing over new land (NC9) | Shows where the player has been | NC43 |
 | Place name over new land (NC7) | Not seen; the label does not change after an arrival, on shipped ground either | NC43, NC44, C0 |
 | A door and a new entry point | Work, onto new land and back | D1, NC45, NC46 |
-| New land more than one cell out | Walkable; the game cannot start or load a save there | NC47-NC49 |
+| New land more than one cell out | Drawn, and solid where the player was put by a position write; the game cannot start or load a save there | NC47-NC49 |
+| A strip of eight new cells south from 51m60n (DEEP1) and from 51m59n (DEEP3), flat, the party walking south from the first cell | The party is held at 535 units from the first cell's border, towards the next new cell (z 19,465) and towards the empty cell to the west (x 100,535 and 90,535), for minutes of walking along the line; the grass beyond is drawn. Towards shipped 51m61n it walked on to x 109,959. No collision face lies on those lines in the built files, so the game keeps the party out of cells it ships no terrain for | DEEP1, DEEP3 |
 | A copied stage-wide enemy set on shipped ground, also at the border of new land | Works | NC53, NC56, NC58 |
 | The same set placed on new land | No enemy | NC52, NC54, NC55, NC57 |
 | A cell's own enemy set copied as a stage-wide set | Works | NC62 |

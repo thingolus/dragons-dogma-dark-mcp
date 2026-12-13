@@ -27,6 +27,7 @@ from collections import Counter
 
 from .common import ToolFailure
 
+MAX_SIDE = 4  # cells along each side of a block of new land
 REGISTERED_M = range(40, 73)
 REGISTERED_N = range(30, 70)
 NEW_ARCHIVE = "ddda_new_archive_v1"
@@ -608,9 +609,12 @@ def new_world_cells(
 
     m0, n0 = parse_cell(cell)
     if not (
-        isinstance(cells_m, int) and isinstance(cells_n, int) and 1 <= cells_m <= 4 and 1 <= cells_n <= 4
+        isinstance(cells_m, int)
+        and isinstance(cells_n, int)
+        and 1 <= cells_m <= MAX_SIDE
+        and 1 <= cells_n <= MAX_SIDE
     ):
-        invalid("A block of new cells is 1-4 cells on each side.")
+        invalid(f"A block of new cells is 1-{MAX_SIDE} cells on each side.")
     if not (isinstance(uv_repeat, (int, float)) and math.isfinite(uv_repeat) and 0 < uv_repeat <= 1000):
         invalid("uv_repeat is above 0 and at most 1,000.")
     block = [(m0 + i, n0 + j) for i in range(cells_m) for j in range(cells_n)]
@@ -807,15 +811,26 @@ def new_world_cells(
         "collision_hosts": hosts,
         "far_terrain": far_model,
         "deep_cells": far,
-        "warnings": [
-            f"{len(far)} new cell(s) are more than one cell from shipped land ({', '.join(far)}). In game "
-            "(NC47-NC49, 11 December 2026) the party walks onto them from the first row and they are drawn and "
-            "solid up to four cells out, but the game never finishes loading when it starts there: put entry "
-            "points only on cells next to shipped land (diagonals included), and note that a save made on a "
-            "deeper cell does not load."
-        ]
-        if far
-        else [],
+        "warnings": (
+            [
+                f"{len(far)} new cell(s) are more than one cell from shipped land ({', '.join(far)}). In "
+                "game they are drawn and solid (NC47-NC49), but the game never finishes loading when it "
+                "starts there: put entry points only on cells next to shipped land (diagonals included), "
+                "and note that a save made on a deeper cell does not load."
+            ]
+            if far
+            else []
+        )
+        + (
+            [
+                "The party cannot walk from one new cell into the next: in game (DEEP1, DEEP3, 13 December "
+                "2026) it was held 535 units inside the cell it arrived on, towards the next new cell and "
+                "towards empty cells alike, while the ground beyond was drawn. Each new cell is reached by "
+                "its own entry point; cells further out are scenery to look at."
+            ]
+            if len(block) > 1
+            else []
+        ),
         "block": {"first": f"{m0}m{n0}n", "cells_m": cells_m, "cells_n": cells_n},
         "donor": donor_id,
         "heights": {**height_stats, "min": min(min(r) for r in grid), "max": max(max(r) for r in grid)},
