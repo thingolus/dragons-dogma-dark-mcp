@@ -1407,7 +1407,12 @@ minutes.
 ### What new land does not have yet
 
 - enemies and NPCs standing on new land over empty cells (see above for its
-  border; on scenery cells both work);
+  border; on scenery cells both work). The game refuses each asset-side way
+  of getting one there: a record on the land is not created, a walker is
+  held 535 units before the border, and a script's position command is
+  ignored. An NPC with `mIsOnSplitAreaIgnore` 1 does live and talk on new
+  land once it is there (EL33), which only a debug tool managed; an enemy
+  moved the same way stands frozen (EL37);
 - a minimap outside the 17 cells that ship a tile, and paths on any of them;
 - trees and grass on cells with no shipped cell beside them that holds
   objects or a grass file;

@@ -1894,3 +1894,44 @@ NPCs. A copied NPC set did not appear in NC60 and NC61. The reason is in the rec
 - Who appears is not free: NPC 324 appeared under the guard's record and script, NPC 900 did not
   (EL25). Which ids the game will create this way was not mapped.
 - Over an empty cell no NPC is created (EL26), as no enemy is.
+
+## What an empty cell allows, actor by actor (EL28-EL37, 13 December 2026)
+
+Ten more trials on empty cell 51m60n and the shipped scenery cell north of it (50m60n), with the
+party arriving by door on either side. Two asset searches came first: no file holds CRC32 values
+(plain or inverted) of the cell names, archive paths or minimap names as a table (63,862 entries,
+3.1 GB; the hits are scattered single values in sound, model and grass data), and no shipped
+stage-wide record stands in a cell without terrain. The twelve waypoint archives named after cells
+without terrain are waypoint tiles, which use their own grid.
+
+What the game does, by kind of actor:
+
+| | Created on the empty cell | Walks in from a shipped cell | Put there while it exists |
+|---|---|---|---|
+| The party | yes, through an entry point | held 535 units before the border | stays and plays |
+| NPC, flag 0 | no (EL26) | held 535 units before the border (EL32) | deleted at once (EL32) |
+| NPC, `mIsOnSplitAreaIgnore` 1 | no (EL34) | held 535 units before the border (EL34) | stays, stands on the ground, talks (EL33) |
+| Enemy, flag 0 | no (EL1) | stops on the border line (EL2) | deleted within a second (EL12) |
+| Enemy, `mIsOnSplitAreaIgnore` 1 | no (EL3) | stops on the border line (EL11) | stays but is not simulated: no gravity, no movement, not a target (EL13, EL37) |
+
+"Put there while it exists" was done with the local debug helper only. No asset-side way to do it
+was found:
+
+- A script place on the new land makes the NPC walk to the hold line and stop (EL32, EL34).
+- `SetInitPosNpc`, the script command that sets an NPC's position (957 uses, mostly in the day
+  schedules), works on shipped ground: under the guard's record a copy of `n304_st100_0` put the
+  NPC 300 units from his record (EL35). Pointed at the empty cell it is refused: as the first state
+  the NPC is not created (EL35), as a later state the NPC is created and stays where he is (EL36).
+- The 535-unit strip beside an empty cell also refuses creation: a guard 400 units from the border
+  did not appear, 1,300 units away he did (EL30, EL31).
+
+Script structure learned on the way (type `0x66B45610`): `mpRootCluster/mInitialStateId` names the
+starting state; each state has `mpLinkList` entries with `mDestinationNodeId` and a condition id,
+and `mpProcessList` entries with a command name (`mContainerName`) and its parameters. Changing the
+start state and link targets by value is enough to reorder a script (EL36). 146 command names occur
+in the 2,988 shipped scripts. `ApplyPosition` (33 uses in 17 stage scripts, targets by kind, group
+and index with a world position) is the one position command not tried: it runs from stage scripts
+that quests start, and no always-running script of stage 100 uses it.
+
+NPCs elsewhere: a scripted NPC is created on an untouched scenery cell as well (EL31); the rebuilt
+ground of a scenery area is not what makes it work.
