@@ -1767,3 +1767,50 @@ there, not that it can be walked onto.
 `scr\st100\etc\st100h_` in `stage100.arc` has entries over both strips (it indexes waypoint tiles,
 which the game ships over sea as well), so it is not what decides this.
 
+## Why enemies cannot stand on new land (EL1-EL11, 13 December 2026)
+
+Method. A local read-only helper outside the repository lists the game's actor registry (the one
+`world.js` samples inside the reviewed provider: count and table of the manager, each actor's class
+and position), so "no enemy seen" could be told apart from "no enemy exists". Positions are relative
+to the game's moving origin; on 51m60n the border to shipped cell 50m60n is runtime z 0.
+
+- EL1: set 25 copied to shipped ground at (104000, 9300), party arriving at (104000, 10900) and
+  standing still. Ten goblin actors exist at once and move towards the party. Over six readings in
+  35 s the furthest was z -6; none crossed.
+- EL2: the same with `waypoints` and `link_waypoints`. Furthest z +2, none further. (The tile for
+  51m60n is a new cell's file, which the game never opens, see EL8; but scenery cells have no
+  waypoint tile either and enemies walk there, so tiles are not what stops them.)
+- EL11: the same with `mIsOnSplitAreaIgnore` 1 on all sixteen records. Within 15 s five goblins
+  stood at z 0 or z 2 and stayed there for the remaining 40 s: a position limit on the line, not a
+  choice of the creature's.
+- EL3: the set placed on the new land with the flag set: the registry holds four actors, the party.
+  No enemy actor is made, so nothing is hidden, fallen or culled.
+- EL2, EL5: the player. Walking north off the new land crossed into 50m60n (the origin moved one
+  cell). Put 350 north of the border on shipped ground and walked south with key presses for 40 s,
+  the player stopped at z 9,465 of 50m60n, 535 short of the border, moving freely along that line:
+  the same hold DEEP1 and DEEP3 found between new cells. Every earlier stay on new land began at
+  an entry point.
+- EL8, EL9: does the game open a new cell's own archive? `st100_51m60n.arc` was held open with
+  share mode 0 from before the save loaded: arrival and play on the new land were unchanged. With
+  shipped `st100_51m61n.arc` held the same way the open world never finished loading. So the game
+  does not try to open the archive of a cell it did not ship; which cells exist is its own record,
+  not the files present. (EL6, EL7 tried to read this from file access times: no use, the times
+  did not move for cells the game certainly loaded.)
+- EL5: harpy set 283 of 51m52n as `guards` at the same border: no actor. This is the MON7-MON9
+  result again (a creature kind from elsewhere is not set), not a border effect.
+- EL4, EL10: guards beside new land on 51m59n and 57m47n, two of the 26 empty cells that ship a
+  waypoint archive. Neither run was usable: in EL4 the party was falling below the world when first
+  read, at runtime x 535; in EL10 the goblins slid down the mountainside north of the border and
+  were put away at its foot.
+
+Is that record in an asset? A search of every archive entry outside the sound, voice and movie
+folders (188,189 entries; textures, models and sound banks left out) and of the loose files looked
+for the set of shipped cells, for each of the four archive kinds, as byte flags, bit flags, 16- and
+32-bit flags in both grid orders, as lists of cell numbers and as cell names. Nothing: two single
+48-byte coincidences in an event file and a GUI file, and no entry that matched a second stretch of
+the grid. (The 32-bit and 0xFF patterns were too plain to count: they match runs of zeros.)
+
+Conclusion: characters are kept out of cells the game did not ship. Enemies are held on the border
+line and are not created beyond it; the party is held 535 short of it and gets onto new land only
+through an entry point. Nothing in the asset files decides this.
+

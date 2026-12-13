@@ -638,11 +638,12 @@ Tried on build 2364871 without the co-op runtime on 10 and 11 December
 | Ground materials | Work: the host's material, or the donor's grass and rock |
 | Trees, rocks, lights and other objects | Work, added to the host's detail archive |
 | A way in and a way back | Works: a door area and a new entry point (`entrance`) |
-| Walking from one new cell into the next | Does not work: the party is held 535 units inside the border of the new cell it arrived on (DEEP1, DEEP3). The ground beyond is drawn and solid, and the border to a shipped cell is open. A block of new cells is one cell to walk on per entry point, and scenery beyond |
+| Walking from one new cell into the next | Does not work: the party is held 535 units inside the border of the new cell it arrived on (DEEP1, DEEP3). The ground beyond is drawn and solid. A block of new cells is one cell to walk on per entry point, and scenery beyond |
+| Walking between new land and the shipped cell beside it | One way only: the party walks off the new land onto shipped ground (EL2), but coming from shipped ground it is held 535 units before the border (EL5). New land is entered through a door or teleport |
 | Land more than one cell from shipped land | Drawn and solid, but out of reach: the game cannot start there (an entry point there never loads, and neither does a save made there) and the party cannot walk there |
 | Saving on new land next to shipped land | Works: the save loads and the party stands on the new ground |
 | World map drawing | Works; it shows once the player has been there, as everywhere |
-| Enemies and NPCs | Do not appear when placed on new land, whichever files hold them. A copied enemy set on shipped ground at the border works (`guards`) and fights the party on the new land's edge |
+| Enemies and NPCs | Do not appear when placed on new land, whichever files hold them: the game creates no actor for them (EL3). A copied enemy set on shipped ground at the border works (`guards`); its enemies come up to the border line and stop there (EL1, EL2, EL11), so they fight a party standing at the land's edge and no further in |
 | Minimap | Stays blank |
 | Place name | No banner on new land: walking into a named circle there showed nothing in two runs (NC76). The same name on a rebuilt scenery cell shows its banner (NC75), so name a place on a scenery area or on shipped ground |
 
@@ -875,6 +876,29 @@ The game sets an enemy only where its place is over a cell the game
 shipped with. Over new land it does not appear, whichever archive holds
 it. What works is a set on shipped ground just across the border: the
 enemies are there and fight the party on the edge of the new land.
+
+Why, as far as the game shows it (13 December 2026, EL1 to EL11): the game
+keeps its own list of the cells it shipped with and keeps every character
+out of the others.
+
+- It never opens a new cell's own archive. With that file held open by
+  another program so that nothing else could read it, the new land loaded
+  and played as always; the same done to a shipped neighbour's archive
+  left the open world loading for ever.
+- An enemy record over new land makes no actor at all. The running game's
+  actor list held the party's four and nothing else.
+- Enemies set on shipped ground walk to the border and stop on the line.
+  Read every few seconds for a minute, none was more than 2 units past
+  it, and several stood on it at once. Waypoint tiles over the new land
+  change nothing, and neither does `mIsOnSplitAreaIgnore`.
+- The party is treated the same way with a wider margin: walking from
+  shipped ground it is held 535 units before the border. It stands on new
+  land only because an entry point put it there, and from there it can
+  walk off but not back.
+
+None of this is in a file the editor can change. For enemies or NPCs on
+land of your own, build on scenery cells (`build_scenery_area`), which the
+game does ship: everything works there.
 
 `inspect_stage_enemy_sets` lists the open world's stage-wide enemy sets
 (layouts that belong to no cell), each with its enemy kinds and the
