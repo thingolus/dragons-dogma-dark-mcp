@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
+Chests, models and kits (13 December 2026): 180 typed tools. Details below.
+
+- Map viewer: door areas, teleports included, are drawn with a line to the entry point each leads to; the stage scene lists them as `doors`.
+- Scenery kits in game (KIT2): the camp and village were built on new land but the screenshots faced away; not confirmed.
+- Chests and other shipped objects (180 tools): `list_placeable_objects` and `add_placed_objects` place a chest, a large chest, a pickup or any object the open world ships, with an item-set table or one item as contents. Seen in game on shipped ground (CH1: the chest opened and gave an item) and on new land (CH4). On new land the record goes into the static layout of the cell beside it; two other ways were tried and showed nothing (CH2, CH3).
+- Tried and not working: enemy and NPC records in a static layout do not appear (EM1), so enemies on new land over empty cells are still limited to guards beside it.
+- Six more built-in scenery models: `stairs`, `wall`, `fence`, `watchtower`, `ruin` and `dock`. The stairs are drawn as steps and stood on as a ramp (steps 15 high stopped the party in game), and their landing meets the wall's walk. All seen in game on new land (MD1-MD5).
+- `add_scenery_kit`: a fort, a camp or a village placed in one call, every piece at one height. The fort was seen in game on new land (KIT1). A model may now carry simpler triangles to stand on than it is drawn with.
+- Teleports and scenery on new land: `add_teleport` and `add_scenery` take a place on new land when the land's shipped archives are given as `base_archives`. The ground lookup now reads new land's collision from the shipped cells that hold it (and names them in `sources`). Seen in game both ways (TPL1). An end where the game cannot arrive is refused.
 - Fix: `add_teleport` with an end turned past half a circle (a turn above pi or below -pi, which the tool accepts up to 7) was refused at the entry-point step, after the archways were already built. The entry angle is now brought into -pi to pi.
 - Faster: `add_teleport` on the installed game takes 5.6 s the first time and 2.8 s after that in one server session (9.1 s and 7.5 s before). The built-in picture is painted and compressed once per session instead of once per piece; the stage archive listing is four times faster (walked by name); the change report unpacks only entries whose stored bytes differ; the parameter reader uses compiled structs; the root of a path check is resolved once; `build_new_land` keeps the shipped set numbers while the layout archives are unchanged. Results are the same: the listing was compared for every stage of the installed game, and the 907 tests pass (the suite runs in 297 s, 376 s before).
 

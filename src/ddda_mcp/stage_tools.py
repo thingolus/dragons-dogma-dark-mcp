@@ -134,11 +134,25 @@ class AreaTower(Contract):
     stone: TowerStone | None = None
 
 
+class PlacedObject(Contract):
+    kind: Literal["chest", "large_chest", "pickup"] | None = None
+    object: Annotated[str, Field(pattern=r"^om[0-9]{4,5}$")] | None = None
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+    turn: Annotated[float, Field(ge=-7, le=7)] = 0.0
+    lift: Annotated[float, Field(ge=-5000, le=60000)] = 0.0
+    height: Coordinate | None = None
+    table: Annotated[int, Field(ge=0, le=32767)] | None = None
+    item: Annotated[int, Field(ge=0, le=32767)] | None = None
+
+
 class AreaScenery(Contract):
     model: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_. -]{0,90}[.](json|gltf|glb)$")] | None = (
         None
     )
-    example: Literal["cottage", "archway", "bridge"] | None = None
+    example: (
+        Literal["cottage", "archway", "bridge", "stairs", "wall", "fence", "watchtower", "ruin", "dock"]
+        | None
+    ) = None
     at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
     turn: Annotated[float, Field(ge=-7, le=7)] = 0.0
     scale: Annotated[float, Field(ge=0.01, le=100)] = 1.0

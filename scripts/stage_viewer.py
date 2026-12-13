@@ -155,6 +155,7 @@ PAGE = """<!doctype html>
    <label><input type="checkbox" id="dots" checked> placements</label>
    <label><input type="checkbox" id="tiles" checked> minimap</label>
    <label><input type="checkbox" id="starts" checked> start positions</label>
+   <label title="Orange boxes: walk-in door areas, teleports included. A dashed line runs to the entry point a door leads to when that is in this stage"><input type="checkbox" id="doors" checked> doors and teleports</label>
    <label><input type="checkbox" id="areas" checked> place names</label>
   </div>
   <div class="row">
@@ -308,7 +309,7 @@ PAGE = """<!doctype html>
   <div class="hint">A model of your own, drawn and solid like the ground, which is levelled under it. Leave the model empty for the built-in cottage; other models and pictures are files in private/scenery/.</div>
   <div class="row">at x <input id="lsx" size="7" placeholder="none"> z <input id="lsz" size="7"> <button class="pick" data-tool="scenery">pick on map</button></div>
   <div class="row">turn <input id="lsturn" size="5" value="0" title="Radians, anticlockwise seen from above; the cottage's door faces south at 0"> scale <input id="lsscale" size="4" value="1"></div>
-  <div class="row">model <input id="lsmodel" size="12" placeholder="cottage" title="A .json, .gltf or .glb file in private/scenery/, or a built-in model: cottage, archway, bridge"> picture <input id="lspic" size="10" placeholder="none" title="A .png file in private/scenery/, sides powers of two"></div>
+  <div class="row">model <input id="lsmodel" size="12" placeholder="cottage" title="A .json, .gltf or .glb file in private/scenery/, or a built-in model: cottage, archway, bridge, stairs, wall, fence, watchtower, ruin, dock"> picture <input id="lspic" size="10" placeholder="none" title="A .png file in private/scenery/, sides powers of two"></div>
   <div id="lmorescenery" class="hint"></div>
  </details>
  <details class="card" data-tabs="land">
@@ -540,6 +541,21 @@ function draw(){
       ctx.beginPath(); ctx.moveTo(sx, sz-6); ctx.lineTo(sx+6, sz); ctx.lineTo(sx, sz+6); ctx.lineTo(sx-6, sz);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       if (view.scale > 0.02){ ctx.fillStyle = '#e8ecf2'; ctx.fillText(p.role + ' ' + p.record + ' y ' + Math.round(p.position[1]), sx + 9, sz + 4); }
+    }
+  }
+  if (document.getElementById('doors').checked){
+    // walk-in door areas (teleports and stage doors): the box and where it leads
+    for (const d of scene.doors || []){
+      const [x0, z0] = worldToScreen(d.bounds[0][0], d.bounds[0][2]), [x1, z1] = worldToScreen(d.bounds[1][0], d.bounds[1][2]);
+      const l = Math.min(x0, x1), t = Math.min(z0, z1), w = Math.max(6, Math.abs(x1 - x0)), h = Math.max(6, Math.abs(z1 - z0));
+      if (l > canvas.width || t > canvas.height || l + w < 0 || t + h < 0) continue;
+      ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.strokeRect(l, t, w, h); ctx.lineWidth = 1;
+      const to = (scene.start_points || []).find(p => p.role === 'entry' && p.record === d.to_entry);
+      if (d.to_stage === scene.stage && to){
+        const [ex, ez] = worldToScreen(to.position[0], to.position[2]);
+        ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(l + w / 2, t + h / 2); ctx.lineTo(ex, ez); ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (view.scale > 0.02){ ctx.fillStyle = '#ffb347'; ctx.fillText('door ' + d.record + ' to stage ' + d.to_stage + ' entry ' + d.to_entry, l + w + 4, t + 10); }
     }
   }
   drawRelief();
@@ -1335,7 +1351,7 @@ function sceneryFromForm(){
   const pieces = [];
   if (text('lsx') && text('lsz')){
     const piece = {at: [gnum('lsx'), gnum('lsz')]};
-    if (['archway', 'bridge'].includes(text('lsmodel'))) piece.example = text('lsmodel'); else if (text('lsmodel') && text('lsmodel') !== 'cottage') piece.model = text('lsmodel'); else piece.example = 'cottage';
+    if (['archway', 'bridge', 'stairs', 'wall', 'fence', 'watchtower', 'ruin', 'dock'].includes(text('lsmodel'))) piece.example = text('lsmodel'); else if (text('lsmodel') && text('lsmodel') !== 'cottage') piece.model = text('lsmodel'); else piece.example = 'cottage';
     if (text('lspic')) piece.picture = text('lspic');
     if (gnum('lsturn')) piece.turn = gnum('lsturn');
     if (gnum('lsscale') !== null && gnum('lsscale') !== 1) piece.scale = gnum('lsscale');
@@ -1602,6 +1618,7 @@ async function load(stage){
   document.getElementById('tiles').onchange = () => draw();
   document.getElementById('dots').onchange = () => draw();
   document.getElementById('starts').onchange = () => draw();
+  document.getElementById('doors').onchange = () => draw();
   document.getElementById('areas').onchange = () => draw();
   document.getElementById('nav').onchange = async e => {
     if (e.target.checked && scene && navmeshFor !== scene.stage){

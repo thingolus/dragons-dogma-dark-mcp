@@ -261,10 +261,18 @@ def build_scene(config, stage):
     except ToolFailure as exc:
         place_areas = []
         failures.append({"archive": None, "entry": "place areas", "error": str(exc)[:120]})
+    try:
+        from .entrances import stage_doors
+
+        doors = [d for d in stage_doors(config, stage)["doors"] if d["bounds"]]
+    except (ToolFailure, OSError, ValueError, KeyError, StopIteration) as exc:
+        doors = []
+        failures.append({"archive": None, "entry": "doors", "error": str(exc)[:120]})
     return {
         "stage": stage,
         "placements": placements,
         "start_points": stage_start_points(config, stage),
+        "doors": doors,
         "place_areas": place_areas,
         "cells": sorted(cells, key=lambda c: (c["m"], c["n"])),
         "sources": sources,
@@ -437,6 +445,11 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=N
     relative to the game directory to candidate bytes to read instead of the
     installed file. `skip_cells` is a set of (m, n) open-world cells whose
     collision files are left out, for asking what the cells around them hold.
+
+    New land's collision is kept in shipped cells' files, offset by whole cells (new_cells.
+    host_collision), up to a few cells from the land itself. So every open-world cell archive
+    among overrides is asked wherever the point lies, and `sources` names the cells whose files
+    gave a height: over new land that is the host.
     """
     from .sbc import collision_triangles, collision_vertices, parse_sbc
     from .terrain import CELL_NAME, STAGE_GEOMETRY, surface_query
@@ -446,7 +459,7 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=N
     if rows is None:
         rows = cache[("rows", stage)] = stage_archive_rows(config, stage)
     open_world = any(row["cell_m"] is not None for _path, row in rows)
-    found, resources = set(), 0
+    found, resources, sources, hosting = set(), 0, set(), set()
     chosen = rows
     if open_world:
         # Only the cells around the point can reach it (2,000 of margin is well inside a cell).
@@ -459,6 +472,13 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=N
         m = int(z // GRID_SCALE) + GRID_BASE
         n = int(x // GRID_SCALE) + GRID_BASE
         chosen = [item for dm in (-1, 0, 1) for dn in (-1, 0, 1) for item in index.get((m + dm, n + dn), ())]
+        if overrides:
+            near = {id(row) for _path, row in chosen}
+            for cell_rows in index.values():
+                for path, row in cell_rows:
+                    if id(row) not in near and path.relative_to(config.game).as_posix() in overrides:
+                        chosen.append((path, row))
+                        hosting.add(id(row))
     for path, row in chosen:
         if row["layer"] != ("split" if open_world else "master"):
             continue
@@ -467,7 +487,12 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=N
                 continue
             x0 = GRID_SCALE * (row["cell_n"] - GRID_BASE)
             z0 = GRID_SCALE * (row["cell_m"] - GRID_BASE)
-            if not (x0 - 2000 <= x <= x0 + GRID_SCALE + 2000 and z0 - 2000 <= z <= z0 + GRID_SCALE + 2000):
+            inside = x0 - 2000 <= x <= x0 + GRID_SCALE + 2000 and z0 - 2000 <= z <= z0 + GRID_SCALE + 2000
+            if (
+                not inside
+                and id(row) not in hosting
+                and not (overrides and path.relative_to(config.game).as_posix() in overrides)
+            ):
                 continue
         surfaces = cache.get(("surfaces", path))
         if surfaces is None:
@@ -495,8 +520,18 @@ def ground_heights(config, stage, x, z, cache=None, overrides=None, skip_cells=N
             cache[("surfaces", path)] = surfaces
         for dx, dz, query in surfaces:
             resources += 1
-            found.update(round(h, 1) for h in query(x - dx, z - dz))
-    return {"stage": stage, "x": x, "z": z, "heights": sorted(found), "collision_files": resources}
+            here = [round(h, 1) for h in query(x - dx, z - dz)]
+            found.update(here)
+            if here and row["cell_m"] is not None:
+                sources.add(f"{row['cell_m']}m{row['cell_n']}n")
+    return {
+        "stage": stage,
+        "x": x,
+        "z": z,
+        "heights": sorted(found),
+        "collision_files": resources,
+        "sources": sorted(sources),
+    }
 
 
 def stage_navigation(config, stage):

@@ -88,6 +88,8 @@ or agent-driven work.
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
 | Plant a forest, raise a tower | `forest` and `towers` of `build_scenery_area` | A shipped cell's trees scattered over the area; a round tower with a walkable ramp to its top; both verified in game on the island (NC118-NC122) |
 | Add a model of your own, with its own picture | `list_scenery_files`, `add_scenery`; `scenery` of `build_scenery_area` and `build_new_land` | A JSON or glTF model (or the built-in cottage) drawn in a new texture and stood on or walked into; verified in game on shipped ground, the island and new land (SCN1-SCN6) |
+| Place a chest, a pickup or another shipped object | `list_placeable_objects`, `add_placed_objects` | A copy of a shipped object record with chosen contents; verified in game on shipped ground and on new land (CH1, CH4) |
+| Build a fort, a camp or a village in one call | `add_scenery_kit` | Built-in models at one height; the fort verified in game on new land (KIT1) |
 | Join two places by a teleport | `add_teleport` | A walk-in door at each end, marked by a stone archway, leading in front of the other; verified in game both ways (TP1) |
 | Build a new area with enemies on a scenery cell | `list_world_cells` (`scenery_cells`), `build_scenery_area` | Ground, collision, region model, door, way back and enemy sets in one call; verified in game on 52m61n |
 | Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
@@ -1182,13 +1184,69 @@ Seen in game (12 and 13 December 2026):
 - TP1: the archway on the bridge west of Gran Soren, walked through.
 - BR1: the plank bridge laid on that bridge's deck; the party walked
   along its planks between the rails.
+- MD1 to MD4: stairs, wall, fence, watchtower, ruin and dock on new land.
+  The party walked up the stairs and stood on the landing and on the
+  wall's walk. Steps 15 high stopped the party when they were the
+  collision themselves, so the stairs are stood on as a ramp.
+- MD5: four models from `.json` files (ramps rising 0.15 to 0.4 for each
+  unit along) on new land; the player stood on each.
+- KIT1: the fort kit on new land; the party walked in through its gate.
+
+More built-in models: `"stairs"` (stone steps 3 m wide to a landing 3 m
+up, 10 m long), `"wall"` (10 m of stone wall 3 m high with a walk on top
+and a parapet; pieces 1,000 apart join end to end, and the stairs'
+landing meets the walk), `"fence"` (10 m of wooden fence), `"watchtower"`
+(a hollow stone tower 5 m across and 8 m high with a doorway), `"ruin"`
+(a paved floor, broken walls and columns) and `"dock"` (a pier 16 m long
+whose deck top is the foot, for use with `height` or `lift`).
+
+`add_scenery_kit(kit, at, turn)` places a group of these in one call, at
+one height so that the pieces meet: `"fort"` (a walled yard 24 m square
+with a gateway, stairs to the wall's walk, a watchtower and a cottage; 15
+pieces), `"camp"` (a fenced yard around a ruin) and `"village"` (three
+cottages, a fence and a gateway). The ground under a kit should be level;
+the result warns when it is not. Both tools take a place on new land when
+that land's shipped archives are given as `base_archives`.
 
 Limits: the piece is part of the ground, so it does not move or break and
 does not show on the minimap, and it is drawn only as
 far as its cell is (about three cells; `far_view` does not include it).
 Grass planted on the area grows through a floor at ground height.
-Models from files, `stone` and plain rock go through the same code as
-the cottage and the towers but were not tried in game as scenery.
+`stone` and plain rock go through the same code as the cottage and the
+towers but were not tried in game as scenery. A position written by a
+debug helper more than about 45 above a surface throws the player off
+it; that is the helper, not the scenery.
+
+### Chests and other shipped objects
+
+`add_placed_objects` places copies of objects the open world ships:
+`kind` `"chest"`, `"large_chest"` or `"pickup"` (an item lying on the
+ground), or `object` with any shipped name from `list_placeable_objects`
+(crates, barrels, gather spots and so on).
+
+```
+add_placed_objects(objects=[
+    {"kind": "chest", "at": [26000, 59500], "table": 1334},
+    {"kind": "pickup", "at": [26200, 59250], "item": 1660}])
+```
+
+`table` is an item-set table that a shipped object of that kind uses
+(the chest's random contents; `list_placeable_objects` names them) and
+`item` is one item number. Without either the copy keeps the contents of
+the shipped record it was made from. The record goes into the detail
+archive of the nearest cell that holds layouts: into a placeable layout
+whose group loads without conditions, or else into the cell's static
+layout (`s00`), which always loads. On new land, give the land's shipped
+archives as `base_archives`.
+
+Seen in game: a chest on the west bridge opened and gave an item from its
+table (CH1); a chest, a large chest, a crate and a pickup stood on new
+land 51m60n and the pickup was taken (CH4). Not working: a record in a
+layout of a cell diagonal to the new land (CH2), and a new placeable
+layout listed in a group (CH3); the tool uses neither. Enemy and NPC
+records appended to a static layout the same way did not appear (EM1).
+When an object in a static layout comes back after being opened is not
+known.
 
 ### Teleports
 
@@ -1220,8 +1278,20 @@ Seen in game (TP1, 13 December 2026): an archway on the bridge west of
 Gran Soren and one on cell 62m51n, seven cells south. Walking between
 the pillars of the first loaded the world with the party in front of
 the second; walking into the second brought them back in front of the
-first. A teleport onto new land or a scenery area was not tried with
-this tool (their `entrance` option does that).
+first.
+
+An end may stand on new land. Give `add_teleport` the land's archives of
+shipped cells, `game_main.arc` and `stage100.arc` from `build_new_land`
+as `base_archives`: the tool finds the land's ground in them, puts the
+archway into the shipped cell that holds that ground, and refuses an
+end where the game cannot arrive (a cell more than one from shipped
+land, or one with no detail archive around it). Seen in game (TPL1, 13
+December 2026): an archway on new land in 51m60n and one on the bridge;
+walking into either loaded the world in front of the other. Since the
+party cannot walk from one new cell to the next, a teleport per cell is
+how a block of new land beside shipped cells is joined up. `add_scenery`
+takes new land the same way. An end on a rebuilt scenery area is an
+ordinary shipped cell for both tools.
 
 ### A continent
 

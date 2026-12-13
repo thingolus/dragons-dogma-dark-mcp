@@ -19,6 +19,7 @@ from .stage_tools import (
     BaseArchive,
     Coordinate,
     Hill,
+    PlacedObject,
 )
 
 Cell = Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
@@ -296,7 +297,7 @@ def register_tools(mcp, app):
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
         save_as: CandidateName | None = None,
     ) -> Result:
-        """Add scenery of your own to the open world: each piece is a model (a file of private/scenery/, see list_scenery_files, or an example: "cottage", a timber-framed cottage with a doorway; "archway", a stone gateway walked through; "bridge", a plank bridge 20 m long whose deck top is the foot, for use with height) standing at [x, z], turned by turn radians (anticlockwise seen from above), sized by scale, on the highest ground there (or at height; lift raises it). The triangles are added to the terrain model of the cell the piece stands in and, unless solid is false, to its collision files, so the piece is drawn and blocks or carries the party like ground. picture names a .png whose image becomes a new texture and a new material in that cell's archive (the cottage brings its own); stone {cell, texture} borrows a shipped cell's material instead; with neither the piece is drawn in the cell's rock. Works on every cell the game ships with terrain; new land takes scenery through build_new_land and areas through build_scenery_area. Returns private archives with offline check verdicts; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. The result's verified says what was seen in game."""
+        """Add scenery of your own to the open world: each piece is a model (a file of private/scenery/, see list_scenery_files, or an example: "cottage", a timber-framed cottage with a doorway; "archway", a stone gateway walked through; "bridge", a plank bridge 20 m long whose deck top is the foot, for use with height; "stairs", stone steps to a landing 3 m up; "wall", 10 m of stone wall 3 m high with a walk on top, which the stairs reach; "fence"; "watchtower", a hollow stone tower 8 m high; "ruin"; "dock", a pier 16 m long whose deck top is the foot) standing at [x, z], turned by turn radians (anticlockwise seen from above), sized by scale, on the highest ground there (or at height; lift raises it). The triangles are added to the terrain model of the cell the piece stands in and, unless solid is false, to its collision files, so the piece is drawn and blocks or carries the party like ground. picture names a .png whose image becomes a new texture and a new material in that cell's archive (the cottage brings its own); stone {cell, texture} borrows a shipped cell's material instead; with neither the piece is drawn in the cell's rock. Works on every cell the game ships with terrain; new land takes scenery through build_new_land and areas through build_scenery_area. Returns private archives with offline check verdicts; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. The result's verified says what was seen in game."""
 
         def run():
             from .scenery import add_scenery as build
@@ -323,6 +324,94 @@ def register_tools(mcp, app):
             return out
 
         return await app.invoke("add_scenery", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_scenery_kit(
+        kit: Literal["fort", "camp", "village"],
+        at: Annotated[list[Annotated[float, Field(ge=-1e6, le=1e6)]], Field(min_length=2, max_length=2)],
+        turn: Annotated[float, Field(ge=-7, le=7)] = 0.0,
+        height: Annotated[float, Field(ge=-1e6, le=1e6)] | None = None,
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Add a group of built-in scenery models in one call, standing at [x, z] and turned as one by turn radians: "fort" is a walled yard 24 m square (ten wall pieces with a walk on top, a gateway in the south wall, stairs up to the north wall's walk, a watchtower and a cottage); "camp" is a fenced yard 10 m square, open to the south, around a ruin; "village" is three cottages facing a green with a fence behind and a gateway at the way in. Every piece stands at one height (height, or the highest ground at the kit's own place), so walls meet and the stairs reach the walk; the ground should be level there, and a warning says by how much it is not. Works wherever add_scenery does, new land included (give its shipped archives as base_archives). Returns private archives; nothing is deployed. save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate."""
+
+        def run():
+            from .scenery import add_kit
+
+            app.config.require_development()
+            report = add_kit(
+                app.assets,
+                app.config,
+                kit,
+                at,
+                turn,
+                height,
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+            out = {
+                **{
+                    k: report[k]
+                    for k in ("stage", "kit", "foot", "scenery", "warnings", "verified", "limitations")
+                },
+                "archives": [
+                    {
+                        "target": a["target"],
+                        "archive_id": a["repacked_archive_id"],
+                        "verdict": a.get("verdict"),
+                    }
+                    for a in report["archives"]
+                ],
+            }
+            out["candidate"] = saved(report, save_as, 100, f"scenery kit {kit}")
+            return out
+
+        return await app.invoke("add_scenery_kit", run)
+
+    @mcp.tool(annotations=Read)
+    async def list_placeable_objects() -> Result:
+        """The objects add_placed_objects can place: every object the open world's placeable layouts ship (chests, pickups, crates, barrels, gather spots and so on, by their om names), most used first, with how many the game ships and which item-set tables and item numbers shipped copies carry. kinds names the three with plain names: chest, large_chest and pickup (an item lying on the ground). Read from the installed game."""
+
+        def run():
+            from .placeables import listing
+
+            return listing(app.config)
+
+        return await app.invoke("list_placeable_objects", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_placed_objects(
+        objects: Annotated[list[PlacedObject], Field(min_length=1, max_length=16)],
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Place chests, pickups and other shipped objects in the open world (stage 100). Each object is {kind or object, at [x, z], turn, height, lift, table or item}: kind is "chest", "large_chest" or "pickup"; object names any shipped object instead (list_placeable_objects). table is an item-set table that a shipped object of that kind uses (random contents); item is one item number. Without either the object keeps the contents of the shipped copy it was made from. The object is a copy of a shipped record, added to a layout of the nearest cell that holds layouts (its own, or one beside it for new land and scenery areas): a placeable layout that loads without conditions, or else the cell's static layout. It stands on the highest ground at its place unless height is given; its model files are added where the archive lacks them. Seen in game: a chest on the west bridge opened and gave an item from its table; a chest, a large chest, a crate and a pickup stood on new land, and the pickup was taken. Returns private archives; nothing is deployed. save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate."""
+
+        def run():
+            from .placeables import add_placeables
+
+            app.config.require_development()
+            report = add_placeables(
+                app.assets,
+                app.config,
+                [o.model_dump(exclude_none=True) for o in objects],
+                [(b.target, b.archive_id) for b in base_archives or []],
+            )
+            out = {
+                **{k: report[k] for k in ("stage", "objects", "warnings", "verified", "limitations")},
+                "archives": [
+                    {
+                        "target": a["target"],
+                        "archive_id": a["repacked_archive_id"],
+                        "verdict": a.get("verdict"),
+                    }
+                    for a in report["archives"]
+                ],
+            }
+            out["candidate"] = saved(report, save_as, 100, "placed objects")
+            return out
+
+        return await app.invoke("add_placed_objects", run)
 
     @mcp.tool(annotations=Write)
     async def add_teleport(

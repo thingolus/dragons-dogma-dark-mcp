@@ -240,7 +240,20 @@ def test_an_area_takes_scenery_on_ground_levelled_for_it(development):
 
 
 def test_the_archway_and_the_bridge_are_closed_and_leave_their_way_open():
-    for name, low in (("archway", -40.0), ("bridge", -40.0)):
+    lows = {"bridge": -40.0, "dock": -400.0}
+    assert set(scenery.EXAMPLES) == {
+        "cottage",
+        "archway",
+        "bridge",
+        "stairs",
+        "wall",
+        "fence",
+        "watchtower",
+        "ruin",
+        "dock",
+    }
+    for name in scenery.EXAMPLES[1:]:
+        low = lows.get(name, -40.0)
         shape = scenery.example_shape(name)
         volume = 0.0
         for a, b, c in shape["triangles"]:
@@ -250,12 +263,60 @@ def test_the_archway_and_the_bridge_are_closed_and_leave_their_way_open():
                 - p[1] * (q[0] * r[2] - q[2] * r[0])
                 + p[2] * (q[0] * r[1] - q[1] * r[0])
             ) / 6
-        assert volume > 1.0e6 and min(y for _x, y, _z in shape["positions"]) == low
+        assert volume > 1.0e5 and min(y for _x, y, _z in shape["positions"]) == low
         assert all(0.0 < u < 1.0 and 0.0 < v < 1.0 for u, v in shape["uvs"])
     arch = scenery.example_shape("archway")["positions"]
     assert not any(abs(x) < 104.0 and y < 319.0 for x, y, _z in arch)  # the opening, 210 wide at its foot
     deck = scenery.example_shape("bridge")["positions"]
     assert not any(abs(x) < 174.0 and y > 0.5 for x, y, _z in deck)  # nothing stands on the deck's middle
     assert max(z for _x, _y, z in deck) == 1000.0 and max(x for x, _y, _z in deck) == 205.0
+    steps = scenery.example_shape("stairs")["positions"]
+    tops = sorted({y for _x, y, _z in steps if y > 0})
+    assert (
+        tops[0] == 15.0
+        and tops[-1] == 300.0
+        and all(b - a == 15.0 for a, b in zip(tops, tops[1:], strict=False))
+    )
+    assert max(y for _x, y, z in scenery.example_shape("wall")["positions"] if z < 20.0) == 300.0  # the walk
+    tower = scenery.example_shape("watchtower")["positions"]
+    assert not any(abs(x) < 74.0 and y < 219.0 and z > 200.0 and y > 7.0 for x, y, z in tower)  # the doorway
     with pytest.raises(ToolFailure, match="examples are"):
         scenery.scenery_options({"example": "castle", "at": [0, 0]})
+
+
+def test_scenery_on_new_land_goes_into_the_shipped_cell_that_holds_its_ground(development):
+    from ddda_mcp.new_cells import new_land
+    from ddda_mcp.stage_scene import ground_heights
+
+    world(development)
+    assets = Assets(development, Artifacts(development))
+    piece = {"example": "archway", "at": [35000.0, 15000.0]}  # on empty cell 51m53n, east of the shipped one
+    with pytest.raises(ToolFailure) as empty:
+        scenery.add_scenery(assets, development, [piece])
+    assert "ships no terrain" in str(empty.value)
+    land = new_land(assets, development, {"cell": "51m53n", "donor_cell": "51m52n", "base_height": 700.0})
+    base = [(a["target"], a["repacked_archive_id"]) for a in land["archives"] if a["target"] == CELL]
+    raw = assets.read(base[0][1], "asset_archive")[1]
+    found = ground_heights(development, 100, 35000.0, 15000.0, {}, {CELL: raw})
+    assert found["heights"] == [700.0] and found["sources"] == ["51m52n"]
+    report = scenery.add_scenery(assets, development, [piece], base)
+    (row,) = report["scenery"]
+    assert (row["cell"], row["host"]) == ("51m53n", "51m52n") and row["foot"] == pytest.approx(700.0)
+    assert row["collision"]
+    assert [a["target"] for a in report["archives"]] == [CELL]
+
+
+def test_a_kit_is_its_pieces_turned_as_one_at_one_height(development):
+    world(development)
+    assets = Assets(development, Artifacts(development))
+    pieces = scenery.kit_pieces("fort", [0.0, 0.0], math.pi / 2)
+    assert len(pieces) == 15 <= scenery.MAX_KIT_PIECES and all(len(k) <= 16 for k in scenery.KITS.values())
+    gate = next(p for p in pieces if p["example"] == "archway")
+    # the gate stood south of the middle; a quarter turn anticlockwise seen from above puts it east
+    assert gate["at"] == pytest.approx([1200.0, 0.0], abs=1e-6) and gate["turn"] == pytest.approx(math.pi / 2)
+    with pytest.raises(ToolFailure, match="kits are"):
+        scenery.kit_pieces("castle", [0.0, 0.0])
+    report = scenery.add_kit(assets, development, "camp", [25000.0, 15000.0], height=900.0)
+    assert report["kit"] == "camp" and [r["model"] for r in report["scenery"]] == ["fence"] * 3 + ["ruin"]
+    assert {r["foot"] for r in report["scenery"]} == {900.0} and report["foot"] == 900.0
+    assert [a["target"] for a in report["archives"]] == [CELL]

@@ -1,10 +1,12 @@
-DRAGONS DOGMA DARK MCP 0.14.0 - EXPERIMENTAL
+DRAGONS DOGMA DARK MCP 0.15.0 - EXPERIMENTAL
 Created by Thingolus. MIT license; retain the included notices.
 
 A local mod-development toolkit for Dragon's Dogma: Dark Arisen.
-Connect an MCP-compatible AI client to 177 typed research, asset-editing,
-map-editing, monster, SDK and diagnostic tools. New in 0.14: teleports
-between two places of the open world. Since 0.13: a monster creator, a
+Connect an MCP-compatible AI client to 180 typed research, asset-editing,
+map-editing, monster, SDK and diagnostic tools. New in 0.15: chests and
+other shipped objects with chosen contents, six more built-in models,
+a fort, camp or village in one call, and teleports and scenery on new
+land. Since 0.14: teleports between two places of the open world. Since 0.13: a monster creator, a
 creature importer and scenery of your own, on top of 0.12's map editor for the open world. This download is a Python source package.
 
 MANUAL INSTALLATION

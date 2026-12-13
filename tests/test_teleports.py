@@ -12,7 +12,7 @@ from ddda_mcp.common import ToolFailure
 from ddda_mcp.entrances import ENTRY_ARRAY, _records, stage_doors
 from ddda_mcp.game_parameters import parse
 from ddda_mcp.mod_mesh import model_summary
-from ddda_mcp.new_cells import MOD_TYPE
+from ddda_mcp.new_cells import MOD_TYPE, cell_sub_target
 from ddda_mcp.scenery_area import scenery_area
 
 CELL = "nativePC/rom/stage/stage100/split/m50/n50/st100_51m52n.arc"
@@ -24,6 +24,9 @@ B = {"at": [27000.0, 16000.0], "turn": math.pi / 2}
 def flat(config, assets):
     """The cell rebuilt level at 250, so there is ground under both ends: [(target, archive id)]."""
     bind_material(config)
+    detail = config.game / cell_sub_target(51, 52)  # the game arrives only beside a detail archive
+    detail.parent.mkdir(parents=True, exist_ok=True)
+    detail.write_bytes(b"")
     spec = {"cell": "51m52n", "base_height": 250.0, "edge_blend": 0, "allow_walked": True}
     return [(a["target"], a["repacked_archive_id"]) for a in scenery_area(assets, config, spec)["archives"]]
 
@@ -97,3 +100,12 @@ def test_a_turn_past_half_a_circle_gives_the_same_entry_angle(stage):  # noqa: F
     )
     assert report["ends"][0]["leads_to"][0] == pytest.approx(26550.0)
     assert entries(assets, report)[2] == pytest.approx(-math.pi / 2)
+
+
+def test_an_end_does_not_arrive_where_the_game_cannot_load(stage):  # noqa: F811
+    config, assets, _originals = stage
+    base = flat(config, assets)
+    (config.game / cell_sub_target(51, 52)).unlink()
+    with pytest.raises(ToolFailure) as refused:
+        teleports.add_teleport(assets, config, A, B, base_archives=base)
+    assert "detail archive" in str(refused.value)

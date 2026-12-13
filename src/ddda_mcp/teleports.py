@@ -19,7 +19,9 @@ MIN_APART = 1500.0
 VERIFIED = (
     "In game (13 December 2026, TP1): an archway on the bridge west of Gran Soren and one on cell 62m51n, "
     "seven cells south. Walking between the pillars of the first loaded the world with the party in front "
-    "of the second, and walking into the second brought them back in front of the first."
+    "of the second, and walking into the second brought them back in front of the first. On new land "
+    "(TPL1): an archway on new land in 51m60n and one on the bridge, with the land's shipped archives as "
+    "base_archives; walking into either loaded the world in front of the other."
 )
 
 
@@ -56,6 +58,24 @@ def ahead(end, distance=AHEAD):
         end["at"][0] + math.sin(end["turn"]) * distance,
         end["at"][1] + math.cos(end["turn"]) * distance,
     )
+
+
+def _can_arrive(config, at, name):
+    """Refuse an arrival where the game is known not to finish loading."""
+    from .new_cells import arrival_detail_cell, cell_target
+
+    m, n = 50 + math.floor(at[1] / 10000.0), 50 + math.floor(at[0] / 10000.0)
+    around = [(m + a, n + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    if not any((config.game / cell_target(*cell)).is_file() for cell in around):
+        invalid(
+            f"The party would arrive in front of end {name} on {m}m{n}n, new land more than one cell from "
+            "shipped land: the game does not finish loading there. Put the end on a cell next to shipped land."
+        )
+    if arrival_detail_cell(config, m, n) is None:
+        invalid(
+            f"The party would arrive in front of end {name} on {m}m{n}n, and neither it nor any cell around "
+            "it ships a detail archive: the game does not finish loading there."
+        )
 
 
 def add_teleport(assets, config, a, b, two_way=True, marker="archway", base_archives=(), base_limit=16):
@@ -99,6 +119,7 @@ def add_teleport(assets, config, a, b, two_way=True, marker="archway", base_arch
                 f"No ground was found {AHEAD:g} in front of end {name}, where the party arrives; turn it."
             )
         end["arrive"] = [*ahead(end)]
+        _can_arrive(config, end["arrive"], name)
         end["arrive_height"] = min(front, key=lambda h: abs(h - end["height"]))
         if abs(end["arrive_height"] - end["height"]) > 300.0:
             warnings.append(

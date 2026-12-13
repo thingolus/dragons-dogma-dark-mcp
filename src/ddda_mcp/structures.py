@@ -417,7 +417,8 @@ def towers_step(assets, config, towers, ground, archives, hosts=None):
 def place_shapes(assets, config, pieces, ground, archives, hosts=None):
     """Add shapes to cells: drawn in the cell's terrain model, stood on through its collision.
 
-    A piece is {at [x, z], shape {positions, normals, uvs, triangles} relative to its foot, lift,
+    A piece is {at [x, z], shape {positions, normals, uvs, triangles, and optionally collision
+    {positions, triangles} to stand on instead of the drawn triangles} relative to its foot, lift,
     stone, picture, solid, what}; ground(x, z) gives the ground's height there. Each goes whole
     into the cell its middle stands in, which must be among archives. The material is the model's
     rock (or its first writable mesh's); with stone {cell, texture} a material of that shipped
@@ -544,12 +545,18 @@ def place_shapes(assets, config, pieces, ground, archives, hosts=None):
             if 1 not in words:
                 continue
             new = old
-            for start in range(0, len(faces), 30000):
-                part_faces = faces[start : start + 30000]
+            # a shape may be stood on through simpler triangles than it is drawn with (stairs: a ramp)
+            walked = shape.get("collision")
+            solid_faces = walked["triangles"] if walked else faces
+            solid_at = (
+                [(x + tx - cx, y + foot, z + tz - cz) for x, y, z in walked["positions"]] if walked else local
+            )
+            for start in range(0, len(solid_faces), 30000):
+                part_faces = solid_faces[start : start + 30000]
                 used = {}
                 part = [tuple(used.setdefault(i, len(used)) for i in tri) for tri in part_faces]
                 new = append_collision_part(
-                    new, [local[i] for i in used], part, group_index=words.index(1),
+                    new, [solid_at[i] for i in used], part, group_index=words.index(1),
                     part_group_id=info["parts"][0]["group"],
                 )  # fmt: skip
             replacements.append((row, old, new, "ddda_collision_structure_v1"))

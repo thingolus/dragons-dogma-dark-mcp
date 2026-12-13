@@ -1,10 +1,16 @@
 # Validation and remaining acceptance
 
-Version **0.14.0**, release preparation on 13 December 2026; the map editor's and monster tools' in-game observations are from 10-13 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+Version **0.15.0**, release preparation on 13 December 2026; the map editor's and monster tools' in-game observations are from 10-13 December, earlier native observations from 24 October. Creator: **Thingolus**. This record distinguishes synthetic implementation tests, actual native observations and remaining gameplay coverage. Earlier milestone sections below retain their historical evidence scope.
+
+## Chests, models and kits (v0.15, 13 December 2026)
+
+The release preparation passes **914 Windows Python tests** with Ruff lint and format checks; the server registers **180 typed tools**. The new tests are synthetic.
+
+In-game observations, made as before (no co-op runtime, install restored with the save matching after each): a chest placed on the west bridge opened and gave an item from its item-set table (CH1); a chest, a large chest, a crate and a pickup stood on new land, and the pickup was taken (CH4); a teleport between new land and the west bridge worked both ways (TPL1); the six new models were drawn on new land, the stairs' landing and the wall's walk held the party (MD1-MD5); the fort kit was drawn whole and entered through its gate (KIT1). Not confirmed: the camp and village kits were built on new land (KIT2) but the screenshots faced away; only a building's shadow was seen. Found not to work: objects in a layout of a cell diagonal to new land, or in a new layout listed in a group (CH2, CH3); enemy and NPC records in a static layout (EM1). A teleport end on a rebuilt scenery area was not tried.
 
 ## Teleports (v0.14, 13 December 2026)
 
-The release preparation passes **906 Windows Python tests** with Ruff lint and format checks; the server registers **177 typed tools**. The new tests are synthetic.
+The release preparation passed **906 Windows Python tests** with Ruff lint and format checks; the server registered **177 typed tools**. The new tests are synthetic.
 
 In-game observations, made as before (no co-op runtime, install restored with the save matching after each): a teleport between an archway on the bridge west of Gran Soren and one seven cells south worked both ways (TP1); the built-in plank bridge was walked along (BR1). Found not to work: walking from one new cell of new land into the next. On two eight-cell strips the party was held 535 units inside the border of the cell it arrived on (DEEP1, DEEP3); the earlier statement that land further out is walked onto came from position writes and is withdrawn. Not tried: a teleport end on new land or on a scenery area, and the far archway of TP1 was not photographed.
 
