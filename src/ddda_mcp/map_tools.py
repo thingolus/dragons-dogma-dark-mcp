@@ -3,7 +3,7 @@
 Copyright (c) 2026 Thingolus. MIT.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -23,6 +23,12 @@ from .stage_tools import (
 
 Cell = Annotated[str, Field(pattern=r"^[0-9]{2}m[0-9]{2}n$")]
 CandidateName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,23}$")]
+
+
+class TeleportEnd(Contract):
+    at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
+    turn: Annotated[float, Field(ge=-7, le=7)] = 0.0
+    height: Coordinate | None = None
 
 
 class LandLayout(Contract):
@@ -290,7 +296,7 @@ def register_tools(mcp, app):
         base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
         save_as: CandidateName | None = None,
     ) -> Result:
-        """Add scenery of your own to the open world: each piece is a model (a file of private/scenery/, see list_scenery_files, or example "cottage": a timber-framed cottage with a doorway) standing at [x, z], turned by turn radians (anticlockwise seen from above), sized by scale, on the highest ground there (or at height; lift raises it). The triangles are added to the terrain model of the cell the piece stands in and, unless solid is false, to its collision files, so the piece is drawn and blocks or carries the party like ground. picture names a .png whose image becomes a new texture and a new material in that cell's archive (the cottage brings its own); stone {cell, texture} borrows a shipped cell's material instead; with neither the piece is drawn in the cell's rock. Works on every cell the game ships with terrain; new land takes scenery through build_new_land and areas through build_scenery_area. Returns private archives with offline check verdicts; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. The result's verified says what was seen in game."""
+        """Add scenery of your own to the open world: each piece is a model (a file of private/scenery/, see list_scenery_files, or an example: "cottage", a timber-framed cottage with a doorway; "archway", a stone gateway walked through; "bridge", a plank bridge 20 m long whose deck top is the foot, for use with height) standing at [x, z], turned by turn radians (anticlockwise seen from above), sized by scale, on the highest ground there (or at height; lift raises it). The triangles are added to the terrain model of the cell the piece stands in and, unless solid is false, to its collision files, so the piece is drawn and blocks or carries the party like ground. picture names a .png whose image becomes a new texture and a new material in that cell's archive (the cottage brings its own); stone {cell, texture} borrows a shipped cell's material instead; with neither the piece is drawn in the cell's rock. Works on every cell the game ships with terrain; new land takes scenery through build_new_land and areas through build_scenery_area. Returns private archives with offline check verdicts; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate for check_map_candidate and apply_map_candidate. The result's verified says what was seen in game."""
 
         def run():
             from .scenery import add_scenery as build
@@ -317,6 +323,42 @@ def register_tools(mcp, app):
             return out
 
         return await app.invoke("add_scenery", run)
+
+    @mcp.tool(annotations=Write)
+    async def add_teleport(
+        a: TeleportEnd,
+        b: TeleportEnd,
+        two_way: bool = True,
+        marker: Literal["archway"] | None = "archway",
+        base_archives: Annotated[list[BaseArchive], Field(max_length=16)] | None = None,
+        save_as: CandidateName | None = None,
+    ) -> Result:
+        """Join two places of the open world by a teleport: a walk-in door area at a that loads the world again with the party 4.5 m in front of b, and (two_way, the default) one at b that leads back in front of a. Each end is {at [x, z], turn (radians, anticlockwise seen from above; the end faces south at 0 and the party arrives on the side it faces), height (the floor there; default the highest ground)}. marker "archway" stands a stone gateway of the editor's own at each end with the door area between its pillars; null leaves a bare, unseen area. Both ends must be on cells the game ships with terrain, at least 1,500 apart, with ground in front of each. The doors and the new entry points are the records add_entrance writes (stage 100's door file and game_main.arc); the gateways are add_scenery pieces. Returns private archives; nothing is deployed. base_archives continues from earlier candidates; save_as stores the result as a named candidate. The result's verified says what was seen in game."""
+
+        def run():
+            from .teleports import add_teleport as build
+
+            app.config.require_development()
+            report = build(
+                app.assets,
+                app.config,
+                a.model_dump(exclude_none=True),
+                b.model_dump(exclude_none=True),
+                two_way,
+                marker,
+                [(x.target, x.archive_id) for x in base_archives or []],
+            )
+            out = {
+                **{k: report[k] for k in ("stage", "ends", "two_way", "warnings", "verified", "limitations")},
+                "archives": [
+                    {"target": x["target"], "archive_id": x["repacked_archive_id"]}
+                    for x in report["archives"]
+                ],
+            }
+            out["candidate"] = saved(report, save_as, 100, "teleport")
+            return out
+
+        return await app.invoke("add_teleport", run)
 
     @mcp.tool(annotations=Replace)
     async def restore_map_candidate() -> Result:

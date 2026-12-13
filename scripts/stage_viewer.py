@@ -308,7 +308,7 @@ PAGE = """<!doctype html>
   <div class="hint">A model of your own, drawn and solid like the ground, which is levelled under it. Leave the model empty for the built-in cottage; other models and pictures are files in private/scenery/.</div>
   <div class="row">at x <input id="lsx" size="7" placeholder="none"> z <input id="lsz" size="7"> <button class="pick" data-tool="scenery">pick on map</button></div>
   <div class="row">turn <input id="lsturn" size="5" value="0" title="Radians, anticlockwise seen from above; the cottage's door faces south at 0"> scale <input id="lsscale" size="4" value="1"></div>
-  <div class="row">model <input id="lsmodel" size="12" placeholder="cottage" title="A .json, .gltf or .glb file in private/scenery/"> picture <input id="lspic" size="10" placeholder="none" title="A .png file in private/scenery/, sides powers of two"></div>
+  <div class="row">model <input id="lsmodel" size="12" placeholder="cottage" title="A .json, .gltf or .glb file in private/scenery/, or a built-in model: cottage, archway, bridge"> picture <input id="lspic" size="10" placeholder="none" title="A .png file in private/scenery/, sides powers of two"></div>
   <div id="lmorescenery" class="hint"></div>
  </details>
  <details class="card" data-tabs="land">
@@ -1335,7 +1335,7 @@ function sceneryFromForm(){
   const pieces = [];
   if (text('lsx') && text('lsz')){
     const piece = {at: [gnum('lsx'), gnum('lsz')]};
-    if (text('lsmodel') && text('lsmodel') !== 'cottage') piece.model = text('lsmodel'); else piece.example = 'cottage';
+    if (['archway', 'bridge'].includes(text('lsmodel'))) piece.example = text('lsmodel'); else if (text('lsmodel') && text('lsmodel') !== 'cottage') piece.model = text('lsmodel'); else piece.example = 'cottage';
     if (text('lspic')) piece.picture = text('lspic');
     if (gnum('lsturn')) piece.turn = gnum('lsturn');
     if (gnum('lsscale') !== null && gnum('lsscale') !== 1) piece.scale = gnum('lsscale');

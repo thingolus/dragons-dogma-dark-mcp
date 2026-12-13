@@ -138,7 +138,7 @@ class AreaScenery(Contract):
     model: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_. -]{0,90}[.](json|gltf|glb)$")] | None = (
         None
     )
-    example: Literal["cottage"] | None = None
+    example: Literal["cottage", "archway", "bridge"] | None = None
     at: Annotated[list[Coordinate], Field(min_length=2, max_length=2)]
     turn: Annotated[float, Field(ge=-7, le=7)] = 0.0
     scale: Annotated[float, Field(ge=0.01, le=100)] = 1.0

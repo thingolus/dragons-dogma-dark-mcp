@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Teleports (177 tools): `add_teleport` joins two places of the open world by a walk-in door at each end that leads in front of the other, marked by a stone archway (or bare with `marker: null`; one way with `two_way: false`). Seen in game both ways (TP1). See docs/MAP_EDITOR.md.
+- Two more built-in scenery models: `archway` (a stone gateway, walked through in TP1) and `bridge` (a plank bridge 20 m long whose deck top is its foot; walked along in BR1).
+
 ## 0.13.0
 
 Monsters and scenery (13 December 2026): 176 typed tools. Details below.

@@ -88,6 +88,7 @@ or agent-driven work.
 | Add a way in: a walk-in door area and, if wanted, a new entry point | `inspect_doors`, `add_entrance`; `entrance` in a `new_land` spec | One door record and one entry record appended; verified in game on the open world, onto new land and back |
 | Plant a forest, raise a tower | `forest` and `towers` of `build_scenery_area` | A shipped cell's trees scattered over the area; a round tower with a walkable ramp to its top; both verified in game on the island (NC118-NC122) |
 | Add a model of your own, with its own picture | `list_scenery_files`, `add_scenery`; `scenery` of `build_scenery_area` and `build_new_land` | A JSON or glTF model (or the built-in cottage) drawn in a new texture and stood on or walked into; verified in game on shipped ground, the island and new land (SCN1-SCN6) |
+| Join two places by a teleport | `add_teleport` | A walk-in door at each end, marked by a stone archway, leading in front of the other; verified in game both ways (TP1) |
 | Build a new area with enemies on a scenery cell | `list_world_cells` (`scenery_cells`), `build_scenery_area` | Ground, collision, region model, door, way back and enemy sets in one call; verified in game on 52m61n |
 | Put enemies beside new land, or anywhere on shipped ground | `inspect_stage_enemy_sets`, `add_stage_enemy_set`; `guards` in a `new_land` spec | A stage-wide enemy set copied under one of three free group numbers; verified in game with set 25 |
 | Change door/flag logic, stage scripts | `inspect_game_parameters`, `edit_game_parameters` | `.stp`, `.sce`, `.mlm`, `.fsm` are plain XFS |
@@ -1126,7 +1127,7 @@ Each piece takes:
 
 | Key | Meaning |
 | --- | --- |
-| `model` or `example` | A file in `private/scenery/` (`.json`, `.gltf` with embedded buffers, `.glb`), or `"cottage"`, the built-in timber-framed cottage |
+| `model` or `example` | A file in `private/scenery/` (`.json`, `.gltf` with embedded buffers, `.glb`), or a built-in model: `"cottage"`, a timber-framed cottage; `"archway"`, a stone gateway 2.4 m wide and 3.2 m high inside; `"bridge"`, a plank bridge 4 m wide and 20 m long whose deck top is its foot (give `height` to span a gap) |
 | `at` | `[x, z]` in world units |
 | `turn`, `scale` | Radians anticlockwise seen from above; a size factor (0.01 to 100) |
 | `height`, `lift` | The foot's own height instead of the ground's; an amount above either |
@@ -1168,6 +1169,9 @@ Seen in game (12 and 13 December 2026):
   step stood too high to walk over (SCN4); with the ground levelled the
   party walked in through the doorway and stood under the roof (SCN5).
 - SCN6: the same cottage on new land over the empty cell 51m60n.
+- TP1: the archway on the bridge west of Gran Soren, walked through.
+- BR1: the plank bridge laid on that bridge's deck; the party walked
+  along its planks between the rails.
 
 Limits: the piece is part of the ground, so it does not move or break and
 does not show on the minimap, and it is drawn only as
@@ -1175,6 +1179,39 @@ far as its cell is (about three cells; `far_view` does not include it).
 Grass planted on the area grows through a floor at ground height.
 Models from files, `stone` and plain rock go through the same code as
 the cottage and the towers but were not tried in game as scenery.
+
+### Teleports
+
+`add_teleport` joins two places of the open world. Each end gets a
+walk-in door area; walking into it loads the world again with the party
+4.5 m in front of the other end.
+
+```
+add_teleport(a={"at": [25750, 59816], "turn": -0.838, "height": 32190},
+             b={"at": [15658, 126862], "turn": -2.477}, save_as="GATES")
+```
+
+An end is `at` `[x, z]`, `turn` (radians, anticlockwise seen from above;
+the end faces south at 0, and arrivals stand on the side it faces) and
+optionally `height`, the floor there (default: the highest ground).
+`two_way: false` makes the door at `a` only. `marker` is `"archway"`
+(the default: the built-in stone gateway at each end that has a door,
+with the door area between its pillars) or `null` for a bare area nobody
+sees. Both ends stand on cells the game ships with terrain, at least
+1,500 apart, with ground 450 in front of each.
+
+Nothing here is new to the game: the doors and entry points are the
+records `add_entrance` writes (stage 100's door file and
+`game_main.arc`, which every stage shares) and the gateways are
+`add_scenery` pieces. The game shows its loading screen on the way; no
+prompt is shown.
+
+Seen in game (TP1, 13 December 2026): an archway on the bridge west of
+Gran Soren and one on cell 62m51n, seven cells south. Walking between
+the pillars of the first loaded the world with the party in front of
+the second; walking into the second brought them back in front of the
+first. A teleport onto new land or a scenery area was not tried with
+this tool (their `entrance` option does that).
 
 ### A continent
 

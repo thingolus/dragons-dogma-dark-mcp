@@ -16,12 +16,14 @@ from .common import ToolFailure, contained
 MAX_SCENERY = 8
 MAX_TRIANGLES = 60000
 MAX_FILE = 32 * 1024 * 1024
-EXAMPLES = ("cottage",)
+EXAMPLES = ("cottage", "archway", "bridge")
 VERIFIED = (
     "In game (12 and 13 December 2026, SCN1 to SCN6): the cottage stood on shipped ground beside Gran "
     "Soren's west bridge, on the island scenery area and on new land over an empty cell, drawn in its "
     "own picture; its walls stopped the party and the party walked in through its doorway. Models "
-    "from files go the same way but none was tried; stone and plain rock were seen on towers only."
+    "from files go the same way but none was tried; stone and plain rock were seen on towers only. "
+    "The archway stood on that bridge and was walked through (TP1); the plank bridge lay on its deck "
+    "and the party walked along it (BR1)."
 )
 
 
@@ -59,7 +61,8 @@ def _file(config, name, suffixes):
 def scenery_options(spec):
     """Check one piece of scenery and fill in the defaults.
 
-    {model (a .json, .gltf or .glb file in private/scenery/) or example ("cottage"), at [x, z],
+    {model (a .json, .gltf or .glb file in private/scenery/) or example ("cottage", "archway",
+    "bridge"), at [x, z],
     turn (radians, anticlockwise seen from above), scale, lift (above the ground), height (the
     foot's own height instead of the ground's), solid, picture (a .png in private/scenery/) or
     stone {cell, texture}}.
@@ -212,7 +215,7 @@ def placed(shape, turn, scale):
 def piece(config, options):
     """What structures.place_shapes takes for one checked piece of scenery."""
     if options["example"]:
-        shape, image = cottage(), None
+        shape, image = example_shape(options["example"]), None
         if not options["stone"]:
             image = picture(*cottage_picture())
     else:
@@ -231,7 +234,7 @@ def piece(config, options):
 
 def footprint(config, options):
     """Radius around a piece's place that its model reaches, for keeping trees off it."""
-    shape = cottage() if options["example"] else read_model(config, options["model"])
+    shape = example_shape(options["example"]) if options["example"] else read_model(config, options["model"])
     return options["scale"] * max(math.hypot(x, z) for x, _y, z in shape["positions"])
 
 
@@ -415,6 +418,42 @@ def cottage():
     f.box(150.0, 215.0, h + 40.0, ridge + 110.0, -150.0, -85.0, "stone")
     f.box(-95.0, 95.0, low, 6.0, d, d + 55.0, "stone")
     return f.shape()
+
+
+def archway():
+    """A stone gateway: two pillars and a lintel over an opening 2.4 m wide and 3.2 m high.
+
+    The opening faces south and north (it is walked through along z); y 0 is the ground.
+    """
+    f = _Faces()
+    inner, outer, deep, low, top = 120.0, 190.0, 50.0, -40.0, 320.0
+    for x0, x1 in ((-outer, -inner), (inner, outer)):
+        f.box(x0, x1, low, top, -deep, deep, "stone")
+        f.box(x0 - 15.0, x1 + 15.0, low, 30.0, -deep - 15.0, deep + 15.0, "stone")
+    f.box(-outer - 20.0, outer + 20.0, top, top + 70.0, -deep - 10.0, deep + 10.0, "stone")
+    f.box(-outer - 35.0, outer + 35.0, top + 70.0, top + 95.0, -deep - 25.0, deep + 25.0, "stone", "roof")
+    return f.shape()
+
+
+def bridge():
+    """A plank bridge 4 m wide and 20 m long with stone posts and wooden rails, running north to south.
+
+    y 0 is the deck's top, so with height it spans a gap at that height; the deck is 40 thick.
+    """
+    f = _Faces()
+    half, length, rail = 200.0, 1000.0, 95.0
+    f.box(-half, half, -40.0, 0.0, -length, length, "wood")
+    for x0, x1 in ((-half, -half + 20.0), (half - 20.0, half)):
+        f.box(x0, x1, rail - 15.0, rail, -length, length, "wood")
+        for k in range(6):
+            z = -length + 20.0 + k * (2.0 * length - 40.0) / 5.0
+            f.box(x0 - 5.0, x1 + 5.0, 0.0, rail + 10.0, z - 20.0, z + 20.0, "stone")
+    return f.shape()
+
+
+def example_shape(name):
+    """The built-in model of that name: {positions, normals, uvs, triangles} in cottage_picture's tiles."""
+    return {"cottage": cottage, "archway": archway, "bridge": bridge}[name]()
 
 
 def _noise(x, y):

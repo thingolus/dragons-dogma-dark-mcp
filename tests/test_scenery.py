@@ -25,10 +25,14 @@ MRL_TYPE, TEX_TYPE, SBC_TYPE = 0x2749C8A8, 0x241F5DEB, 0x51FC779F
 
 def world(config):
     """The synthetic open world with a material file on its cell: every material binds one texture."""
+    open_world(config)
+    return bind_material(config)
+
+
+def bind_material(config):
     from test_mrl import BASE_SLOT, build_mrl
     from test_stage_check import archive as plain_archive
 
-    open_world(config)
     path = config.game / CELL
     shipped = path.read_bytes()
     rows = arc_table(shipped)
@@ -233,3 +237,25 @@ def test_an_area_takes_scenery_on_ground_levelled_for_it(development):
     assert max(corners) - min(corners) < 10.0 and row["foot"] == pytest.approx(corners[0], abs=5.0)
     with pytest.raises(ToolFailure, match="at most"):
         scenery_area(assets, development, {**spec, "scenery": spec["scenery"] * 9})
+
+
+def test_the_archway_and_the_bridge_are_closed_and_leave_their_way_open():
+    for name, low in (("archway", -40.0), ("bridge", -40.0)):
+        shape = scenery.example_shape(name)
+        volume = 0.0
+        for a, b, c in shape["triangles"]:
+            p, q, r = (shape["positions"][i] for i in (a, b, c))
+            volume += (
+                p[0] * (q[1] * r[2] - q[2] * r[1])
+                - p[1] * (q[0] * r[2] - q[2] * r[0])
+                + p[2] * (q[0] * r[1] - q[1] * r[0])
+            ) / 6
+        assert volume > 1.0e6 and min(y for _x, y, _z in shape["positions"]) == low
+        assert all(0.0 < u < 1.0 and 0.0 < v < 1.0 for u, v in shape["uvs"])
+    arch = scenery.example_shape("archway")["positions"]
+    assert not any(abs(x) < 104.0 and y < 319.0 for x, y, _z in arch)  # the opening, 210 wide at its foot
+    deck = scenery.example_shape("bridge")["positions"]
+    assert not any(abs(x) < 174.0 and y > 0.5 for x, y, _z in deck)  # nothing stands on the deck's middle
+    assert max(z for _x, _y, z in deck) == 1000.0 and max(x for x, _y, _z in deck) == 205.0
+    with pytest.raises(ToolFailure, match="examples are"):
+        scenery.scenery_options({"example": "castle", "at": [0, 0]})
