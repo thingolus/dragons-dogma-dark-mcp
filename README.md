@@ -2,11 +2,19 @@
 
 A local Model Context Protocol toolkit for developing mods for **Dragon's Dogma: Dark Arisen (DDDA / Dragon's Dogma 1)**.
 
-Created by **Thingolus**. Version **0.15.0** implements 180 typed MCP tools, five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
+Created by **Thingolus**. Version **0.16.0** implements 183 typed MCP tools, five resource routes and eight guided workflow prompts over stdio. It reuses the co-op project's pinned research, signatures, runtime ABI, build targets, and deployment conventions.
 
-Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.15.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
+Download the [experimental releases](https://github.com/thingolus/dragons-dogma-dark-mcp/releases). For a manual Windows installation, choose `Dragons-Dogma-Dark-MCP-0.16.0-Experimental.zip` and follow its `START_HERE.txt`. This is a developer toolkit with manual setup; keep it in a separate writable folder.
 
-## New in 0.15: chests, more models, kits
+## New in 0.16: a second layer of ground, NPCs, creature models on another skeleton
+
+- **A second layer:** `add_ground_layer` adds ground at another height over open-world cells that ship terrain, beside the ground they have. The game creates enemies and NPCs by cell, not by height, so a layer takes everything the empty cells refuse. One rectangle covers up to 16 cells, with hills or a relief and a rim wall; the height is free, from a terrace joined to the old ground by a ramp to a platform 150 m up. Seen in game: arrival by door, a guard who talks, goblins that fight, the minimap and a place-name banner. See [a second layer](docs/MAP_EDITOR.md#a-second-layer-more-ground-over-the-same-map).
+- **NPCs:** `inspect_stage_npcs` lists the open world's scripted NPCs and `add_stage_npc` copies one to another place on shipped ground; `build_scenery_area` takes up to four. A copied gate guard walked up to the party and spoke.
+- **Everything on one cell:** 43 more cells take enemies, NPCs, the place-name banner and a minimap together when rebuilt as a scenery area; `build_new_land` redraws the minimap tile on the 17 empty cells that ship one.
+- **Creature models on another skeleton:** a generated colossus on the cyclops's 66 bones, in the goblin's place with the cyclops's motions, walked, struck and was fought in game. A fault that left such a body undrawn is fixed. See [MONSTERS.md](docs/MONSTERS.md).
+- **What stays closed:** no enemy, NPC or place-name banner on new land over an empty cell. Every asset-side route was tried in game and is recorded in the [trial table](docs/MAP_EDITOR_TRIALS.md); a layer over shipped cells or a scenery area is the way to more room.
+
+## Since 0.15: chests, more models, kits
 
 - **Chests and other objects:** `add_placed_objects` places a chest, a large chest, a pickup or any object the open world ships, with an item-set table or one item as contents. Seen in game on shipped ground and on new land.
 - **Six more built-in models:** `stairs`, `wall`, `fence`, `watchtower`, `ruin` and `dock`, and `add_scenery_kit` for a fort, a camp or a village in one call. The fort was seen in game.

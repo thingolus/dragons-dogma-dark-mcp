@@ -1,6 +1,6 @@
 # General mod development workflows
 
-Version 0.15.0. Created by **Thingolus**, MIT licensed. The server has 180 typed tools; the map editor's are described in [MAP_EDITOR.md](MAP_EDITOR.md). Private artifacts carry hashes and evidence labels; none of the workflows below distribute game data.
+Version 0.16.0. Created by **Thingolus**, MIT licensed. The server has 183 typed tools; the map editor's are described in [MAP_EDITOR.md](MAP_EDITOR.md). Private artifacts carry hashes and evidence labels; none of the workflows below distribute game data.
 
 ## Find, edit and compare parameters
 

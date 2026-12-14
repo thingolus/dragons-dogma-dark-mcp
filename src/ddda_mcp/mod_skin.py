@@ -22,6 +22,7 @@ from .mod_write import _byte, _unit, same_triangles, stitched_strips, triangles_
 
 SKIN_FORMAT = 0x14D40020
 SKIN_STRIDE = 28
+UNDRAWN_WORD = 0xE6C8
 
 
 def invalid(message):
@@ -107,10 +108,14 @@ def default_template(model):
     """The mesh new geometry copies its material and part group from: the body, as far as files tell.
 
     Part groups other than the lowest one can be switched off (armour pieces, damage states): in
-    game, new geometry in such a group was not drawn (GEN5). So the largest skinned mesh of the
-    lowest part group is taken.
+    game, new geometry in such a group was not drawn (GEN5). The goblin and the cyclops each also
+    carry a whole-body mesh under the entry word 0xe6c8: new geometry copied from the cyclops's was
+    not drawn while the creature fought (COL1, COL4). So the largest skinned mesh of the lowest part
+    group that has another entry word is taken.
     """
     usable = [m for m in model["meshes"] if m["format"] == SKIN_FORMAT and m["stride"] == SKIN_STRIDE]
+    drawn = [m for m in usable if m["flags"] != UNDRAWN_WORD]
+    usable = drawn or usable
     if not usable:
         return None
     lowest = min(m["group"] for m in usable)

@@ -86,6 +86,7 @@ least, and its joint numbers are the ones your skeleton must contain.
 | Can it have its own motions? | Yes. With the cyclops's motion lists in the goblin's lists it stands and strikes in its own poses and hurt the player. Slots the goblin fills and the new list leaves empty did not close the game (NEW7) |
 | Its own hit volumes and lock-on points? | The cyclops's files in the goblin's place: the fight goes on, no crash (NEW8). Whether each volume sits where it should was not measured |
 | A model made outside the game | Yes, on the replaced creature's bones. A generated robot of 1,169 vertices, weighted to the goblin's joints by `build_creature_model` and coloured by a generated picture, stood, walked, raised its arms to strike, took hits and died as the goblin (GEN1 to GEN3, GEN6). In a part group other than the body's it was not drawn (GEN5) |
+| A model made outside the game on another creature's skeleton | Yes (14 December 2026). A generated colossus of 1,816 vertices, weighted to the cyclops's 66 bones by `build_creature_model(creature="em5000", ...)` and put in the goblin's place with the cyclops's material, textures and motion lists, walked, turned and struck in the cyclops's motions and was fought by the party (COL6). Made from the hobgoblin record (`em0101`) it stood in the bind pose, because that kind plays motion lists the import had not replaced (COL5). Before a fix to the tool no body was drawn while the enemy fought (COL1, COL4): see below |
 | Motions made outside the game | Not tried. Every motion trial used a shipped creature's motion lists |
 
 What stays the replaced creature's: which motion slot its logic plays when (so a new motion list
@@ -122,6 +123,18 @@ to 65,535 vertices.
 `build_creature_model(creature="em0100", work="tin-robot", example=true)` writes a ready example
 first: a tin robot for the goblin's joints, with its colour picture for each goblin kind. It is the
 model of the GEN trials.
+
+Which shipped mesh the new one is copied from matters. The tool takes the largest skinned mesh of
+the lowest part group and skips meshes under the entry word 0xe6c8: the goblin and the cyclops each
+have a whole-body mesh under that word, and new geometry copied from the cyclops's was not drawn in game
+while the enemy fought (COL1, COL4). With the cyclops's largest other body mesh as the template the
+same geometry was drawn (COL5, COL6). What that word means to the game is not known from files.
+
+A model for another creature's skeleton is built against that creature (`creature="em5000"`
+for the cyclops) and then put into the replaced creature's work folder under the replaced
+creature's model name, together with the other creature's material, texture and motion files, as
+in the NEW6 and NEW7 trials. The picture replaces the texture the template's material reads (the
+cyclops's `e5000_skin_BM`).
 
 What the built model does not have: the shipped model's armour pieces, damage states and distance
 versions (it is one mesh, drawn at every distance, on the body's material), and a shadow of its own

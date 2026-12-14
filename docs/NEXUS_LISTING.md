@@ -1,4 +1,4 @@
-# Nexus Mods upload information — 0.15.0
+# Nexus Mods upload information — 0.16.0
 
 Prepared for Thingolus, 13 December 2026. The description below is ready to paste into the Nexus editor. Upload the ZIP as a separate toolkit page for Dragon's Dogma: Dark Arisen.
 
@@ -9,26 +9,26 @@ Prepared for Thingolus, 13 December 2026. The description below is ready to past
 | Game | Dragon's Dogma: Dark Arisen |
 | Mod name | Dragons Dogma Dark MCP - Modding Toolkit |
 | Author | Thingolus |
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Category | Modders Resources and Tutorials |
 | Release status | Experimental developer release |
 | File category | Main Files |
-| File display name | Dragons Dogma Dark MCP 0.15.0 - Experimental |
-| File to upload | `Dragons-Dogma-Dark-MCP-0.15.0-Experimental.zip` |
+| File display name | Dragons Dogma Dark MCP 0.16.0 - Experimental |
+| File to upload | `Dragons-Dogma-Dark-MCP-0.16.0-Experimental.zip` |
 | Installation | Manual download; disable Download with Mod Manager if the uploader offers it |
 | Language | English |
 | Adult content | No |
 | Source | https://github.com/thingolus/dragons-dogma-dark-mcp |
-| Release | https://github.com/thingolus/dragons-dogma-dark-mcp/releases/tag/v0.15.0 |
+| Release | https://github.com/thingolus/dragons-dogma-dark-mcp/releases/tag/v0.16.0 |
 | Issue tracker | https://github.com/thingolus/dragons-dogma-dark-mcp/issues |
 
 ### Short description
 
-A local MCP toolkit for Dragon's Dogma: Dark Arisen mod development. Connect an AI client to 180 tools for research, supported asset and parameter editing, an experimental open-world map editor, a monster creator and creature importer, C++ SDK generation, and diagnostics. Experimental developer release by Thingolus.
+A local MCP toolkit for Dragon's Dogma: Dark Arisen mod development. Connect an AI client to 183 tools for research, supported asset and parameter editing, an experimental open-world map editor, a monster creator and creature importer, C++ SDK generation, and diagnostics. Experimental developer release by Thingolus.
 
 ### Main file description
 
-Complete 0.15.0 experimental toolkit: Python source, locked dependencies, bundled licensed research, SDK source, documentation and setup scripts. Requires Python 3.13+, uv and an MCP client with local stdio support. Extract into a separate writable folder and read START_HERE.txt. Manual installation; no game files or compiled DLLs included.
+Complete 0.16.0 experimental toolkit: Python source, locked dependencies, bundled licensed research, SDK source, documentation and setup scripts. Requires Python 3.13+, uv and an MCP client with local stdio support. Extract into a separate writable folder and read START_HERE.txt. Manual installation; no game files or compiled DLLs included.
 
 ## Full description — paste into the mod page
 
@@ -47,12 +47,13 @@ Created by **Thingolus**. This is an **experimental developer toolkit** for mod 
 - Generate a reusable C++ SDK and build a standalone native event provider.
 - Compare recorded experiments, compose mod profiles and inspect private diagnostic reports.
 - With the optional reviewed co-op runtime, run bounded native experiments and inspect copied gameplay observations.
-- New in 0.15, experimental: chests and more scenery. `add_placed_objects` places a chest, a pickup or any object the open world ships, with chosen contents, on shipped ground or new land; six more built-in models (stairs, wall, fence, watchtower, ruin, dock) and `add_scenery_kit` build a fort, a camp or a village in one call; teleports and scenery now work on new land; the map viewer draws door areas and where they lead.
+- New in 0.16, experimental: more room on the map. `add_ground_layer` adds a second layer of ground at any height over open-world cells that ship terrain (a terrace joined by a ramp, a plateau, a platform high above), and enemies, NPCs, the minimap and place names work on it; `add_stage_npc` copies a scripted NPC such as a gate guard to another place; 43 more cells take everything at ground level as scenery areas; a creature model built on another creature's skeleton (a generated colossus on the cyclops's bones in the goblin's place) walks and fights. Enemies and NPCs on new land over empty cells stay impossible from asset files; the trial table records every route tried.
+- Since 0.15, experimental: chests and more scenery. `add_placed_objects` places a chest, a pickup or any object the open world ships, with chosen contents, on shipped ground or new land; six more built-in models (stairs, wall, fence, watchtower, ruin, dock) and `add_scenery_kit` build a fort, a camp or a village in one call; teleports and scenery now work on new land; the map viewer draws door areas and where they lead.
 - Since 0.14, experimental: teleports. `add_teleport` joins two places of the open world by a walk-in door at each end, marked by a stone archway; a built-in archway and plank bridge join the cottage as scenery. The party cannot walk from one new cell of new land into the next; each is reached by its own entry point.
 - Since 0.13, experimental: make monsters and bring your own models. The monster creator makes sized variants of the game's creatures and places packs of them; the creature importer puts an outside model, textures, skeleton and motions in a shipped creature's place, and a model builder turns weighted triangles into a creature model; scenery of your own places a JSON or glTF model with its own picture in the open world, drawn and solid. Creatures taken from a cell's own enemy set did not appear, and strength changes were not confirmed in game.
 - Since 0.12, experimental: edit the open world. Build new playable areas on unused scenery cells (ground, grass, forests, enemies, a place name), new land and generated continents on empty cells, and round stone towers with a walkable ramp; a local browser editor and matching MCP tools build, check and try them. The minimap on new areas and enemies on land over empty cells do not work yet.
 
-Version 0.15.0 exposes **180 typed MCP tools**. Core research and standalone SDK generation use bundled licensed source, so they do not require access to the optional co-op repository.
+Version 0.16.0 exposes **183 typed MCP tools**. Core research and standalone SDK generation use bundled licensed source, so they do not require access to the optional co-op repository.
 
 ### Requirements
 
@@ -144,11 +145,11 @@ Choose the available developer-tool/resource tags that accurately describe the p
 
 ### Images
 
-Use real screenshots: the connected tool list, a successful research query, and a supported parameter diff or texture preview. Crop private paths, account information and unrelated windows. A title image can say “Dragons Dogma Dark MCP / Modding Toolkit / 0.15.0 Experimental / by Thingolus.” Do not label screenshots of synthetic tests as native gameplay results.
+Use real screenshots: the connected tool list, a successful research query, and a supported parameter diff or texture preview. Crop private paths, account information and unrelated windows. A title image can say “Dragons Dogma Dark MCP / Modding Toolkit / 0.16.0 Experimental / by Thingolus.” In-game screenshots of new areas, layers and creatures are real trial captures; say which trial each shows. Do not label screenshots of synthetic tests as native gameplay results.
 
 ### Changelog
 
-0.15.0 adds chests and other shipped objects with chosen contents, six more built-in models, scenery kits, and teleports and scenery on new land (180 typed tools). 0.14.0 added teleports between two places of the open world and two more built-in models (177 typed tools). 0.13.0 added the monster creator, the creature importer and model builder, and scenery of your own (176 typed tools). 0.12.0 added the experimental map editor (164 typed tools, a local editor page, new areas, land, continents and towers). 0.11.1 was the first public experimental release, with 103 typed tools, bundled research for installation without the optional co-op checkout, supported parameter and texture editing, a C++ SDK/native event provider, experiment workflows and private diagnostics. Includes a manual-install ZIP, checksums, setup guide and documented feature limits.
+0.16.0 adds a second layer of ground over the map that takes enemies and NPCs, copied NPCs, a minimap on more cells and creature models on another creature's skeleton (183 typed tools). 0.15.0 added chests and other shipped objects with chosen contents, six more built-in models, scenery kits, and teleports and scenery on new land (180 typed tools). 0.14.0 added teleports between two places of the open world and two more built-in models (177 typed tools). 0.13.0 added the monster creator, the creature importer and model builder, and scenery of your own (176 typed tools). 0.12.0 added the experimental map editor (164 typed tools, a local editor page, new areas, land, continents and towers). 0.11.1 was the first public experimental release, with 103 typed tools, bundled research for installation without the optional co-op checkout, supported parameter and texture editing, a C++ SDK/native event provider, experiment workflows and private diagnostics. Includes a manual-install ZIP, checksums, setup guide and documented feature limits.
 
 ## Packaging and policy references
 

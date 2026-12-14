@@ -174,3 +174,25 @@ def test_refusals(game):
     short = [row for row in FIGURE if row[0] != 145]
     with pytest.raises(ToolFailure, match="needs joints the model lacks"):
         creature_model.tin_robot(mod_skin.skeleton(donor(short))["bones"])
+
+
+def test_template_skips_the_undrawn_whole_body_mesh():
+    def mesh(number, group, count, word):
+        return {
+            "mesh": number,
+            "group": group,
+            "vertex_count": count,
+            "flags": word,
+            "format": mod_skin.SKIN_FORMAT,
+            "stride": mod_skin.SKIN_STRIDE,
+        }
+
+    body, arm, armour = (
+        mesh(0, 0, 2070, mod_skin.UNDRAWN_WORD),
+        mesh(1, 0, 887, 0xFDF7),
+        mesh(2, 4, 3000, 0xFDF7),
+    )
+    assert mod_skin.default_template({"meshes": [body, arm, armour]})["mesh"] == 1
+    # a model with nothing else keeps what it has
+    assert mod_skin.default_template({"meshes": [body]})["mesh"] == 0
+    assert mod_skin.default_template({"meshes": []}) is None

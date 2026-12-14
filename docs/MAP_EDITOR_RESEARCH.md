@@ -1977,7 +1977,7 @@ What this adds for scenery cells and shipped ground: levers and scripted objects
 a script of their own, and a script can move NPCs and enemy groups when a flag is set. No tool
 does this yet; the trials were built with the local helper.
 
-## A second layer of ground over a shipped cell (EL38, SKY2-SKY7, 13 December 2026)
+## A second layer of ground over a shipped cell (EL38, SKY2-SKY9, 13 and 14 December 2026)
 
 The checks that refuse actors on an empty cell look at the cell, not at the height. So new ground
 was put where the cell is valid: 150 m above a normal walked cell (55m51n, outside the west gate
@@ -2020,9 +2020,10 @@ of the capital), leaving the cell's own ground, collision, waypoints and layouts
   terrace 820 above it is walked onto from the old ground, with no door. So a layer can be far
   above the map, or lie on it and join it like a hill or a bridge. Where a layer is within a few
   hundred units of the old ground the two are one surface to walk on.
-- Not looked at yet: a layer below the shipped ground, and an enemy set on a layer close to the
-  old ground (the guard placed on the SKY8 terrace was found on the old ground under it; whether
-  he walked off its open edge is not known).
+- Actors on a low layer are made on the layer (SKY9): on a walled layer 900 above the field the
+  copied guard talked and eight goblins walked at height 31,800 while a shipped traveller passed
+  on the old road beneath. (The guard of SKY8 was found under his terrace, which had no rim.)
+- Not looked at yet: a layer below the shipped ground.
 
 This is the working way past the map's limits found so far: the 418 cells that ship terrain can
 each carry more ground at another height, with everything that walks. `add_ground_layer` builds

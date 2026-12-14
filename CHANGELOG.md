@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.0
+
+A second layer of ground, NPCs and creature models on another skeleton (14 December 2026): 183 typed tools. Details below.
+
+- Creature models: `build_creature_model` on a creature other than the goblin took a whole-body mesh that is not drawn as its template, so the new body was invisible while the enemy fought (COL1, COL4). It now skips meshes under that entry word. Seen in game after the fix (COL6): a generated colossus of 1,816 vertices on the cyclops's 66 bones, in the goblin's place with the cyclops's motions, walks, strikes and is fought. Made from the hobgoblin record it stood in the bind pose (COL5).
+- Docs: actors on a low, walled layer are made on the layer (SKY9).
 - Everything on one cell (EL22): 43 cells ship terrain and a minimap tile and nothing that walks (`list_world_cells`: `scenery_minimap_cells`; many are open sea by the coast). `build_scenery_area` takes them as scenery cells and redraws the tile, so an area there has enemies, the place-name banner and a minimap together. Seen in game on an island on 60m52n.
 - NPCs (182 tools): `inspect_stage_npcs` lists the open world's NPC records that a script places, and `add_stage_npc` copies one to another place on shipped ground with its script's places moved along; `build_scenery_area` takes up to four as `npcs`. Seen in game (EL25): a gate guard copied onto the island walked up to the party and spoke. Not appearing: NPCs with no script (they follow a day schedule), and any NPC on new land over an empty cell.
 - Minimap on new land: the game shows only the minimap tiles it shipped, and it ships one for 17 empty cells (`list_world_cells`: `minimap_cells`). `build_new_land` now redraws that tile from the new ground on those cells and reports the cells it cannot draw for. Seen in game on 51m59n (EL15, EL17). A tile for any other cell stays black.
